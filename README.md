@@ -1,5 +1,7 @@
 # Keyless Harness
 
+[![CI](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml)
+
 **An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and tools. No accounts, no OAuth, no API keys.
 
 ```
@@ -20,6 +22,10 @@ You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI
 
 - [.NET 8 SDK](https://dot.net) to run from source. Release builds are self-contained.
 - Optional: `ngrok` (downloaded automatically on first use if missing) and an ngrok authtoken for a public tunnel.
+
+## Install the release build
+
+`keyless-setup.exe` installs for the current user into `%LOCALAPPDATA%\Programs\keyless` (no administrator rights). `keyless.exe` alone works too: it is one self-contained file.
 
 ## Run from source
 
