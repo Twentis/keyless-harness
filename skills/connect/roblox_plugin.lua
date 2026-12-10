@@ -1,10 +1,10 @@
--- notion-code bridge for Roblox Studio.
--- Connects Studio to the local bridge (notion-code bridge) and runs the Luau code it sends, in the open place.
+-- keyless bridge for Roblox Studio.
+-- Connects Studio to the local bridge (keyless bridge) and runs the Luau code it sends, in the open place.
 --
 -- Install: copy this file into Studio's plugins folder and restart Studio.
 --   Windows: %LOCALAPPDATA%\Roblox\Plugins
 --   macOS:   ~/Documents/Roblox/Plugins
--- (Studio: Plugins tab > Plugins Folder opens it.) The "notion-code" button in the Plugins tab turns the connection on and off.
+-- (Studio: Plugins tab > Plugins Folder opens it.) The "keyless" button in the Plugins tab turns the connection on and off.
 
 local HttpService = game:GetService("HttpService")
 local RunService = game:GetService("RunService")
@@ -19,16 +19,16 @@ local PORT = 8791
 local URL = "http://localhost:" .. PORT
 local MAX_OUTPUT = 100000
 
-local enabled = plugin:GetSetting("NotionCodeBridgeEnabled") ~= false
-local toolbar = plugin:CreateToolbar("notion-code")
-local button = toolbar:CreateButton("notion-code", "Turn the notion-code connection on or off", "")
+local enabled = plugin:GetSetting("KeylessHarnessBridgeEnabled") ~= false
+local toolbar = plugin:CreateToolbar("keyless")
+local button = toolbar:CreateButton("keyless", "Turn the keyless connection on or off", "")
 button.ClickableWhenViewportHidden = true
 button:SetActive(enabled)
 button.Click:Connect(function()
 	enabled = not enabled
-	plugin:SetSetting("NotionCodeBridgeEnabled", enabled)
+	plugin:SetSetting("KeylessHarnessBridgeEnabled", enabled)
 	button:SetActive(enabled)
-	print("notion-code bridge: " .. (if enabled then "on" else "off"))
+	print("keyless bridge: " .. (if enabled then "on" else "off"))
 end)
 
 local function format(...)
@@ -48,7 +48,7 @@ end
 
 local function runCode(code)
 	local lines = {}
-	local chunk, syntaxError = loadstring(code, "=notion-code")
+	local chunk, syntaxError = loadstring(code, "=keyless")
 	if not chunk then
 		return false, "[error] " .. tostring(syntaxError)
 	end
@@ -67,7 +67,7 @@ local function runCode(code)
 	setfenv(chunk, env)
 
 	-- one undo step for everything the code changes
-	local recording = ChangeHistoryService:TryBeginRecording("notion-code")
+	local recording = ChangeHistoryService:TryBeginRecording("keyless")
 	local results = table.pack(xpcall(chunk, function(err)
 		return debug.traceback(tostring(err), 2)
 	end))
@@ -129,7 +129,7 @@ task.spawn(function()
 			-- "ConnectFail" only means the bridge is not started yet; anything else is worth showing once
 			if err and not warned and not string.find(err, "ConnectFail") then
 				warned = true
-				warn("notion-code bridge: " .. err .. " — allow HTTP requests for this plugin (Plugins > Manage Plugins) or in Game Settings > Security.")
+				warn("keyless bridge: " .. err .. " — allow HTTP requests for this plugin (Plugins > Manage Plugins) or in Game Settings > Security.")
 			end
 			task.wait(3)
 		end

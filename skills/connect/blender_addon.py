@@ -1,17 +1,17 @@
-# notion-code bridge for Blender.
-# Connects Blender to the local bridge (notion-code bridge) and runs the Python code it sends, inside this Blender.
+# keyless bridge for Blender.
+# Connects Blender to the local bridge (keyless bridge) and runs the Python code it sends, inside this Blender.
 #
 # Use it in one of two ways:
 #   1. Start Blender with it:   blender --python blender_addon.py
 #   2. Install it once:         Edit > Preferences > Add-ons > Install from Disk, choose this file, enable it.
 
 bl_info = {
-    "name": "notion-code bridge",
-    "author": "notion-code",
+    "name": "keyless bridge",
+    "author": "keyless",
     "version": (1, 0, 0),
     "blender": (3, 2, 0),
     "category": "Development",
-    "description": "Lets the notion-code agent run Python in this Blender through a local bridge",
+    "description": "Lets the keyless agent run Python in this Blender through a local bridge",
 }
 
 import contextlib
@@ -25,7 +25,7 @@ import urllib.request
 
 import bpy
 
-PORT = int(os.environ.get("NOTION_CODE_BRIDGE_PORT", "8791"))
+PORT = int(os.environ.get("KEYLESS_BRIDGE_PORT", "8791"))
 URL = f"http://127.0.0.1:{PORT}"
 MAX_OUTPUT = 100_000
 
@@ -80,7 +80,7 @@ def _run(code):
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             with bpy.context.temp_override(**_view3d_context()):
-                exec(compile(code, "<notion-code>", "exec"), {"__name__": "__main__", "bpy": bpy})
+                exec(compile(code, "<keyless>", "exec"), {"__name__": "__main__", "bpy": bpy})
     except BaseException:
         ok = False
         out.write(traceback.format_exc())
@@ -107,11 +107,11 @@ def register():
     global _thread
     _stop.clear()
     if _thread is None or not _thread.is_alive():
-        _thread = threading.Thread(target=_poll_loop, name="notion-code-bridge", daemon=True)
+        _thread = threading.Thread(target=_poll_loop, name="keyless-bridge", daemon=True)
         _thread.start()
     if not bpy.app.timers.is_registered(_drain):
         bpy.app.timers.register(_drain, persistent=True)
-    print(f"notion-code bridge: waiting for the bridge on {URL}")
+    print(f"keyless bridge: waiting for the bridge on {URL}")
 
 
 def unregister():
