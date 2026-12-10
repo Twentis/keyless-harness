@@ -200,11 +200,33 @@ public partial class App
 
     public App() { }
 
+    /// <summary>Keeps the chats, logs and settings of the old notion-code: moves ~/.notion-code to ~/.keyless once.</summary>
+    static void MigrateLegacyData(string home)
+    {
+        var oldDir = Path.Combine(home, ".notion-code");
+        var newDir = Path.Combine(home, ".keyless");
+        try
+        {
+            if (Directory.Exists(newDir) || !Directory.Exists(oldDir)) return;
+            try { Directory.Move(oldDir, newDir); }
+            catch { CopyTree(oldDir, newDir); } // a running old instance keeps some files open
+        }
+        catch { }
+    }
+
+    static void CopyTree(string from, string to)
+    {
+        Directory.CreateDirectory(to);
+        foreach (var f in Directory.GetFiles(from)) { try { File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true); } catch { } }
+        foreach (var d in Directory.GetDirectories(from)) CopyTree(d, Path.Combine(to, Path.GetFileName(d)));
+    }
+
     /// <summary>Reads the command line, the config and the saved chats and memory. Starts nothing.</summary>
     public void Init(Args a, string home = null)
     {
         args = a;
         home ??= Home;
+        MigrateLegacyData(home);
         CONFIG_DIR = Path.Combine(home, ".keyless");
         CONFIG_FILE = Path.Combine(CONFIG_DIR, "config.json");
         CHATS_FILE = Path.Combine(CONFIG_DIR, "chats.json");
