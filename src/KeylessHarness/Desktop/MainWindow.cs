@@ -379,6 +379,7 @@ public sealed class MainWindow : Window, IPanelHost
         root.Children.Add(_overlay);
         root.Children.Add(_toast);
         Content = root;
+        Opened += (_, _) => Loc.Walk(this); // the window also gets its text from UiKit.T, this catches the rest
 
         // drag & drop files
         DragDrop.SetAllowDrop(this, true);

@@ -28,6 +28,7 @@
     <EmbeddedResource Include="..\..\assets\keyless.png" LogicalName="app-icon.png" />
     <EmbeddedResource Include="Resources\AgentPrompt.md" LogicalName="AgentPrompt.md" />
     <EmbeddedResource Include="Resources\tools.json" LogicalName="tools.json" />
+    <EmbeddedResource Include="Resources\ru.json" LogicalName="i18n/ru.json" />
     <EmbeddedResource Include="..\..\skills\**\*" Exclude="..\..\skills\**\__pycache__\**;..\..\skills\**\.*" LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
     <EmbeddedResource Include="$(EmbeddedConfig)" LogicalName="embedded.json" Condition="'$(EmbeddedConfig)' != '' And Exists('$(EmbeddedConfig)')" />
   </ItemGroup>

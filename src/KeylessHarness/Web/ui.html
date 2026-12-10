@@ -1557,5 +1557,62 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
   connect(); input.focus();
 })();
 </script>
+<script id="i18n" type="application/json">/*__I18N__*/</script>
+<script>
+// Russian interface: the server puts its dictionary into #i18n above; every visible string
+// that matches a key is replaced in place, including text rendered later.
+(function () {
+  var RU = {};
+  try { RU = JSON.parse(document.getElementById('i18n').textContent || '{}') } catch (e) { }
+  if (!RU || !Object.keys(RU).length) return;
+
+  var skip = { SCRIPT: 1, STYLE: 1, CODE: 1, PRE: 1, TEXTAREA: 1, INPUT: 1 };
+  var attrs = ['placeholder', 'title', 'aria-label', 'data-tip'];
+  var tr = function (s) {
+    if (!s) return s;
+    var k = s.trim();
+    if (!k) return s;
+    var v = RU[k];
+    return v === undefined ? s : s.replace(k, v);
+  };
+  var keep = function (el) { return !el || skip[el.tagName] || (el.closest && el.closest('[data-no-i18n]')); };
+
+  function text(node) {
+    var v = tr(node.nodeValue);
+    if (v !== node.nodeValue) node.nodeValue = v;
+  }
+
+  function walk(root) {
+    if (!root) return;
+    if (root.nodeType === 3) { if (!keep(root.parentElement)) text(root); return; }
+    if (root.nodeType !== 1 || keep(root)) return;
+    var els = [root].concat(Array.prototype.slice.call(root.querySelectorAll('*')));
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (keep(el)) continue;
+      for (var j = 0; j < attrs.length; j++) {
+        var a = attrs[j], v = el.getAttribute(a);
+        if (v) { var t = tr(v); if (t !== v) el.setAttribute(a, t); }
+      }
+    }
+    var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) { return keep(n.parentElement) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; }
+    });
+    var found = [];
+    while (w.nextNode()) found.push(w.currentNode);
+    for (var k = 0; k < found.length; k++) text(found[k]);
+  }
+
+  document.documentElement.lang = 'ru';
+  walk(document.body);
+  new MutationObserver(function (list) {
+    for (var i = 0; i < list.length; i++) {
+      var m = list[i];
+      if (m.type === 'characterData') text(m.target);
+      else for (var j = 0; j < m.addedNodes.length; j++) walk(m.addedNodes[j]);
+    }
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
+</script>
 </body>
 </html>

@@ -155,7 +155,7 @@ public static class UiKit
     // ── Text ──
     public static TextBlock T(string text, double size = 13, IBrush fg = null, FontWeight weight = FontWeight.Normal, bool wrap = false) => new()
     {
-        Text = text ?? "",
+        Text = Loc.T(text) ?? "",
         FontSize = size,
         FontFamily = Sans,
         Foreground = fg ?? Text,
@@ -177,12 +177,12 @@ public static class UiKit
     // ── Buttons (styled via classes in ApplyStyles) ──
     public static Button Btn(string text, Action onClick, string cls = null, string icon = null)
     {
-        object content = text;
+        object content = Loc.T(text);
         if (icon != null)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
             sp.Children.Add(Icon(icon, 14, cls == "primary" ? B("#04141A") : Text2));
-            if (!string.IsNullOrEmpty(text)) sp.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+            if (!string.IsNullOrEmpty(text)) sp.Children.Add(new TextBlock { Text = Loc.T(text), VerticalAlignment = VerticalAlignment.Center });
             content = sp;
         }
         var b = new Button { Content = content };
@@ -195,7 +195,7 @@ public static class UiKit
     {
         var b = new Button { Content = Icon(icon, size, Text2), Width = 32, Height = 32, Padding = new Thickness(0) };
         b.Classes.Add("icon");
-        ToolTip.SetTip(b, tip);
+        ToolTip.SetTip(b, Loc.T(tip));
         if (onClick != null) b.Click += (_, _) => Safe(onClick);
         return b;
     }

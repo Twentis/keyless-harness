@@ -17,6 +17,8 @@ public sealed class Args
     public string CloudflareToken = Environment.GetEnvironmentVariable("KEYLESS_CLOUDFLARE_TOKEN") is { Length: > 0 } ct ? ct : null;
     public int WaitSeconds = (int)Js.NumOr(Env("KEYLESS_WAIT_SECONDS"), 30);
     public bool Ui = true, Open = true;
+    /// <summary>"en" or "ru" (null: the system language, or the one saved in Settings).</summary>
+    public string Lang = Environment.GetEnvironmentVariable("KEYLESS_LANG") is { Length: > 0 } l ? l : null;
     public bool? Window;
     public bool Auth, Lan, Remote;
     public bool Log = true, ShowThoughts = true, Guard = true;
@@ -34,6 +36,9 @@ public sealed class Args
         exit = null;
         var a = new Args();
         a.Given.AddRange(argv);
+        // --help prints before the app starts, so the language is picked here as well
+        for (var i = 0; i + 1 < argv.Length; i++) if (argv[i] == "--lang") { a.Lang = argv[i + 1]; break; }
+        Loc.Lang = Loc.Pick(a.Lang, null);
         for (int i = 0; i < argv.Length; i++)
         {
             var k = argv[i];
@@ -61,6 +66,7 @@ public sealed class Args
                 case "--lan": a.Lan = true; break;
                 case "--no-log": a.Log = false; break;
                 case "--hide-thoughts": a.ShowThoughts = false; break;
+                case "--lang": a.Lang = V(); break;
                 case "--no-guard": a.Guard = false; break;
                 case "--approve-timeout":
                     { var n = Js.NumOfString(V()); a.ApproveTimeout = (int)Math.Max(10, Math.Min(n == 0 || double.IsNaN(n) ? 75 : n, 90)); break; }
@@ -76,7 +82,7 @@ public sealed class Args
         return a;
     }
 
-    public static void PrintHelp() => Console.WriteLine($@"keyless {App.Version}
+    public static void PrintHelp() => Console.WriteLine(Loc.Block($@"keyless {App.Version}
 
 Usage: keyless [options]
        keyless bridge serve|status|run …   (the bridge of the ""connect"" skill)
@@ -99,11 +105,12 @@ Usage: keyless [options]
   --lan               let devices on the same Wi-Fi/local network open the web UI (e.g. a phone)
   --no-ui             disable the web UI
   --hide-thoughts     do not show the agent's thoughts in the console (/think on to enable)
+  --lang <en|ru>      interface language (default: the system language)
   --no-log            do not save the session log to ~/.keyless/logs
   --no-guard          disable the protection against the agent disconnecting itself (not recommended)
   --approve-timeout <sec>  how long to wait for a confirmation (10–90, default 75)
   --print-prompt      print the initial prompt for the agent and exit
-");
+"));
 }
 
 /// <summary>Settings saved in config.json (the "S" object of the Node version).</summary>

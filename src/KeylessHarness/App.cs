@@ -238,6 +238,7 @@ public partial class App
         USER_SKILLS = Path.Combine(CONFIG_DIR, "skills");
         BUILTIN_SKILLS = Path.Combine(CONFIG_DIR, "builtin-skills");
         NGROK_LOCAL = Path.Combine(CONFIG_DIR, "bin", OperatingSystem.IsWindows() ? "ngrok.exe" : "ngrok");
+        Loc.Lang = Loc.Pick(args.Lang, Js.StrOrNull(ReadConfig()["lang"]));
 
         // Own window by default: the Windows app and the macOS keyless.app (started from Finder, no terminal).
         // The Linux desktop entry passes --window itself.

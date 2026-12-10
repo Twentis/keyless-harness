@@ -197,15 +197,15 @@ public partial class App
         Terminal.Write("\n" + Box(new[]
         {
             bold(violet("✦ keyless ")) + gray(Version),
-            gray("an AI agent with access to your PC"),
+            gray(Loc.T("an AI agent with access to your PC")),
             "",
-            $"{gray("Working dir    ")} {ROOT}{(args.AllowAnywhere ? yellow(" (access anywhere)") : "")}",
-            $"{gray("Confirmations  ")} {(S.FullAccess ? yellow("off (FULL ACCESS)") : MODE == "ask" ? green("on") : yellow("off (--auto)"))}",
-            $"{gray("Link guard     ")} {(args.Guard ? green("on") : yellow("off (--no-guard)"))}",
-            $"{gray("Thoughts       ")} {(showThoughts ? green("shown") : gray("hidden (/think on)"))}",
-            $"{gray("Log            ")} {(LOG_FILE != null ? gray(LOG_FILE) : gray("off"))}",
+            $"{gray(Loc.T("Working dir    "))} {ROOT}{(args.AllowAnywhere ? yellow(Loc.T(" (access anywhere)")) : "")}",
+            $"{gray(Loc.T("Confirmations  "))} {(S.FullAccess ? yellow(Loc.T("off (FULL ACCESS)")) : MODE == "ask" ? green(Loc.T("on")) : yellow(Loc.T("off (--auto)")))}",
+            $"{gray(Loc.T("Link guard     "))} {(args.Guard ? green(Loc.T("on")) : yellow(Loc.T("off (--no-guard)")))}",
+            $"{gray(Loc.T("Thoughts       "))} {(showThoughts ? green(Loc.T("shown")) : gray(Loc.T("hidden (/think on)")))}",
+            $"{gray(Loc.T("Log            "))} {(LOG_FILE != null ? gray(LOG_FILE) : gray(Loc.T("off")))}",
             "",
-            gray("/help lists the commands"),
+            gray(Loc.T("/help lists the commands")),
         }, violet) + "\n");
 
         Terminal.OnLine = l => Loop.Post(() => OnConsoleLine(l));

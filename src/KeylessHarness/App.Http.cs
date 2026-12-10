@@ -69,7 +69,8 @@ public partial class App
     const string UI_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:";
 
     // ─────────────────────────── Web UI (localhost only) ───────────────────────────
-    static readonly string UI_HTML = Embedded.Text("ui.html") ?? "<h1>ui.html not found</h1>";
+    static string _uiHtml;
+    static string UiHtml => _uiHtml ??= (Embedded.Text("ui.html") ?? "<h1>ui.html not found</h1>").Replace("/*__I18N__*/", Loc.Json, StringComparison.Ordinal);
     static readonly byte[] FAVICON_ICO = Embedded.Bytes("favicon.ico");
     static readonly byte[] APP_ICON_PNG = Embedded.Bytes("app-icon.png");
     string UiUrl() => $"http://127.0.0.1:{args.Port}/ui/{UI_TOKEN}";
@@ -464,7 +465,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
 
         if (method == "GET" && (sub == "/" || sub == ""))
         {
-            await Text(ctx, 200, UI_HTML, "text/html; charset=utf-8", Hd(("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"), ("Content-Security-Policy", UI_CSP)));
+            await Text(ctx, 200, UiHtml, "text/html; charset=utf-8", Hd(("Cache-Control", "no-store"), ("X-Frame-Options", "DENY"), ("Content-Security-Policy", UI_CSP)));
             return;
         }
         if (method == "GET" && sub == "/events")
