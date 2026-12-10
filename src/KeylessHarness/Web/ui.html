@@ -1568,12 +1568,26 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
 
   var skip = { SCRIPT: 1, STYLE: 1, CODE: 1, PRE: 1, TEXTAREA: 1, INPUT: 1 };
   var attrs = ['placeholder', 'title', 'aria-label', 'data-tip'];
+  // strings that are built around numbers: "Job #12", "Step 2 of 5", "exit code 1"
+  var rules = [
+    [/^Job #(\d+)$/, 'Задача №$1'],
+    [/^exit code (-?\d+)$/, 'код выхода $1'],
+    [/^finished, exit code (-?\d+)$/, 'завершено, код выхода $1'],
+    [/^started: ([\s\S]+)$/, 'запущено: $1'],
+    [/^Step (\d+) of (\d+)$/, 'Шаг $1 из $2'],
+    [/^All steps done$/, 'Все шаги выполнены'],
+    [/^(\d+) more lines? not shown here$/, 'ещё $1 стр. не показано'],
+    [/^(\d+) lines?$/, '$1 стр.'],
+    [/^Remote access is on: ([\s\S]+)$/, 'Удалённый доступ включён: $1']
+  ];
   var tr = function (s) {
     if (!s) return s;
     var k = s.trim();
     if (!k) return s;
     var v = RU[k];
-    return v === undefined ? s : s.replace(k, v);
+    if (v !== undefined) return s.replace(k, v);
+    for (var i = 0; i < rules.length; i++) if (rules[i][0].test(k)) return s.replace(k, k.replace(rules[i][0], rules[i][1]));
+    return s;
   };
   var keep = function (el) { return !el || skip[el.tagName] || (el.closest && el.closest('[data-no-i18n]')); };
 
