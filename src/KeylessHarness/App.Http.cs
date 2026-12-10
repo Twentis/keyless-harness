@@ -145,10 +145,20 @@ public partial class App
     }
 
     /// <summary>What a device on the network does not get: the keys for connecting an agent to this PC.</summary>
-    static JsonNode ForClient(string ev, JsonNode data, bool lan)
+    static JsonNode ForClient(string ev, JsonNode data, bool lan, bool trustedRemote = false)
     {
         if (!lan) return data;
-        if (ev == "state" && data is JsonObject o) { var c = (JsonObject)o.DeepClone(); c["bearer"] = ""; c["mcpUrl"] = ""; c["agentLinks"] = new JsonArray(); c["remote"] = true; return c; }
+        if (ev == "state" && data is JsonObject o)
+        {
+            var c = (JsonObject)o.DeepClone();
+            c["bearer"] = ""; c["mcpUrl"] = ""; c["agentLinks"] = new JsonArray(); c["remote"] = true;
+            if (!trustedRemote)
+            {
+                c["oauthApprovals"] = new JsonArray(); // never expose approval buttons to unpaired LAN clients
+                c["oauthClients"] = new JsonArray();
+            }
+            return c;
+        }
         return data;
     }
 
@@ -477,7 +487,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             ctx.Response.Headers["X-Accel-Buffering"] = "no";
             ctx.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
             var res = new SseClient { LanClient = lan, RemoteClient = remote };
-            res.Write($"event: state\ndata: {Js.Stringify(ForClient("state", Snapshot(), lan))}\n\n");
+            res.Write($"event: state\ndata: {Js.Stringify(ForClient("state", Snapshot(), lan, remote))}\n\n");
             res.Write($"event: history\ndata: {(lan ? Js.ArrayJson(history.Where(e => Js.Str(e["type"]) != "connect")) : Js.ArrayJson(history))}\n\n");
             sseClients.Add(res);
             var ka = new CancellationTokenSource();
@@ -493,7 +503,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         }
         if (method == "GET" && sub == "/api/memory") { await SendJson(ctx, 200, new JsonObject { ["memory"] = MemoryJson() }); return; }
         if (method == "GET" && sub == "/api/prompt") { await SendJson(ctx, 200, new JsonObject { ["prompt"] = AGENT_PROMPT }); return; }
-        if (method == "GET" && sub == "/api/state") { await SendJson(ctx, 200, ForClient("state", Snapshot(), lan)); return; }
+        if (method == "GET" && sub == "/api/state") { await SendJson(ctx, 200, ForClient("state", Snapshot(), lan, remote)); return; }
         if (method == "GET" && sub == "/api/skills")
         {
             await SendJson(ctx, 200, new JsonObject
@@ -561,6 +571,24 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                     if (item == null) { await SendJson(ctx, 404, Bad("no such request")); return; }
                     var ans = Js.Str(body["answer"]);
                     ResolveApproval(item, new[] { "y", "n", "a" }.Contains(ans) ? ans : "n", Js.Str(body["reason"]).Trim(), "web");
+                    await SendJson(ctx, 200, Ok());
+                    return;
+                }
+            case "/api/oauth/resolve":
+                {
+                    // OAuth access is high privilege: public-LAN clients cannot approve themselves.
+                    // The desktop, local web UI, or an already paired remote device can approve.
+                    if (client == "lan") { await NotFound(ctx); return; }
+                    var id = Js.Str(body["id"]);
+                    var allow = Js.Truthy(body["allow"]);
+                    if (!ResolveOAuthRequest(id, allow, remote ? "paired web" : "local web")) { await SendJson(ctx, 404, Bad("no such request")); return; }
+                    await SendJson(ctx, 200, Ok());
+                    return;
+                }
+            case "/api/oauth/revoke-client":
+                {
+                    if (client == "lan") { await NotFound(ctx); return; }
+                    if (!RevokeOAuthClient(Js.Str(body["clientId"]), remote ? "paired web" : "local web")) { await SendJson(ctx, 404, Bad("no such client")); return; }
                     await SendJson(ctx, 200, Ok());
                     return;
                 }
@@ -647,6 +675,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             try { await ctx.Response.Body.WriteAsync(APP_ICON_PNG); } catch { }
             return;
         }
+        if (await HandleOAuth(ctx, path)) return;
         if (await HandlePairing(ctx, path)) return;
 
         if (method == "GET" && (path == "/" || path == "/health")) { await Text(ctx, 200, "keyless: ok"); return; }
@@ -655,22 +684,42 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
 
         if (path == API_PREFIX || path.StartsWith(API_PREFIX + "/")) { await HandleApi(ctx, path); return; }
 
-        // Access only with a secret key, in the path or in the header Authorization: Bearer <key>:
-        //  - an agent's own key (nca_…): /mcp/<agent-key>, or /mcp with Bearer <agent-key>. It is always that agent: the name cannot be changed.
-        //  - the shared key (older links): /mcp/<key>[/<agent>], /mcp[/<agent>] with Bearer <key>, or ?agent=<name>.
-        if (string.IsNullOrEmpty(TOKEN)) { await NotFound(ctx); return; }
-        var bearer = Regex.Replace(H(ctx, "authorization") ?? "", @"^Bearer\s+", "", RegexOptions.IgnoreCase).Trim();
+        var isMcpPath = path == "/mcp" || path.StartsWith("/mcp/", StringComparison.Ordinal);
+        if (isMcpPath)
+        {
+            ctx.Response.Headers["Access-Control-Allow-Origin"] = "*";
+            ctx.Response.Headers["Access-Control-Expose-Headers"] = "Mcp-Session-Id, WWW-Authenticate";
+            if (method == "OPTIONS")
+            {
+                ctx.Response.StatusCode = 204;
+                ctx.Response.Headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS";
+                ctx.Response.Headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization, Mcp-Session-Id, Last-Event-ID";
+                ctx.Response.Headers["Access-Control-Max-Age"] = "600";
+                return;
+            }
+        }
+
+        // MCP accepts the existing per-agent/shared keys, or OAuth access tokens on the keyless /mcp endpoint.
+        var authHeader = H(ctx, "authorization")?.Trim() ?? "";
+        var bearerMatch = Regex.Match(authHeader, @"^Bearer\s+(\S+)$", RegexOptions.IgnoreCase);
+        var bearer = bearerMatch.Success ? bearerMatch.Groups[1].Value : "";
         var seg = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
         string agentName = null; var authorized = false; AgentSlot keySlot = null;
         if (seg.Length >= 1 && seg[0] == "mcp")
         {
             if (seg.Length == 2 && AgentByKey(seg[1]) is { } byPath) keySlot = byPath;
             else if (seg.Length <= 2 && AgentByKey(bearer) is { } byBearer && (seg.Length == 1 || seg[1].ToLowerInvariant() == byBearer.Name)) keySlot = byBearer;
+            else if (seg.Length == 1 && OAuthAgent(bearer, ctx) is { } byOAuth) keySlot = byOAuth;
             if (keySlot != null) authorized = true;
-            else if (seg.Length >= 2 && Js.SafeEqual(seg[1], TOKEN)) { authorized = seg.Length <= 3; if (seg.Length == 3) agentName = seg[2]; }
-            else if (Js.SafeEqual(bearer, TOKEN)) { authorized = seg.Length <= 2; if (seg.Length == 2) agentName = seg[1]; }
+            else if (!string.IsNullOrEmpty(TOKEN) && seg.Length >= 2 && Js.SafeEqual(seg[1], TOKEN)) { authorized = seg.Length <= 3; if (seg.Length == 3) agentName = seg[2]; }
+            else if (!string.IsNullOrEmpty(TOKEN) && Js.SafeEqual(bearer, TOKEN)) { authorized = seg.Length <= 2; if (seg.Length == 2) agentName = seg[1]; }
         }
-        if (!authorized) { await NotFound(ctx); return; }
+        if (!authorized)
+        {
+            if (seg.Length == 1 && seg[0] == "mcp") await OAuthChallenge(ctx);
+            else await NotFound(ctx);
+            return;
+        }
         AgentSlot slot = keySlot;
         if (slot == null)
         {
@@ -723,7 +772,13 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         catch (Exception e)
         {
             Emit("error", new JsonObject { ["text"] = $"HTTP handler: {e.Message}" });
-            if (!ctx.Response.HasStarted) await SendJson(ctx, 200, RpcError(null, -32603, "Internal error, repeat the call in a few seconds"));
+            if (!ctx.Response.HasStarted)
+            {
+                var path = RawPath(ctx);
+                if (path.StartsWith("/oauth/", StringComparison.Ordinal) || path.StartsWith("/.well-known/oauth-", StringComparison.Ordinal))
+                    await OAuthError(ctx, 500, "server_error", "The authorization server could not complete the request.");
+                else await SendJson(ctx, 200, RpcError(null, -32603, "Internal error, repeat the call in a few seconds"));
+            }
         }
     });
 

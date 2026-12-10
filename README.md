@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml)
 
-**An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and tools. No accounts, no OAuth, no API keys.
+**An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and tools. No provider account or model API key is required. OAuth-capable MCP clients can sign in through a browser and get access after you approve the request in keyless.
 
 ```
 You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI agent (MCP)
@@ -14,6 +14,7 @@ You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI
 - **Any provider or client** — connect through MCP; the harness itself needs no keys.
 - **Desktop, web and console** — an Avalonia window, a local web UI and a console mode.
 - **Tunnels** — ngrok, Cloudflare or Tailscale; LAN pairing with a one-time code.
+- **OAuth for MCP clients** — browser sign-in with explicit approval in keyless; no Bearer token to copy/paste. Manual Bearer links remain available.
 - **Tools and skills** — built-in tool schemas and `skills/` prompts; a bridge for Blender and Roblox Studio.
 - **Multi-agent** — several agents can share one harness; `team_*` tools coordinate claims and messages.
 - **Local data** — settings, chats and logs live in `~/.keyless`.
@@ -22,6 +23,12 @@ You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI
 ## Localization
 
 The interface (web UI, desktop window, console, `--help`) is translated by one dictionary, `src/KeylessHarness/Resources/ru.json` (`"English": "Русский"`). Add a key there and the string is translated everywhere it is used; nothing else to wire. The language is picked from `--lang`, `KEYLESS_LANG`, the `lang` setting, or the system locale.
+
+## MCP OAuth sign-in
+
+OAuth-capable MCP clients connect to the server URL ending in `/mcp` without a manually supplied Bearer token. Keyless publishes OAuth 2.1 discovery and dynamic client registration, requires Authorization Code + PKCE (S256), and pauses on a sign-in page until the user approves the request in the keyless desktop, local web UI, or a paired remote device. An unpaired LAN client cannot approve OAuth requests. The public browser page cannot approve its own request. Access is attached to the lead agent and grants the enabled MCP tools; active clients can be revoked in the web UI. The existing per-agent and shared Bearer links continue to work for clients without OAuth support.
+
+Use a trusted HTTPS tunnel for remote access. The local loopback URL is also supported for clients on the same PC. OAuth over a direct `--lan` connection uses plain HTTP, so only use it on a trusted network.
 
 ## Requirements
 

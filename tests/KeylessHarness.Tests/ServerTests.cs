@@ -29,8 +29,19 @@ public class ServerTests
             var png = await Http.GetAsync($"http://127.0.0.1:{port}/icon.png");
             Assert.Equal(200, (int)png.StatusCode);
             Assert.Equal("image/png", png.Content.Headers.ContentType?.MediaType);
-            // Unauthorized /mcp without token returns 404
-            Assert.Equal(404, (int)(await Http.GetAsync($"http://127.0.0.1:{port}/mcp")).StatusCode);
+            // OAuth discovery starts with a standards-compliant 401 challenge on the unkeyed MCP endpoint.
+            var challenge = await Http.GetAsync($"http://127.0.0.1:{port}/mcp");
+            Assert.Equal(401, (int)challenge.StatusCode);
+            Assert.Contains("oauth-protected-resource", challenge.Headers.WwwAuthenticate.ToString());
+            using var postChallenge = await Http.PostAsync($"http://127.0.0.1:{port}/mcp", new StringContent("{}", Js.Utf8, "application/json"));
+            Assert.Equal(401, (int)postChallenge.StatusCode);
+            Assert.Contains("oauth-protected-resource", postChallenge.Headers.WwwAuthenticate.ToString());
+            using var mcpPreflight = new HttpRequestMessage(HttpMethod.Options, $"http://127.0.0.1:{port}/mcp");
+            mcpPreflight.Headers.Add("Origin", "https://mcp-client.example");
+            mcpPreflight.Headers.Add("Access-Control-Request-Method", "POST");
+            using var mcpPreflightResponse = await Http.SendAsync(mcpPreflight);
+            Assert.Equal(HttpStatusCode.NoContent, mcpPreflightResponse.StatusCode);
+            Assert.Equal("*", mcpPreflightResponse.Headers.GetValues("Access-Control-Allow-Origin").Single());
             Assert.Equal(404, (int)(await Http.GetAsync($"http://127.0.0.1:{port}/ui/wrong-token")).StatusCode);
             // the tunnel's proxy headers never reach the web UI
             var viaTunnel = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/ui/{app.UI_TOKEN}");

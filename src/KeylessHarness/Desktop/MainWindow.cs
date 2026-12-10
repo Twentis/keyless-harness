@@ -516,7 +516,15 @@ public sealed class MainWindow : Window, IPanelHost
     {
         _state = s;
         var approvals = s["approvals"] as JsonArray ?? new JsonArray();
-        var st = approvals.Count > 0 ? "approval" : Js.Str(s["agentState"], "offline");
+        var oauthApprovals = s["oauthApprovals"] as JsonArray ?? new JsonArray();
+        var uiApprovals = new JsonArray();
+        foreach (var a in approvals) uiApprovals.Add(a?.DeepClone());
+        foreach (var a in oauthApprovals)
+        {
+            var id = Js.Str(Js.Get(a, "id"));
+            uiApprovals.Add(new JsonObject { ["aid"] = "oauth:" + id, ["oauthId"] = id, ["oauth"] = true, ["title"] = Js.Get(a, "title")?.DeepClone(), ["details"] = Js.Get(a, "details")?.DeepClone() });
+        }
+        var st = approvals.Count + oauthApprovals.Count > 0 ? "approval" : Js.Str(s["agentState"], "offline");
         var (label, color) = st switch
         {
             "listening" => ("listening", Green),
@@ -557,9 +565,9 @@ public sealed class MainWindow : Window, IPanelHost
         _mode.Text = Loc.T(Js.Truthy(s["fullAccess"]) ? "Full access" : Js.Str(s["mode"]) == "auto" ? "No confirmations" : "Asks before changes");
 
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
-        SyncApprovals(approvals);
+        SyncApprovals(uiApprovals);
         RenderBanner();
-        Title = approvals.Count > 0 ? "Confirmation needed — keyless" : "keyless";
+        Title = uiApprovals.Count > 0 ? "Confirmation needed — keyless" : "keyless";
 
         if (!_welcomeAsked && Js.Str(s["bearer"]).Length > 0)
         {
@@ -714,20 +722,28 @@ public sealed class MainWindow : Window, IPanelHost
         {
             var aid = Js.Str(Js.Get(a, "aid"));
             if (_approvalCards.ContainsKey(aid)) continue;
-            var reason = Input("", "Why not? (optional)");
-            reason.Width = 220;
+            var isOAuth = Js.Truthy(Js.Get(a, "oauth"));
+            var oauthId = Js.Str(Js.Get(a, "oauthId"));
+            var reason = isOAuth ? null : Input("", "Why not? (optional)");
+            if (reason != null) reason.Width = 220;
             void Answer(string ans)
             {
-                var r = (reason.Text ?? "").Trim();
-                CoreDo(() => { var item = _app.pendingApprovals.FirstOrDefault(x => x.Aid == aid); if (item != null) _app.ResolveApproval(item, ans, r, "desktop"); });
+                var r = (reason?.Text ?? "").Trim();
+                CoreDo(() =>
+                {
+                    if (isOAuth) _app.ResolveOAuthRequest(oauthId, ans == "y", "desktop");
+                    else { var item = _app.pendingApprovals.FirstOrDefault(x => x.Aid == aid); if (item != null) _app.ResolveApproval(item, ans, r, "desktop"); }
+                });
             }
             var sp = new StackPanel { Spacing = 10 };
             sp.Children.Add(Row(Icon(Ic.Shield, 16, Amber), T(Js.Str(Js.Get(a, "title")), 13.5, Text, FontWeight.SemiBold, true)));
             var det = Js.Str(Js.Get(a, "details"));
             if (det.Length > 0) sp.Children.Add(Card(new ScrollViewer { MaxHeight = 150, Content = Sel(det, 12, Text2, mono: true) }, Code, Edge, 10, 8));
             var btns = new WrapPanel();
-            foreach (var b in new[] { Btn("Allow", () => Answer("y"), "primary"), Btn("Allow all this session", () => Answer("a")), (Control)reason, Btn("Deny", () => Answer("n"), "danger") })
-            { b.Margin = new Thickness(0, 0, 8, 4); btns.Children.Add(b); }
+            var buttons = isOAuth
+                ? new[] { Btn("Allow", () => Answer("y"), "primary"), Btn("Deny", () => Answer("n"), "danger") }
+                : new[] { Btn("Allow", () => Answer("y"), "primary"), Btn("Allow all this session", () => Answer("a")), (Control)reason, Btn("Deny", () => Answer("n"), "danger") };
+            foreach (var b in buttons) { b.Margin = new Thickness(0, 0, 8, 4); btns.Children.Add(b); }
             sp.Children.Add(btns);
             var card = Card(sp, AmberBg, AmberLine, 14, 12);
             _approvalCards[aid] = card;

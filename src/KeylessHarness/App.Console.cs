@@ -182,6 +182,23 @@ public partial class App
                     Out("\n" + Box(lines, yellow, bold(yellow("⚠ The agent asks for permission"))));
                     break;
                 }
+            case "oauth_request":
+                {
+                    var lines = new List<string>
+                    {
+                        bold(Loc.T("MCP client sign-in request")), "",
+                        $"{Loc.T("Client")}: {S_(ev["client"])}",
+                        $"{Loc.T("Callback host")}: {S_(ev["redirectHost"])}",
+                        Loc.T("This grants access to all enabled tools on the lead agent."),
+                        Loc.T("Approve only if you started this sign-in and trust this client."), "",
+                        green("y") + " " + Loc.T("allow once") + " · " + red("n") + " " + Loc.T("deny"),
+                    };
+                    Out("\n" + Box(lines, yellow, bold(yellow("⚠ " + Loc.T("Confirm login in keyless")))));
+                    break;
+                }
+            case "oauth_decision":
+                Out(Js.Str(ev["result"]) == "approved" ? green("  ✓ " + Loc.T("MCP client connected")) : red("  ✗ " + Loc.T("MCP sign-in denied")));
+                break;
             case "approval_done":
                 {
                     if (Js.Truthy(ev["silent"])) return;
@@ -226,6 +243,7 @@ public partial class App
     public virtual void UpdatePrompt()
     {
         var label = pendingApprovals.Count > 0 ? yellow("◆ confirm y/n/a")
+            : OAuthPendingCount > 0 ? yellow("◆ " + Loc.T("MCP login y/n"))
             : TeamState() == "working" ? cyan("◐ working")
             : TeamState() == "listening" ? green("● listening")
             : gray("○ not connected");

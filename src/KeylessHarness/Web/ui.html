@@ -680,9 +680,11 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
     </div>
     <div class="sec" id="connSec"><h3>Connect an agent</h3>
       <div class="conn">
-        <label>Server URL (for Bearer)</label>
+        <label>OAuth sign-in (no token to paste)</label>
+        <div class="hint">For an OAuth-capable MCP client, use the server URL below without a Bearer token. It will open a browser sign-in; approve the request in keyless.</div>
+        <label>Server URL (OAuth or Bearer)</label>
         <div class="val"><code id="base">—</code><button class="iconbtn" data-copy="base" title="Copy" data-ic="copy"></button></div>
-        <label>Bearer token</label>
+        <label>Bearer token (legacy/manual)</label>
         <div class="val"><code id="bearer">—</code><button class="iconbtn" id="showTok" title="Show"></button><button class="iconbtn" data-copy="bearer" title="Copy" data-ic="copy"></button></div>
         <label>Or as a single link (token in the address)</label>
         <div class="val"><code id="url">—</code><button class="iconbtn" data-copy="url" title="Copy" data-ic="copy"></button></div>
@@ -690,6 +692,7 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
         <div class="hint" style="margin-top:8px">Header: <code style="display:inline;padding:1px 4px">Authorization: Bearer &lt;token&gt;</code><br>The token gives full access to your PC. Never show it to anyone.</div>
       </div>
     </div>
+    <div class="sec" id="oauthClientList" hidden><h3>OAuth clients</h3><div id="oauthClients"></div></div>
   </div>
   </div>
 </div></div>
@@ -754,7 +757,7 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
 <aside id="pv" hidden><div id="pvDrag" title="Drag to resize"></div><div class="pv-hd"><span class="pv-t" id="pvT">Preview</span><button class="iconbtn" id="pvReload" title="Reload" data-ic="refresh"></button><button class="iconbtn" id="pvPop" title="Open in a new tab" data-ic="globe"></button><button class="iconbtn" id="pvX" title="Close" data-ic="x"></button></div><iframe id="pvF" title="HTML preview" sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"></iframe></aside>
 <div id="welcome" hidden><div class="wcard">
   <h3>Connect an agent to keyless</h3>
-  <p class="wsub">Add this server to your AI agent as a custom MCP server: server URL + Bearer token, or just the single link.</p>
+  <p class="wsub">For OAuth-capable MCP clients, use the server URL only; sign in in the browser and confirm the request in keyless. Other clients can use the URL + Bearer token or the single link.</p>
   <div class="wrow"><span>Server URL (ngrok)</span><code id="wBase">—</code><button class="btn" data-wcopy="base">Copy</button></div>
   <div class="wrow"><span>Bearer token</span><code id="wTok">—</code><button class="btn" data-wcopy="bearer">Copy</button></div>
   <div class="wrow"><span>Single link</span><code id="wUrl">—</code><button class="btn" data-wcopy="url">Copy</button></div>
@@ -1068,7 +1071,7 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
   let flash = null;
   function applyState(s) {
     state = s;
-    const st = s.approvals?.length ? 'approval' : s.agentState || 'offline';
+    const st = (s.approvals?.length || s.oauthApprovals?.length) ? 'approval' : s.agentState || 'offline';
     $('#status').className = 'pill st-' + st;
     $('#statusText').textContent = (STATES[st] || st);
     $('#ver').textContent = (STATES[st] || st) + ' · v' + (s.version || '');
@@ -1101,13 +1104,20 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
     renderConn();
     maybeWelcome(s); $('#openConnect').hidden = !!s.remote;
     const box = $('#approvals');
-    const ids = (s.approvals || []).map((a) => a.aid);
+    const regular = s.approvals || [];
+    const oauth = (s.oauthApprovals || []).map((a) => ({ ...a, aid: 'oauth:' + a.id, oauthId: a.id }));
+    const allApprovals = regular.concat(oauth);
+    const ids = allApprovals.map((a) => a.aid);
     [...box.children].forEach((el) => { if (!ids.includes(el.dataset.aid)) el.remove(); });
-    for (const a of s.approvals || []) {
+    for (const a of allApprovals) {
       if (box.querySelector(`[data-aid="${CSS.escape(a.aid)}"]`)) continue;
       const el = document.createElement('div');
       el.className = 'approval ev'; el.dataset.aid = a.aid;
-      el.innerHTML = `<h4>Confirmation needed · ${esc(a.title)}</h4>${a.details ? `<pre>${esc(a.details)}</pre>` : ''}<div class="btns"><button class="btn pri" data-a="y">Allow</button><button class="btn" data-a="a">Allow all</button><input class="reason" placeholder="Reason for denying (optional)"><button class="btn dng" data-a="n">Deny</button></div>`;
+      if (a.oauthId) el.dataset.oauthId = a.oauthId;
+      const actions = a.oauthId
+        ? `<button class="btn pri" data-a="y">Allow</button><button class="btn dng" data-a="n">Deny</button>`
+        : `<button class="btn pri" data-a="y">Allow</button><button class="btn" data-a="a">Allow all</button><input class="reason" placeholder="Reason for denying (optional)"><button class="btn dng" data-a="n">Deny</button>`;
+      el.innerHTML = `<h4>${a.oauthId ? 'MCP sign-in confirmation' : 'Confirmation needed'} · ${esc(a.title)}</h4>${a.details ? `<pre>${esc(a.details)}</pre>` : ''}<div class="btns">${actions}</div>`;
       box.appendChild(el);
     }
     if (ids.length && !flash) { let on = false; flash = setInterval(() => { document.title = (on = !on) ? 'Confirmation needed' : 'keyless'; }, 900); }
@@ -1119,6 +1129,24 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
     $('#bearer').textContent = tokShown ? (state.bearer || '—') : mask(state.bearer);
     $('#url').textContent = tokShown ? (state.mcpUrl || '—') : String(state.mcpUrl || '—').replace(/\/mcp\/.+$/, '/mcp/••••••••');
     $('#showTok').innerHTML = ic(tokShown ? 'eyeoff' : 'eye');
+    const clientBox = $('#oauthClients'), clients = state.oauthClients || [];
+    $('#oauthClientList').hidden = clients.length === 0;
+    clientBox.replaceChildren();
+    for (const c of clients) {
+      const row = document.createElement('div'); row.className = 'ev';
+      row.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:6px;padding:9px 10px';
+      const info = document.createElement('div');
+      const name = document.createElement('strong'); name.textContent = c.name || 'MCP client';
+      const agent = document.createElement('div'); agent.className = 'hint';
+      if (c.authorized) {
+        const agentLabel = document.createElement('span'); agentLabel.textContent = 'Agent: ';
+        const agentName = document.createElement('span'); agentName.textContent = c.agent || 'agent';
+        agent.append(agentLabel, agentName);
+      } else agent.textContent = 'Not authorized yet';
+      info.append(name, agent);
+      const revoke = document.createElement('button'); revoke.className = 'btn dng'; revoke.textContent = 'Revoke'; revoke.dataset.revokeOAuthClient = c.clientId;
+      row.append(info, revoke); clientBox.appendChild(row);
+    }
   }
 
   async function post(p, b) {
@@ -1157,11 +1185,21 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
   $('#showSide').onclick = () => { if (narrow()) body.classList.toggle('side-on'); body.classList.toggle('side-off', narrow() ? false : !body.classList.contains('side-off')); };
   const setThink = (on) => { body.classList.toggle('hide-thoughts', !on); localStorage.setItem('nc-thoughts', on ? '1' : '0'); };
   setThink(localStorage.getItem('nc-thoughts') !== '0');
-  $('#approvals').addEventListener('click', (e) => {
+  $('#approvals').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-a]'); if (!b) return;
-    const card = b.closest('.approval');
-    card.querySelectorAll('button').forEach((x) => x.disabled = true);
-    post('/api/approve', { aid: card.dataset.aid, answer: b.dataset.a, reason: card.querySelector('.reason').value });
+    const card = b.closest('.approval'), buttons = card.querySelectorAll('button');
+    buttons.forEach((x) => x.disabled = true);
+    const ok = card.dataset.oauthId
+      ? await post('/api/oauth/resolve', { id: card.dataset.oauthId, allow: b.dataset.a === 'y' })
+      : await post('/api/approve', { aid: card.dataset.aid, answer: b.dataset.a, reason: card.querySelector('.reason').value });
+    if (!ok) buttons.forEach((x) => x.disabled = false);
+  });
+  $('#oauthClients').addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-revoke-oauth-client]'); if (!b) return;
+    const msg = document.documentElement.lang === 'ru' ? 'Отозвать доступ этого MCP-клиента? Его OAuth-токены перестанут работать.' : 'Revoke this MCP client? Its OAuth tokens will stop working.';
+    if (!confirm(msg)) return;
+    b.disabled = true;
+    if (!(await post('/api/oauth/revoke-client', { clientId: b.dataset.revokeOauthClient }))) b.disabled = false;
   });
   $('#jobs').addEventListener('click', (e) => { const b = e.target.closest('[data-kill]'); if (b) post('/api/kill', { jid: b.dataset.kill }); });
 
@@ -1546,7 +1584,7 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
       clearView(); thoughts = [];
       const list = JSON.parse(e.data).filter((ev) => ev.type !== 'system' || (ev.level !== 'info' && !String(ev.text).includes('/ui/')));
       replaying = true; list.forEach((ev) => { repT = ev.at; render(ev); }); replaying = false;
-      if (state.agentState === 'working' || (state.approvals && state.approvals.length)) {
+      if (state.agentState === 'working' || (state.approvals && state.approvals.length) || (state.oauthApprovals && state.oauthApprovals.length)) {
         if (!act && lastType !== 'agent' && lastType !== 'question') startAct('Thinking…', lastType === 'user' ? lastUserT : 0);
       } else actEnd();
       feed.scrollTop = feed.scrollHeight;

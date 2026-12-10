@@ -268,6 +268,7 @@ public partial class App
         ROOT = TrimSep(Path.GetFullPath(args.Root));
         LoadTeam();
         EnsureAgentKeys(); // every agent has its own MCP key
+        LoadOAuthState();
         LoadApiKeys();
         MODE = args.Mode;
         PUBLIC_URL = args.PublicUrl;

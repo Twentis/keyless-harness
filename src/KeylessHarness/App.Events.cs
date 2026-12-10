@@ -63,19 +63,20 @@ public partial class App
 
     public JsonObject Sys(string level, string text) => Emit("system", new JsonObject { ["level"] = level, ["text"] = text });
 
-    public void Broadcast(string ev, JsonNode data) => BroadcastRaw(ev, () => Js.Stringify(data), () => Js.Stringify(ForClient(ev, data, true)), ev == "message" && Js.Str(Js.Get(data, "type")) == "connect");
+    public void Broadcast(string ev, JsonNode data) => BroadcastRaw(ev, () => Js.Stringify(data), remote => Js.Stringify(ForClient(ev, data, true, remote)), ev == "message" && Js.Str(Js.Get(data, "type")) == "connect");
 
-    void BroadcastRaw(string ev, Func<string> full, Func<string> lan, bool secret)
+    void BroadcastRaw(string ev, Func<string> full, Func<bool, string> lan, bool secret)
     {
         if (sseClients.Count == 0) return;
-        string payload = null, lanPayload = null;
+        string payload = null, lanPayload = null, remotePayload = null;
         foreach (var res in sseClients)
         {
             try
             {
                 if (!res.LanClient) { res.Write(payload ??= $"event: {ev}\ndata: {full()}\n\n"); continue; }
                 if (secret) continue; // carries the access key
-                res.Write(lanPayload ??= $"event: {ev}\ndata: {lan()}\n\n");
+                var safe = res.RemoteClient ? (remotePayload ??= lan(true)) : (lanPayload ??= lan(false));
+                res.Write($"event: {ev}\ndata: {safe}\n\n");
             }
             catch { }
         }
@@ -83,7 +84,7 @@ public partial class App
 
     public void BroadcastHistory()
     {
-        BroadcastRaw("history", () => Js.ArrayJson(history), () => Js.ArrayJson(history.Where(e => Js.Str(e["type"]) != "connect")), false);
+        BroadcastRaw("history", () => Js.ArrayJson(history), _ => Js.ArrayJson(history.Where(e => Js.Str(e["type"]) != "connect")), false);
         try { OnUiHistory?.Invoke(history.Select(e => (JsonObject)e.DeepClone()).ToList()); } catch { }
     }
 
@@ -111,6 +112,8 @@ public partial class App
         ["mode"] = MODE,
         ["queue"] = QueueCount(),
         ["approvals"] = Js.Arr(pendingApprovals.Select(a => (JsonNode)new JsonObject { ["aid"] = a.Aid, ["title"] = a.Title, ["details"] = a.Details })),
+        ["oauthApprovals"] = OAuthApprovalsJson(),
+        ["oauthClients"] = OAuthClientsJson(),
         ["jobs"] = Js.Arr(jobs.Values.Select(j => (JsonNode)new JsonObject { ["jid"] = j.Id, ["command"] = j.Command, ["running"] = j.Running, ["exitCode"] = j.ExitCode, ["startedAt"] = j.StartedAt })),
         ["session"] = new JsonObject { ["active"] = agents.Any(a => a.Session.Active), ["lost"] = agents.Any(a => a.Session.Lost), ["startedAt"] = Lead.Session.StartedAt, ["disconnects"] = agents.Sum(a => a.Session.Disconnects), ["nudges"] = agents.Sum(a => a.Session.Nudges) },
         ["client"] = Lead.ClientName,

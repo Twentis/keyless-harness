@@ -106,6 +106,7 @@ public partial class App
     void OnConsoleLine(string line)
     {
         if (pendingApprovals.Count > 0) { AnswerApprovalLine(line); return; }
+        if (OAuthPendingCount > 0 && AnswerOAuthLine(line)) return;
         var t = line.Trim();
         if (t.Length == 0) { UpdatePrompt(); return; }
         EraseLastLine();
