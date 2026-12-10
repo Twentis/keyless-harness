@@ -81,10 +81,28 @@ public static class Loc
     public static string Pick(string asked, string configured)
     {
         foreach (var v in new[] { asked, configured }) if (Normalize(v) is { } n) return n;
+        return SystemLang();
+    }
+
+    // The program is built with InvariantGlobalization, so CultureInfo knows nothing about the system:
+    // ask Windows for its UI language, and read LANG/LC_ALL elsewhere.
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern ushort GetUserDefaultUILanguage();
+
+    static string SystemLang()
+    {
         try
         {
-            var two = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
-            if (two == "ru") return "ru";
+            if (OperatingSystem.IsWindows())
+            {
+                const int LANG_RUSSIAN = 0x19;
+                if ((GetUserDefaultUILanguage() & 0x3FF) == LANG_RUSSIAN) return "ru";
+            }
+            else
+            {
+                var l = Environment.GetEnvironmentVariable("LC_ALL") ?? Environment.GetEnvironmentVariable("LC_MESSAGES") ?? Environment.GetEnvironmentVariable("LANG") ?? "";
+                if (l.StartsWith("ru", StringComparison.OrdinalIgnoreCase)) return "ru";
+            }
         }
         catch { }
         return "en";
