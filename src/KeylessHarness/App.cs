@@ -12,7 +12,10 @@ namespace KeylessHarness;
 
 public partial class App
 {
-    public const string Version = "1.0.1";
+    /// <summary>The version from Directory.Build.props (the same one the installer and the build tool use).</summary>
+    public static readonly string Version = typeof(App).Assembly.GetName().Version is { } v
+        ? $"{v.Major}.{v.Minor}.{v.Build}"
+        : "0.0.0";
     public static readonly string[] SupportedProtocols = { "2025-06-18", "2025-03-26", "2024-11-05" };
     public const string STOP = "\u0000__STOP__";
 

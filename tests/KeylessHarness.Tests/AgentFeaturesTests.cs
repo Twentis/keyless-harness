@@ -56,7 +56,7 @@ public class AgentFeaturesTests
     [Fact]
     public void Version_and_inline_ui_remain_valid()
     {
-        Assert.Equal("1.0.1", App.Version);
+        Assert.Equal(typeof(App).Assembly.GetName().Version.ToString(3), App.Version);
         var html = File.ReadAllText(T.RepoFile("src", "KeylessHarness", "Web", "ui.html"));
         Assert.Matches(@"<script(?:\s[^>]*)?>[\s\S]*?</script>", html);
         Assert.Contains("id=\"modelName\">MCP<", html);
