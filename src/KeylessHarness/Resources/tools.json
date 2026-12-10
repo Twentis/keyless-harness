@@ -1,0 +1,1312 @@
+{
+  "step_note": {
+    "type": "string",
+    "description": "Optional short note about this step, shown to the user in the keyless window."
+  },
+  "tools": [
+    {
+      "name": "wait_for_user_message",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Waits up to about 30 seconds for messages typed in the keyless window on the user's PC. Returns \"No new messages\", or JSON with the messages and program events.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "send_message",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": true,
+      "description": "Shows a message in the keyless chat window on the user's PC.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Message text (supports `code`, **bold** and ```code blocks```)"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "log_thought",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Shows a plan or a short note in the keyless window. plan is a list of steps; done is how many of them are complete.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Note (1–5 sentences)"
+          },
+          "plan": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Plan: a list of steps (optional)"
+          },
+          "done": {
+            "type": "number",
+            "description": "How many plan steps are already done (optional)"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "run_command",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Run a command in the terminal on the user's PC (cmd on Windows, sh/bash on macOS/Linux). Returns the output and the exit code. Up to ~95 s; for servers, builds and long tasks use background: true. Commands that would end keyless or its tunnel are blocked by the program.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command"
+          },
+          "cwd": {
+            "type": "string",
+            "description": "Folder (relative to the working directory), optional"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "description": "Timeout, 1–95 s (defaults to the setting)"
+          },
+          "env": {
+            "type": "object",
+            "description": "Extra environment variables (strings)"
+          },
+          "background": {
+            "type": "boolean",
+            "description": "Start in the background and return the job id right away"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "job_status",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "List background jobs (without id) or show the latest output of a specific job.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tail_chars": {
+            "type": "number"
+          },
+          "wait_seconds": {
+            "type": "number",
+            "description": "Wait up to N seconds for the job to finish (max 60)"
+          }
+        }
+      }
+    },
+    {
+      "name": "job_kill",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Stop a background job.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "read_file",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Read a text file (with line numbers).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "offset": {
+            "type": "number",
+            "description": "Starting line (from 1)"
+          },
+          "limit": {
+            "type": "number",
+            "description": "How many lines (default 2000)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "write_file",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Create or overwrite a file (folders are created automatically). append: true appends to the end.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "append": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "edit_file",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Replace a fragment in a file. old_string must match verbatim and be unique (or set replace_all: true).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "old_string": {
+            "type": "string"
+          },
+          "new_string": {
+            "type": "string"
+          },
+          "replace_all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path",
+          "old_string",
+          "new_string"
+        ]
+      }
+    },
+    {
+      "name": "list_dir",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Show the contents of a folder (depth is 1–5).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "depth": {
+            "type": "number"
+          }
+        }
+      }
+    },
+    {
+      "name": "search_files",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Search file contents (regular expression), like grep. glob filters file names, e.g. \"*.js\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "glob": {
+            "type": "string"
+          },
+          "ignore_case": {
+            "type": "boolean"
+          },
+          "context": {
+            "type": "number",
+            "description": "How many lines to show around a match (0–5)"
+          },
+          "max_results": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    },
+    {
+      "name": "memory_read",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Read long-term memory (survives restarts): global entries plus entries of the current chat, marked [this chat]. query: words that must all occur (case-insensitive).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "memory_add",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Save one durable fact to long-term memory (up to 800 characters): a user preference, project layout, a decision, how to run and verify things. scope: global (default, shared by all chats) or chat (only this chat: its goal, current state, decisions; restored when the user returns to it). An identical entry is not duplicated. Do not save secrets.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "global",
+              "chat"
+            ],
+            "description": "global (default) or chat"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "memory_forget",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Delete an entry from long-term memory by id (from memory_read).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    },
+    {
+      "name": "multi_edit",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Several edits to one file in a single call (applied in order, all or nothing). Each edit: old_string, new_string, replace_all.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "old_string": {
+                  "type": "string"
+                },
+                "new_string": {
+                  "type": "string"
+                },
+                "replace_all": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "old_string",
+                "new_string"
+              ]
+            }
+          }
+        },
+        "required": [
+          "path",
+          "edits"
+        ]
+      }
+    },
+    {
+      "name": "move_path",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Move or rename a file or folder.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ]
+      }
+    },
+    {
+      "name": "delete_path",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Delete a file or folder (a folder only with recursive: true). No recycle bin; always requires confirmation in \"Ask\" mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "recursive": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "ask_user",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Shows a question with option buttons in the keyless window and waits for the answer.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 6 short answer options"
+          }
+        },
+        "required": [
+          "question"
+        ]
+      }
+    },
+    {
+      "name": "log_search",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Shows a web search (the query and the sources found) in the keyless window. Searches made with the agent platform's own search are not visible there otherwise.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                },
+                "snippet": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "fetch_url",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Download a web page (http/https) from the user's PC and return its text. The local network is not accessible.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "max_chars": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "http_request",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Send an HTTP request from the user's PC and get the status, response headers and body: any method, custom headers, a text body or a JSON body. Use it for REST APIs and webhooks; for reading an ordinary web page use fetch_url. Methods that change data (POST, PUT, PATCH, DELETE) require confirmation in \"Ask\" mode. The local network is not accessible.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "HEAD",
+              "POST",
+              "PUT",
+              "PATCH",
+              "DELETE",
+              "OPTIONS"
+            ],
+            "description": "GET by default"
+          },
+          "headers": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Request headers, e.g. {\"Authorization\": \"Bearer …\"}"
+          },
+          "body": {
+            "type": "string",
+            "description": "Raw request body (set Content-Type in headers)"
+          },
+          "json": {
+            "description": "A value sent as a JSON body with Content-Type: application/json (use instead of body)"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "description": "30 by default, 90 at most"
+          },
+          "max_chars": {
+            "type": "number",
+            "description": "How much of the response body to return (20000 by default, 60000 at most)"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      }
+    },
+    {
+      "name": "download_file",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Download a file of any type (archives, images, binaries, installers) from a URL straight to disk on the user's PC, without passing its contents through you. Returns the size, content type and SHA-256. Up to 90 s per call and max_mb megabytes (200 by default); for bigger downloads use run_command with background: true. The local network is not accessible.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "description": "Where to save the file (full file path, missing folders are created)"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Replace the file if it already exists (false by default)"
+          },
+          "max_mb": {
+            "type": "number",
+            "description": "Size limit in megabytes (200 by default, 2000 at most)"
+          }
+        },
+        "required": [
+          "url",
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "share_file",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Puts a file into the keyless chat as a download card. The file is copied to .keyless/files in the working folder; the user can download it from the PC window, a browser or the phone app.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The file to share"
+          },
+          "name": {
+            "type": "string",
+            "description": "File name shown in the chat (optional)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "show_html",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Opens an .html file from disk in the side panel of the keyless window (scripts run in a sandbox; CSS, JS and images next to it load too). HTML files that were created or edited also open there when send_message is called.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The .html file to open"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "use_skill",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Loads a skill: instructions the user saved for a kind of task. Without a name it lists the skills; file reads an extra file of a skill.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Skill name"
+          },
+          "file": {
+            "type": "string",
+            "description": "A file inside the skill folder (optional)"
+          }
+        }
+      }
+    },
+    {
+      "name": "find_files",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Find files and folders by name (mask: \"*.js\", \"test_*\"). To search by content use search_files.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "max_results": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    },
+    {
+      "name": "set_model",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Compatibility tool for external MCP agents. The model is chosen in your agent platform.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string",
+            "description": "External agent model name, if known"
+          }
+        },
+        "required": [
+          "model"
+        ]
+      }
+    },
+    {
+      "name": "get_instructions",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "Returns the usage guide for this MCP server and the current keyless chat (title, saved memory, recent messages) as data.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "system_info",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Information about the user's PC: OS, shell, working directory, confirmation mode.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "team_status",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Team mode (several agents work in one chat on one project). Shows who you are, every agent with its role and state, the shared task board, the files each agent has claimed and the recent messages between agents. Call it when you start work in a team and whenever you need to know what the others are doing.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "team_message",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Team mode: sends a message to another agent of the team (send_message goes to the user). The teammate receives it through wait_for_user_message or in its next tool result, with \"from\": \"agent:<name>\".",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "A teammate's name, \"lead\", or \"all\""
+          },
+          "text": {
+            "type": "string",
+            "description": "The message: what you need or what you did, concrete (files, functions, commands)"
+          }
+        },
+        "required": [
+          "to",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "team_board",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Team mode: the shared task board everyone sees (also the user, in the keyless window). action add: a new task (title, optional assignee and note; the assignee is told). claim: take a task and start it. update: change status (todo, doing, review, blocked, done), note, title or assignee — set done with a one-line note of what changed; the lead hears about done/blocked/review. remove: delete a task. list: show the board.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "add",
+              "claim",
+              "update",
+              "remove",
+              "list"
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "description": "Task number (claim, update, remove)"
+          },
+          "title": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string",
+            "description": "Agent name, \"me\" or \"lead\""
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "doing",
+              "review",
+              "blocked",
+              "done"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "Details, or what was done"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "claim_files",
+      "platform": null,
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Team mode: claim files or folders before you change them, so no other agent edits them at the same time (a folder claims everything inside). Other agents cannot write, edit, move or delete what you hold. release: true gives them back (without paths: everything you hold). Files you write are also claimed for you automatically for 10 minutes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files or folders, relative to the working folder"
+          },
+          "release": {
+            "type": "boolean",
+            "description": "true: release these paths (or all of yours)"
+          }
+        }
+      }
+    },
+    {
+      "name": "mac_open",
+      "platform": "darwin",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "macOS: open a file, folder or http(s) link with its default app, or start an app by name (open / open -a). reveal: true shows the file in Finder instead.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Path or http(s)/mailto link (optional when app is given)"
+          },
+          "app": {
+            "type": "string",
+            "description": "App name, e.g. \"Safari\" (optional)"
+          },
+          "reveal": {
+            "type": "boolean",
+            "description": "Show in Finder instead of opening"
+          }
+        }
+      }
+    },
+    {
+      "name": "mac_notify",
+      "platform": "darwin",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "macOS: show a system notification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "mac_clipboard",
+      "platform": "darwin",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "macOS: read the clipboard (pbpaste) or put text into it (pbcopy).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Text for write"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "mac_screenshot",
+      "platform": "darwin",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "macOS: save a screenshot of the whole screen to a PNG file (screencapture). Needs the Screen Recording permission for the app that runs keyless.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where to save (default: screenshot-<time>.png in the working directory)"
+          }
+        }
+      }
+    },
+    {
+      "name": "mac_applescript",
+      "platform": "darwin",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "macOS: run an AppleScript (osascript) and return its result. Always asks the user first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "script"
+        ]
+      }
+    },
+    {
+      "name": "linux_open",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: open a file, folder or http(s) link with its default app (xdg-open).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Path or http(s)/mailto link"
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "linux_notify",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: show a desktop notification (notify-send).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "linux_clipboard",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: read the clipboard or put text into it (wl-clipboard on Wayland, otherwise xclip or xsel).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Text for write"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "linux_service",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: systemd services. list and status work right away; start, stop and restart always ask the user first. user: true works with the user's own services (systemctl --user).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "status",
+              "start",
+              "stop",
+              "restart"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Service name, e.g. nginx (not needed for list)"
+          },
+          "user": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "linux_packages",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: the package manager (apt-get, dnf, pacman or zypper). detect, search and info work right away; install always asks the user first and runs with sudo -n (no password prompt).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "detect",
+              "search",
+              "info",
+              "install"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Package name or search word"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "linux_screenshot",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: save a screenshot of the whole screen to a PNG file. Uses the first tool that works: gnome-screenshot, spectacle, grim (Wayland), scrot, maim or ImageMagick import.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where to save (default: screenshot-<time>.png in the working directory)"
+          }
+        }
+      }
+    },
+    {
+      "name": "linux_launch",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: start a program and leave it running (e.g. firefox, code, nautilus). If there is no such command, tries it as an app id from the menu (gtk-launch, e.g. org.gnome.Calculator).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "type": "string",
+            "description": "Command or app id"
+          },
+          "args": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Arguments (optional)"
+          }
+        },
+        "required": [
+          "app"
+        ]
+      }
+    },
+    {
+      "name": "linux_processes",
+      "platform": "linux",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Linux: list running processes (sorted by CPU; name filters them) or stop one by pid. kill always asks the user first; force: true sends SIGKILL instead of SIGTERM.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "kill"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Filter for list"
+          },
+          "pid": {
+            "type": "number",
+            "description": "Process id for kill"
+          },
+          "force": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "win_open",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: start a program (notepad, chrome, a path to an .exe) or open a file, folder or http(s) link with its default app (Start-Process). args is the command line for the program.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Program, file, folder or link"
+          },
+          "args": {
+            "type": "string",
+            "description": "Arguments for the program (optional)"
+          },
+          "admin": {
+            "type": "boolean",
+            "description": "Run as administrator (Windows shows its UAC prompt)"
+          }
+        },
+        "required": [
+          "target"
+        ]
+      }
+    },
+    {
+      "name": "win_screenshot",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: save a screenshot of all monitors to a PNG file.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Where to save (default: screenshot-<time>.png in the working directory)"
+          }
+        }
+      }
+    },
+    {
+      "name": "win_clipboard",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: read the clipboard or put text into it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "Text for write"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "win_notify",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: show a system notification.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "win_processes",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: list running processes (sorted by CPU; name filters by process name or window title), only programs with an open window (windows), or stop one by pid (kill). kill always asks the user first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "list",
+              "windows",
+              "kill"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "Filter for list / windows"
+          },
+          "pid": {
+            "type": "number",
+            "description": "Process id for kill"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "win_apps",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: list installed programs (name, version, publisher) from the registry; name filters the list. Handy before win_open.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Filter (optional)"
+          }
+        }
+      }
+    }
+  ]
+}

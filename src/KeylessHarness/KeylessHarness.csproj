@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- the Windows app has a window of its own and no console (set by tools/KeylessHarness.Build) -->
+    <OutputType Condition="'$(KeylessHarnessGui)' == 'true'">WinExe</OutputType>
+    <AssemblyName>keyless</AssemblyName>
+    <RootNamespace>KeylessHarness</RootNamespace>
+    <ApplicationIcon>..\..\assets\keyless.ico</ApplicationIcon>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
+    <!-- set by tools/KeylessHarness.Build: the release configuration (pinned auth, AI proxy) that goes inside the program -->
+    <EmbeddedConfig Condition="'$(EmbeddedConfig)' == ''"></EmbeddedConfig>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <ProjectReference Include="..\KeylessHarness.Core\KeylessHarness.Core.csproj" />
+    <InternalsVisibleTo Include="KeylessHarness.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Web\ui.html" LogicalName="ui.html" />
+    <EmbeddedResource Include="..\..\assets\keyless.ico" LogicalName="favicon.ico" />
+    <EmbeddedResource Include="..\..\assets\keyless.png" LogicalName="app-icon.png" />
+    <EmbeddedResource Include="Resources\AgentPrompt.md" LogicalName="AgentPrompt.md" />
+    <EmbeddedResource Include="Resources\tools.json" LogicalName="tools.json" />
+    <EmbeddedResource Include="..\..\skills\**\*" Exclude="..\..\skills\**\__pycache__\**;..\..\skills\**\.*" LogicalName="skills/%(RecursiveDir)%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(EmbeddedConfig)" LogicalName="embedded.json" Condition="'$(EmbeddedConfig)' != '' And Exists('$(EmbeddedConfig)')" />
+  </ItemGroup>
+</Project>

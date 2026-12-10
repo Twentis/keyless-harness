@@ -1,0 +1,672 @@
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Controls.Primitives;
+using Avalonia.Layout;
+using Avalonia.Media;
+using KeylessHarness.Core;
+using static KeylessHarness.Desktop.UiKit;
+
+namespace KeylessHarness.Desktop;
+
+/// <summary>A running terminal command: output streams into it while the command runs.</summary>
+public sealed class CommandCard
+{
+    public readonly Control Root;
+    readonly SelectableTextBlock _out;
+    readonly ScrollViewer _scroll;
+    readonly Border _badge;
+    readonly TextBlock _badgeText;
+    readonly StringBuilder _buf = new();
+
+    public CommandCard(string command, string cwd, string agent = null, IBrush agentColor = null)
+    {
+        _badgeText = T("● running", 11, Accent, FontWeight.Medium);
+        _badgeText.FontFamily = Mono;
+        _badge = new Border { Background = AccentBg, CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2), Child = _badgeText, VerticalAlignment = VerticalAlignment.Top };
+
+        var head = new DockPanel();
+        DockPanel.SetDock(_badge, Dock.Right);
+        head.Children.Add(_badge);
+        var cmdRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var prompt = T("$", 12.5, Green, FontWeight.Bold);
+        prompt.FontFamily = Mono;
+        prompt.VerticalAlignment = VerticalAlignment.Top;
+        cmdRow.Children.Add(prompt);
+        var cmd = new SelectableTextBlock { FontFamily = Mono, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+        Syntax.Fill(cmd.Inlines!, Syntax.Lines(command, "sh"));
+        cmd.MaxWidth = 700;
+        cmdRow.Children.Add(cmd);
+        head.Children.Add(cmdRow);
+
+        _out = new SelectableTextBlock { FontFamily = Mono, FontSize = 12, Foreground = Text2, TextWrapping = TextWrapping.Wrap };
+        _scroll = new ScrollViewer { MaxHeight = 260, Content = _out, IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
+
+        var body = new StackPanel();
+        body.Children.Add(head);
+        if (!string.IsNullOrEmpty(agent)) cwd = $"{agent} · {cwd}";
+        if (!string.IsNullOrEmpty(cwd)) { var c = T(cwd, 11, Text3); c.FontFamily = Mono; c.Margin = new Thickness(18, 2, 0, 0); body.Children.Add(c); }
+        body.Children.Add(_scroll);
+        Root = Card(body, Code, Edge, 12, 8);
+    }
+
+    static readonly Regex Ansi = new(@"\x1B(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*\x07|[@-Z\\-_])", RegexOptions.Compiled);
+    public static string StripAnsi(string s) => Ansi.Replace(s ?? "", "").Replace("\r\n", "\n").Replace("\r", "");
+
+    public void Append(string chunk)
+    {
+        if (string.IsNullOrEmpty(chunk)) return;
+        _buf.Append(StripAnsi(chunk));
+        if (_buf.Length > 30_000) _buf.Remove(0, _buf.Length - 24_000);
+        _out.Text = _buf.ToString().TrimEnd('\r', '\n');
+        _scroll.IsVisible = _out.Text.Length > 0;
+        _scroll.ScrollToEnd();
+    }
+
+    public void Finish(int code, string secs, bool killed)
+    {
+        var ok = code == 0 && !killed;
+        _badgeText.Text = ok ? $"✓ exit 0 · {secs} s" : $"✗ exit {code}{(killed ? " · timeout" : "")} · {secs} s";
+        _badgeText.Foreground = ok ? Green : Red;
+        _badge.Background = ok ? GreenBg : RedBg;
+    }
+}
+
+public sealed class FeedCallbacks
+{
+    public Action<string> Copy;
+    public Action<string> Answer;
+    public Action<string, bool> OpenShared;
+    public Action<string> OpenFile;
+    public Func<double> FontSize = () => 14;
+    /// <summary>The colour of a team agent (by name); null outside a team.</summary>
+    public Func<string, IBrush> AgentColor = _ => null;
+}
+
+/// <summary>Turns keyless events into chat controls. Program noise (server, tunnel) is kept out of the chat.</summary>
+public static class Feed
+{
+    /// <summary>System notices that belong in the chat; the rest go to the activity log.</summary>
+    /// <summary>Settings → "Show program notices in the chat". Off: errors, warnings and connections go to the activity log only.</summary>
+    public static bool ShowSystem;
+
+    public static bool IsChatSystem(string level, string text)
+    {
+        if (!ShowSystem) return false;
+        if (level == "guard") return true;
+        if (level == "info") return false;
+        var t = (text ?? "").ToLowerInvariant();
+        string[] noise = { "ngrok", "tunnel", "local server", "web ui", "/ui/", "settings saved", "local network", "remote access", "working folder", "lan:", "phone", "paired" };
+        if (noise.Any(t.Contains)) return false;
+        return true;
+    }
+
+    public static string SearchText(JsonObject ev)
+    {
+        var sb = new StringBuilder();
+        foreach (var k in new[] { "text", "command", "path", "name", "summary", "query" }) sb.Append(Js.Str(ev[k])).Append(' ');
+        return sb.ToString();
+    }
+
+    public static (Control ctrl, CommandCard cmd) Build(JsonObject ev, FeedCallbacks cb)
+    {
+        var type = Js.Str(ev["type"]);
+        var time = KeylessHarness.App.Hhmm((long)Js.NumOr(ev["at"], Js.Now()));
+        switch (type)
+        {
+            case "user": return (User(ev, time, cb), null);
+            case "team": return (TeamMsg(ev, time, cb), null);
+            case "board":
+                {
+                    var act = Js.Str(ev["action"]); var st = Js.Str(ev["status"]); var who = Js.Str(ev["assignee"]);
+                    var what = act switch { "add" => "added", "claim" => "took", "remove" => "removed", _ => "→ " + st };
+                    return (Mini(Ic.Check, $"Board #{Js.Str(ev["id"])} {what}", Js.Str(ev["title"]) + (who.Length > 0 ? $" · {who}" : "") + $" · by {Js.Str(ev["by"])}", null, null, st == "done" ? Green : st == "blocked" ? Red : Text3), null);
+                }
+            case "claims": return (Mini(Ic.Shield, (Js.Truthy(ev["release"]) ? "Released files" : "Claimed files") + " · " + Js.Str(ev["agent"]), Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
+            case "agent": return (Agent(ev, time, cb), null);
+            case "thought": return (Thought(ev, time), null);
+            case "command": { var c = new CommandCard(Js.Str(ev["command"]), Js.Str(ev["cwd"]), Js.Str(ev["agent"]), cb.AgentColor(Js.Str(ev["agent"]))); return (c.Root, c); }
+            case "file": return (FileCard(ev, cb), null);
+            case "tool": return (Mini(Ic.Wrench, (Js.Str(ev["source"]) == "api" ? $"API · {Js.Str(ev["key"])} · " : "") + Js.Str(ev["name"]), Js.Str(ev["summary"])), null);
+            case "search": return (Search(ev), null);
+            case "job":
+                {
+                    var st = Js.Str(ev["status"]);
+                    var d = st == "started" ? Js.Str(ev["command"]) : st == "killed" ? "stopped" : $"finished, exit {Js.Str(ev["exitCode"])}";
+                    return (Mini(Ic.Layers, $"Background job #{Js.Str(ev["jid"])}", d), null);
+                }
+            case "memory": return (Mini(Ic.Brain, Js.Str(ev["action"]) == "add" ? "Remembered" : "Forgot", Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
+            case "question": return (Question(ev, cb), null);
+            case "attachment": return (Attachment(ev, cb), null);
+            case "preview": return (Mini(Ic.File, "Page ready", Js.Str(ev["path"]), () => cb.OpenFile?.Invoke(Js.Str(ev["path"])), "Open"), null);
+            case "approval_done":
+                {
+                    if (Js.Truthy(ev["silent"])) return (null, null);
+                    var r = Js.Str(ev["result"]);
+                    var reason = Js.Str(ev["reason"]);
+                    var (label, color) = r switch
+                    {
+                        "y" => ("Allowed", Green),
+                        "a" => ("Allowed everything for this session", Green),
+                        "timeout" => ("Not confirmed in time — denied", Red),
+                        _ => ("Denied" + (reason.Length > 0 ? ": " + reason : ""), Red),
+                    };
+                    return (Mini(r is "y" or "a" ? Ic.Check : Ic.X, label, "", null, null, color), null);
+                }
+            case "system":
+                {
+                    var lvl = Js.Str(ev["level"]);
+                    var txt = Js.Str(ev["text"]);
+                    if (!IsChatSystem(lvl, txt)) return (null, null);
+                    return (Notice(lvl, txt), null);
+                }
+            case "error": return ShowSystem ? (Notice("error", Js.Str(ev["text"])), null) : (null, null);
+            case "panel": return (Panel(ev), null);
+            case "divider": return (Divider(Js.Str(ev["text"])), null);
+            default: return (null, null);
+        }
+    }
+
+    /// <summary>A console-style header over a message: "❯ you · 12:30" or "◆ agent · 12:31".</summary>
+    static Control Who(string mark, string name, IBrush color, string time, Control right = null)
+    {
+        var d = new DockPanel();
+        if (right != null) { DockPanel.SetDock(right, Dock.Right); d.Children.Add(right); }
+        var m = T(mark, 12, color, FontWeight.Bold); m.FontFamily = Mono;
+        var n = T(name, 12, color, FontWeight.SemiBold); n.FontFamily = Mono;
+        var t = T(time, 11, Text3); t.FontFamily = Mono;
+        d.Children.Add(Row(m, n, t));
+        return d;
+    }
+
+    static Control User(JsonObject ev, string time, FeedCallbacks cb)
+    {
+        var inner = new StackPanel { Spacing = 6 };
+        var to = ev["to"] is JsonArray toA && toA.Count > 0 ? " → " + string.Join(", ", toA.Select(x => Js.Str(x))) : "";
+        var src = Js.Str(ev["source"]);
+        inner.Children.Add(Who("❯", src.StartsWith("api:") ? "API · " + src[4..] : "you", Violet, time + to + (Js.Truthy(ev["queued"]) ? " · waiting for the agent" : "")));
+        var text = Js.Str(ev["text"]);
+        if (text.Length > 0) inner.Children.Add(Sel(text, cb.FontSize(), Text));
+        if (ev["skills"] is JsonArray sks && sks.Count > 0)
+        {
+            var wp = new WrapPanel();
+            foreach (var sk in sks)
+            {
+                var auto = Js.Truthy(Js.Get(sk, "auto"));
+                var chip = new Border
+                {
+                    Background = auto ? Surface2 : AccentBg, CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1), Margin = new Thickness(0, 0, 6, 0),
+                    Child = T("✦ " + Js.Str(Js.Get(sk, "name")) + (auto ? " · auto" : ""), 11, auto ? Text3 : Text2),
+                };
+                if (auto) ToolTip.SetTip(chip, "Applied by itself because of: " + Js.Str(Js.Get(sk, "why")));
+                wp.Children.Add(chip);
+            }
+            inner.Children.Add(wp);
+        }
+        if (ev["files"] is JsonArray files && files.Count > 0)
+        {
+            var wp = new WrapPanel();
+            foreach (var f in files)
+            {
+                var chip = Card(Row(Icon(Ic.Attach, 12, Text3), T($"{Js.Str(Js.Get(f, "name"))} · {KeylessHarness.App.FmtSize(Js.NumOr(Js.Get(f, "size"), 0))}", 11.5, Text2)), Surface, Edge, 5, 7);
+                chip.Margin = new Thickness(0, 0, 6, 4);
+                wp.Children.Add(chip);
+            }
+            inner.Children.Add(wp);
+        }
+        return new Border
+        {
+            Background = VioletBg,
+            BorderBrush = Violet,
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            CornerRadius = new CornerRadius(0, 10, 10, 0),
+            Padding = new Thickness(14, 9, 14, 11),
+            Margin = new Thickness(0, 8, 0, 0),
+            Child = inner,
+        };
+    }
+
+    /// <summary>Agents talking to each other: "backend → lead".</summary>
+    static Control TeamMsg(JsonObject ev, string time, FeedCallbacks cb)
+    {
+        var from = Js.Str(ev["from"]); var to = Js.Str(ev["to"]);
+        var fc = cb.AgentColor(from) ?? Accent; var tc = to == "all" ? Text2 : cb.AgentColor(to) ?? Text2;
+        var head = new TextBlock { FontFamily = Mono, FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center };
+        head.Inlines!.Add(new Run("⇄ ") { Foreground = Text3 });
+        head.Inlines!.Add(new Run(from) { Foreground = fc, FontWeight = FontWeight.SemiBold });
+        head.Inlines!.Add(new Run(" → ") { Foreground = Text3 });
+        head.Inlines!.Add(new Run(to) { Foreground = tc, FontWeight = FontWeight.SemiBold });
+        head.Inlines!.Add(new Run("  " + time) { Foreground = Text3 });
+        var sp = new StackPanel { Spacing = 4 };
+        sp.Children.Add(head);
+        sp.Children.Add(Sel(Js.Str(ev["text"]), 12.5, Text2));
+        return new Border
+        {
+            Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 7, 12, 8), Margin = new Thickness(24, 0, 0, 0), Child = sp,
+        };
+    }
+
+    static Control Agent(JsonObject ev, string time, FeedCallbacks cb)
+    {
+        var text = Js.Str(ev["text"]);
+        var col = new StackPanel { Spacing = 8 };
+        var name = Js.Str(ev["agent"]);
+        var color = name.Length > 0 ? cb.AgentColor(name) ?? Accent : Accent;
+        col.Children.Add(Who("◆", name.Length > 0 ? name : "agent", color, time, Btn("Copy", () => cb.Copy?.Invoke(text), "link")));
+        col.Children.Add(Markdown(text, cb));
+        return new Border
+        {
+            BorderBrush = color,
+            BorderThickness = new Thickness(2, 0, 0, 0),
+            Padding = new Thickness(14, 4, 4, 6),
+            Margin = new Thickness(0, 6, 0, 0),
+            Child = col,
+        };
+    }
+
+    // ── Markdown: headings, lists, paragraphs, **bold**, `code`, ``` blocks ```
+    static readonly Regex Fence = new(@"```([^\n`]*)\r?\n([\s\S]*?)```", RegexOptions.Compiled);
+    static readonly Regex InlineRe = new(@"(`[^`\n]+`|\*\*[^*\n]+\*\*)", RegexOptions.Compiled);
+
+    public static Control Markdown(string md, FeedCallbacks cb)
+    {
+        md ??= "";
+        var sp = new StackPanel { Spacing = 8 };
+        var fs = cb.FontSize();
+        int pos = 0;
+        foreach (Match m in Fence.Matches(md))
+        {
+            if (m.Index > pos) Prose(sp, md[pos..m.Index], fs);
+            sp.Children.Add(CodeBlock(m.Groups[1].Value.Trim(), m.Groups[2].Value.TrimEnd('\r', '\n'), cb));
+            pos = m.Index + m.Length;
+        }
+        if (pos < md.Length) Prose(sp, md[pos..], fs);
+        if (sp.Children.Count == 0) sp.Children.Add(Sel(md, fs));
+        return sp;
+    }
+
+    static void Prose(StackPanel sp, string chunk, double fs)
+    {
+        var para = new List<string>();
+        void Flush()
+        {
+            var t = string.Join("\n", para).Trim();
+            para.Clear();
+            if (t.Length > 0) sp.Children.Add(Rich(t, fs, Text));
+        }
+        foreach (var raw in chunk.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.TrimEnd();
+            if (line.Trim().Length == 0) { Flush(); continue; }
+            var h = Regex.Match(line, @"^(#{1,4})\s+(.*)$");
+            if (h.Success)
+            {
+                Flush();
+                var lvl = h.Groups[1].Value.Length;
+                var tb = Rich(h.Groups[2].Value, lvl == 1 ? fs + 4 : lvl == 2 ? fs + 2 : fs + 1, Text);
+                tb.FontWeight = FontWeight.SemiBold;
+                tb.Margin = new Thickness(0, 4, 0, 0);
+                sp.Children.Add(tb);
+                continue;
+            }
+            var li = Regex.Match(line, @"^(\s*)([-*•]|\d+[.)])\s+(.*)$");
+            if (li.Success)
+            {
+                Flush();
+                var indent = Math.Min(li.Groups[1].Value.Length / 2, 3) * 16;
+                var marker = Regex.IsMatch(li.Groups[2].Value, @"\d") ? li.Groups[2].Value : "•";
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*"), Margin = new Thickness(indent, 0, 0, 0) };
+                var mk = T(marker, fs, Text3);
+                mk.VerticalAlignment = VerticalAlignment.Top;
+                g.Children.Add(mk);
+                var body = Rich(li.Groups[3].Value, fs, Text);
+                Grid.SetColumn(body, 1);
+                g.Children.Add(body);
+                sp.Children.Add(g);
+                continue;
+            }
+            para.Add(line);
+        }
+        Flush();
+    }
+
+    static SelectableTextBlock Rich(string text, double fs, IBrush fg)
+    {
+        var tb = new SelectableTextBlock { FontSize = fs, FontFamily = Sans, Foreground = fg, TextWrapping = TextWrapping.Wrap, LineHeight = Math.Round(fs * 1.55) };
+        int pos = 0;
+        foreach (Match m in InlineRe.Matches(text))
+        {
+            if (m.Index > pos) tb.Inlines!.Add(new Run(text[pos..m.Index]));
+            var tok = m.Value;
+            if (tok.StartsWith("`")) tb.Inlines!.Add(new Run(tok[1..^1]) { FontFamily = Mono, FontSize = fs - 1, Foreground = B("#F0C987"), Background = Surface2 });
+            else tb.Inlines!.Add(new Run(tok[2..^2]) { FontWeight = FontWeight.SemiBold });
+            pos = m.Index + m.Length;
+        }
+        if (pos < text.Length) tb.Inlines!.Add(new Run(text[pos..]));
+        return tb;
+    }
+
+    const double CodeFs = 12.5, CodeLh = 19;
+
+    /// <summary>Highlighted code with a line-number gutter. One selectable text block, so the code can be selected and copied.</summary>
+    public static Control CodeView(string code, string grammar, int firstLine = 1, string gutterSign = null)
+    {
+        var lines = Syntax.Lines(code, grammar);
+        var gutter = new TextBlock
+        {
+            FontFamily = Mono, FontSize = CodeFs, LineHeight = CodeLh, Foreground = Text3, TextAlignment = TextAlignment.Right,
+            Text = string.Join("\n", Enumerable.Range(0, lines.Count).Select(i => gutterSign ?? (firstLine + i).ToString())),
+            Margin = new Thickness(10, 0, 12, 0), MinWidth = 22,
+        };
+        var body = new SelectableTextBlock { FontFamily = Mono, FontSize = CodeFs, LineHeight = CodeLh, Foreground = Text, TextWrapping = TextWrapping.NoWrap, Margin = new Thickness(0, 0, 14, 0) };
+        Syntax.Fill(body.Inlines!, lines);
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(0, 8, 0, 10) };
+        var sep = new Border { Width = 1, Background = Edge, HorizontalAlignment = HorizontalAlignment.Right };
+        g.Children.Add(gutter);
+        g.Children.Add(sep);
+        Grid.SetColumn(body, 1);
+        body.Margin = new Thickness(12, 0, 14, 0);
+        g.Children.Add(body);
+        return g;
+    }
+
+    /// <summary>Diff lines ("- old" / "+ new"): coloured rows, the code inside them highlighted.</summary>
+    public static Control DiffView(string diff, string grammar, int line = 0)
+    {
+        var rows = new StackPanel();
+        var run = new List<string>(); var sign = ""; int added = 0;
+        void Flush()
+        {
+            if (run.Count == 0) return;
+            var lines = Syntax.Lines(string.Join("\n", run), sign.Length > 0 ? grammar : null);
+            for (int i = 0; i < lines.Count; i++)
+            {
+                var add = sign == "+"; var del = sign == "-";
+                var gtext = add ? (line > 0 ? $"{line + added} +" : "+") : del ? "−" : "";
+                if (add) added++;
+                var gut = new TextBlock { Text = gtext, FontFamily = Mono, FontSize = 12, Foreground = add ? DiffAdd : del ? DiffDel : Text3, Width = 52, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 10, 0) };
+                var tb = new SelectableTextBlock { FontFamily = Mono, FontSize = 12, Foreground = add || del ? Text : Text3 };
+                foreach (var t in lines[i]) tb.Inlines!.Add(Syntax.RunOf(t, add || del ? Text : Text3));
+                var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+                g.Children.Add(gut);
+                Grid.SetColumn(tb, 1);
+                g.Children.Add(tb);
+                rows.Children.Add(new Border
+                {
+                    Background = add ? DiffAddBg : del ? DiffDelBg : Brushes.Transparent,
+                    BorderBrush = add ? Green : del ? Red : Brushes.Transparent,
+                    BorderThickness = new Thickness(2, 0, 0, 0),
+                    Padding = new Thickness(0, 1, 8, 1),
+                    Child = g,
+                });
+            }
+            run.Clear();
+        }
+        foreach (var l in (diff ?? "").Split('\n'))
+        {
+            var s = Regex.IsMatch(l, @"^\+( |$)") ? "+" : Regex.IsMatch(l, @"^-( |$)") ? "-" : "";
+            if (s != sign) { Flush(); sign = s; }
+            run.Add(s.Length > 0 ? (l.Length > 2 ? l[2..] : "") : l);
+        }
+        Flush();
+        return rows;
+    }
+
+    static (int add, int del) DiffStat(string diff)
+    {
+        int a = 0, d = 0;
+        foreach (var l in (diff ?? "").Split('\n')) { if (Regex.IsMatch(l, @"^\+( |$)")) a++; else if (Regex.IsMatch(l, @"^-( |$)")) d++; }
+        return (a, d);
+    }
+
+    /// <summary>The header of an editor-like box: three window dots, a name, a language and actions.</summary>
+    static Control CodeHead(string title, string label, Control meta, params Control[] actions)
+    {
+        var d = new DockPanel { Margin = new Thickness(12, 7, 6, 7) };
+        var right = Row(actions);
+        DockPanel.SetDock(right, Dock.Right);
+        d.Children.Add(right);
+        var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+        foreach (var c in new[] { "#F47272", "#F5B83D", "#3FD68A" }) dots.Children.Add(new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, Fill = B(c), Opacity = 0.85 });
+        var t = T(title, 12, Text2, FontWeight.Medium); t.FontFamily = Mono;
+        var parts = new List<Control> { dots, t };
+        if (!string.IsNullOrEmpty(label)) parts.Add(Pill(label, Accent, AccentBg));
+        if (meta != null) parts.Add(meta);
+        d.Children.Add(Row(parts.ToArray()));
+        return new Border { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(9, 9, 0, 0), Child = d };
+    }
+
+    static Control CodeBlock(string lang, string code, FeedCallbacks cb)
+    {
+        var copy = Btn("Copy", () => cb.Copy?.Invoke(code), "link");
+        var isDiff = Syntax.IsDiff(lang);
+        var (g, label) = Syntax.LangOf(lang);
+        var lines = code.Split('\n').Length;
+        var meta = T(lines == 1 ? "1 line" : $"{lines} lines", 11, Text3);
+        var content = isDiff ? DiffView(code, null) : CodeView(code, g);
+        var body = new ScrollViewer
+        {
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            MaxHeight = 440,
+            Content = content,
+        };
+        var sp = new StackPanel();
+        sp.Children.Add(CodeHead(lang.Length > 0 ? lang : "code", isDiff ? "Diff" : label, meta, copy));
+        sp.Children.Add(body);
+        return new Border { Background = Code, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = sp };
+    }
+
+    static Control Thought(JsonObject ev, string time)
+    {
+        var text = Js.Str(ev["text"]);
+        var tool = Js.Str(ev["tool"]);
+        var plan = ev["plan"] as JsonArray;
+        var done = (int)Js.NumOr(ev["done"], 0);
+        var hasPlan = plan is { Count: > 0 };
+        var title = hasPlan ? $"Plan · {Math.Min(done, plan.Count)} of {plan.Count} done" : "Thinking" + (tool.Length > 0 ? $" · {tool}" : "");
+        var preview = Js.Slice(Regex.Replace(text, @"\s+", " "), 0, 90);
+
+        var header = new DockPanel();
+        var tm = T(time, 11, Text3);
+        DockPanel.SetDock(tm, Dock.Right);
+        header.Children.Add(tm);
+        header.Children.Add(Row(Icon(Ic.Thought, 14, Text3), T(title, 12.5, Text2, FontWeight.Medium), hasPlan ? null : T(preview, 12, Text3)));
+
+        return Collapsible(header, () =>
+        {
+            var body = new StackPanel { Spacing = 8 };
+            if (text.Length > 0) body.Children.Add(Sel(text, 12.5, Text2));
+            if (hasPlan)
+            {
+                for (int i = 0; i < plan.Count; i++)
+                {
+                    var isDone = i < done; var cur = i == done;
+                    var g = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*") };
+                    g.Children.Add(isDone ? Icon(Ic.Check, 13, Green) : cur ? Icon(Ic.Chevron, 13, Blue) : (Control)T("·", 13, Text3));
+                    var tx = T(Js.Str(plan[i]), 12.5, isDone ? Text3 : cur ? Text : Text2, cur ? FontWeight.SemiBold : FontWeight.Normal, true);
+                    Grid.SetColumn(tx, 1);
+                    g.Children.Add(tx);
+                    body.Children.Add(g);
+                }
+            }
+            return body;
+        }, hasPlan, Brushes.Transparent, Edge);
+    }
+
+    static Control FileCard(JsonObject ev, FeedCallbacks cb)
+    {
+        var verb = Js.Str(ev["verb"], "file");
+        var path = Js.Str(ev["path"]);
+        var info = Js.Str(ev["info"]);
+        var diff = Js.Str(ev["diff"]);
+        var preview = Js.Str(ev["preview"]);
+        var read = Js.Str(ev["action"]) == "read";
+        var label = char.ToUpperInvariant(verb[0]) + verb[1..];
+        if (diff.Length == 0 && preview.Length == 0)
+            return Mini(read ? Ic.File : Ic.Pencil, label, path + (info.Length > 0 ? " · " + info : ""), read ? null : () => cb.OpenFile?.Invoke(path), read ? null : "Open");
+
+        var (g, langLabel) = Syntax.LangOf(path);
+        Control stat;
+        if (diff.Length > 0)
+        {
+            var (ad, de) = DiffStat(diff);
+            var aT = T($"+{ad}", 11.5, Green, FontWeight.SemiBold); aT.FontFamily = Mono;
+            var dT = T($"−{de}", 11.5, Red, FontWeight.SemiBold); dT.FontFamily = Mono;
+            stat = Row(aT, dT);
+        }
+        else stat = info.Length > 0 ? T(info, 11.5, Text3) : null;
+
+        var header = new DockPanel();
+        var open = Btn("Open", () => cb.OpenFile?.Invoke(path), "link");
+        DockPanel.SetDock(open, Dock.Right);
+        header.Children.Add(open);
+        var pathT = T(path, 12.5, Text, FontWeight.Medium); pathT.FontFamily = Mono;
+        header.Children.Add(Row(Icon(diff.Length > 0 ? Ic.Pencil : Ic.Code, 14, diff.Length > 0 ? Amber : Green), T(label, 12.5, Text2, FontWeight.Medium), pathT,
+            langLabel.Length > 0 ? Pill(langLabel, Accent, AccentBg) : null, stat));
+
+        var line = (int)Js.NumOr(ev["line"], 0);
+        var total = (int)Js.NumOr(ev["lines"], 0);
+        return Collapsible(header, () =>
+        {
+            Control inner;
+            if (diff.Length > 0) inner = DiffView(diff, g, line);
+            else
+            {
+                var sp = new StackPanel();
+                sp.Children.Add(CodeView(preview, g, 1, verb == "appended" ? "+" : null));
+                var shown = preview.Split('\n').Length;
+                if (total > shown) { var more = T($"… {total - shown} more line(s) not shown here", 11.5, Text3); more.Margin = new Thickness(12, 0, 0, 8); sp.Children.Add(more); }
+                inner = sp;
+            }
+            return new Border
+            {
+                Background = Code,
+                CornerRadius = new CornerRadius(8),
+                BorderBrush = Edge, BorderThickness = new Thickness(1),
+                Child = new ScrollViewer { MaxHeight = 360, HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, Content = inner },
+            };
+        }, false, Surface, Edge);
+    }
+
+    static Control Search(JsonObject ev)
+    {
+        var fetch = Js.Str(ev["kind"]) == "fetch";
+        var q = Js.Str(ev["query"]);
+        var res = ev["results"] as JsonArray;
+        if (res is not { Count: > 0 }) return Mini(fetch ? Ic.Globe : Ic.Search, fetch ? "Opened page" : "Web search", q);
+        var header = Row(Icon(fetch ? Ic.Globe : Ic.Search, 14, Blue), T(fetch ? "Opened page" : $"Web search · {res.Count} sources", 12.5, Text2, FontWeight.Medium), T(q, 12, Text3));
+        return Collapsible(header, () =>
+        {
+            var sp = new StackPanel { Spacing = 8 };
+            foreach (var r in res)
+            {
+                var item = new StackPanel { Spacing = 2 };
+                var title = Js.Str(Js.Get(r, "title")); var url = Js.Str(Js.Get(r, "url")); var snip = Js.Str(Js.Get(r, "snippet"));
+                item.Children.Add(T(title.Length > 0 ? title : url, 12.5, Text, FontWeight.Medium, true));
+                if (url.Length > 0) item.Children.Add(Sel(url, 11.5, Blue));
+                if (snip.Length > 0) item.Children.Add(T(snip, 12, Text2, wrap: true));
+                sp.Children.Add(item);
+            }
+            return sp;
+        }, false, Brushes.Transparent, Edge);
+    }
+
+    static Control Question(JsonObject ev, FeedCallbacks cb)
+    {
+        var sp = new StackPanel { Spacing = 10 };
+        var qa = Js.Str(ev["agent"]);
+        sp.Children.Add(Row(Icon(Ic.Info, 15, Amber), T(qa.Length > 0 ? $"{qa} asks" : "The agent asks", 12.5, Amber, FontWeight.SemiBold)));
+        sp.Children.Add(Sel(Js.Str(ev["text"]), cb.FontSize(), Text));
+        if (ev["options"] is JsonArray opts && opts.Count > 0)
+        {
+            var wp = new WrapPanel();
+            var all = new List<Button>();
+            foreach (var o in opts)
+            {
+                var opt = Js.Str(o);
+                var b = Btn(opt, null);
+                b.Margin = new Thickness(0, 0, 8, 6);
+                var asker = Js.Str(ev["agent"]);
+                b.Click += (_, _) => Safe(() => { foreach (var x in all) x.IsEnabled = false; b.Classes.Add("primary"); cb.Answer?.Invoke((asker.Length > 0 ? "@" + asker + " " : "") + opt); });
+                all.Add(b);
+                wp.Children.Add(b);
+            }
+            sp.Children.Add(wp);
+        }
+        return Card(sp, AmberBg, AmberLine, 14, 12);
+    }
+
+    static Control Attachment(JsonObject ev, FeedCallbacks cb)
+    {
+        var fid = Js.Str(ev["fid"]);
+        var d = new DockPanel();
+        var btns = Row(Btn("Open", () => cb.OpenShared?.Invoke(fid, false), "primary"), Btn("Show in folder", () => cb.OpenShared?.Invoke(fid, true)));
+        DockPanel.SetDock(btns, Dock.Right);
+        d.Children.Add(btns);
+        var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        info.Children.Add(T(Js.Str(ev["name"]), 13.5, Text, FontWeight.SemiBold));
+        info.Children.Add(T(KeylessHarness.App.FmtSize(Js.NumOr(ev["size"], 0)), 11.5, Text3));
+        var left = Row(Icon(Ic.Download, 18, Text2), info);
+        d.Children.Add(left);
+        return Card(d, Surface, Edge, 12);
+    }
+
+    static Control Notice(string level, string text)
+    {
+        var (ic, fg, bg, line) = level switch
+        {
+            "error" => (Ic.Alert, Red, RedBg, RedLine),
+            "warn" => (Ic.Alert, Amber, AmberBg, AmberLine),
+            "guard" => (Ic.Shield, Amber, AmberBg, AmberLine),
+            "success" => (Ic.Check, Green, Brushes.Transparent, Brushes.Transparent),
+            _ => (Ic.Info, Text2, Brushes.Transparent, Brushes.Transparent),
+        };
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("24,*") };
+        var i = Icon(ic, 14, fg);
+        i.VerticalAlignment = VerticalAlignment.Top;
+        i.Margin = new Thickness(0, 2, 0, 0);
+        g.Children.Add(i);
+        var tx = Sel(text, 12.5, level == "success" ? Text2 : fg);
+        Grid.SetColumn(tx, 1);
+        g.Children.Add(tx);
+        return new Border { Background = bg, BorderBrush = line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(level == "success" ? 2 : 12, level == "success" ? 0 : 8), Child = g };
+    }
+
+    static Control Mini(string icon, string title, string detail, Action action = null, string actionText = null, IBrush iconColor = null)
+    {
+        var d = new DockPanel { Margin = new Thickness(2, 0) };
+        if (action != null)
+        {
+            var b = Btn(actionText ?? "Open", action, "link");
+            DockPanel.SetDock(b, Dock.Right);
+            d.Children.Add(b);
+        }
+        d.Children.Add(Row(Icon(icon, 13, iconColor ?? Text3), T(title, 12.5, Text2, FontWeight.Medium), detail.Length > 0 ? T(detail, 12, Text3) : null));
+        return d;
+    }
+
+    static Control Panel(JsonObject ev)
+    {
+        var lines = ((ev["lines"] as JsonArray) ?? new JsonArray()).Select(x => Js.Str(x));
+        var sp = new StackPanel { Spacing = 6 };
+        sp.Children.Add(T(Js.Str(ev["title"]), 13, Text, FontWeight.SemiBold));
+        sp.Children.Add(Sel(string.Join("\n", lines), 12, Text2, mono: true));
+        return Card(sp, Surface, Edge, 14);
+    }
+
+    static Control Divider(string text)
+    {
+        var g = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto,*"), Margin = new Thickness(0, 10) };
+        var a = new Border { Height = 1, Background = Edge, VerticalAlignment = VerticalAlignment.Center };
+        var l = T(text, 11.5, Text3); l.Margin = new Thickness(12, 0);
+        var b = new Border { Height = 1, Background = Edge, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(l, 1); Grid.SetColumn(b, 2);
+        g.Children.Add(a); g.Children.Add(l); g.Children.Add(b);
+        return g;
+    }
+}

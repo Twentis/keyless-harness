@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>KeylessHarness.Build</RootNamespace>
+  </PropertyGroup>
+</Project>

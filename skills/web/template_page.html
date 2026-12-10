@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aurora — a calm place for your notes</title>
+  <link rel="icon" href="data:,">
+  <style>
+    /* All colors, sizes and fonts live here; change the look by changing the variables */
+    :root {
+      --bg: #0b0d14;
+      --surface: #141826;
+      --border: #242a3d;
+      --text: #eef0f7;
+      --muted: #9aa3ba;
+      --accent: #8b7bff;
+      --accent-2: #4fd1c5;
+      --radius: 18px;
+      --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      --shadow: 0 24px 60px -24px rgb(0 0 0 / 0.55);
+    }
+    @media (prefers-color-scheme: light) {
+      :root {
+        --bg: #f6f7fb; --surface: #ffffff; --border: #e3e6ef;
+        --text: #141826; --muted: #5b647a; --accent: #5b47f0; --accent-2: #0f9d8f;
+        --shadow: 0 24px 60px -28px rgb(20 24 38 / 0.25);
+      }
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 1rem/1.6 var(--font);
+      color: var(--text);
+      background:
+        radial-gradient(60rem 30rem at 80% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 70%),
+        radial-gradient(40rem 24rem at 0% 10%, color-mix(in srgb, var(--accent-2) 14%, transparent), transparent 70%),
+        var(--bg);
+      background-repeat: no-repeat;
+      -webkit-font-smoothing: antialiased;
+    }
+    .wrap { width: min(1120px, 100% - 2.5rem); margin-inline: auto; }
+    a { color: inherit; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+    header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-block: 1.25rem; }
+    .logo { font-weight: 700; letter-spacing: -0.02em; text-decoration: none; font-size: 1.15rem; }
+    nav { display: flex; gap: 1.5rem; }
+    nav a { color: var(--muted); text-decoration: none; transition: color 0.2s; }
+    nav a:hover { color: var(--text); }
+
+    .hero { padding-block: clamp(4rem, 12vw, 9rem) clamp(3rem, 8vw, 6rem); text-align: center; }
+    .tag {
+      display: inline-block; padding: 0.3rem 0.85rem; border: 1px solid var(--border); border-radius: 999px;
+      color: var(--muted); font-size: 0.85rem; background: color-mix(in srgb, var(--surface) 70%, transparent);
+    }
+    h1 {
+      margin: 1.25rem auto 1rem; max-width: 16ch;
+      font-size: clamp(2.4rem, 7vw, 4.75rem); line-height: 1.05; letter-spacing: -0.035em;
+    }
+    h1 span {
+      background: linear-gradient(100deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .lead { margin: 0 auto 2.25rem; max-width: 52ch; color: var(--muted); font-size: clamp(1.05rem, 2vw, 1.25rem); }
+
+    .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: center; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.85rem 1.4rem;
+      border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+      transition: transform 0.2s, box-shadow 0.2s, border-color 0.2s;
+    }
+    .btn:hover { transform: translateY(-2px); border-color: var(--accent); }
+    .btn:active { transform: translateY(0); }
+    .btn.primary {
+      border-color: transparent; color: #fff;
+      background: linear-gradient(100deg, var(--accent), color-mix(in srgb, var(--accent) 55%, var(--accent-2)));
+      box-shadow: 0 12px 30px -12px var(--accent);
+    }
+
+    section { padding-block: clamp(3rem, 8vw, 6rem); }
+    h2 { margin: 0 0 0.5rem; font-size: clamp(1.6rem, 4vw, 2.4rem); letter-spacing: -0.025em; line-height: 1.15; }
+    .sub { margin: 0 0 2.5rem; color: var(--muted); max-width: 60ch; }
+
+    .grid { display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+    .card {
+      padding: 1.75rem; border: 1px solid var(--border); border-radius: var(--radius);
+      background: var(--surface); box-shadow: var(--shadow);
+      transition: transform 0.25s, border-color 0.25s;
+    }
+    .card:hover { transform: translateY(-4px); border-color: color-mix(in srgb, var(--accent) 60%, var(--border)); }
+    .icon {
+      display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 1.1rem; border-radius: 12px;
+      background: color-mix(in srgb, var(--accent) 18%, transparent); font-size: 1.3rem;
+    }
+    .card h3 { margin: 0 0 0.4rem; font-size: 1.15rem; letter-spacing: -0.01em; }
+    .card p { margin: 0; color: var(--muted); }
+
+    footer { border-top: 1px solid var(--border); color: var(--muted); font-size: 0.9rem; }
+    footer .wrap { padding-block: 2rem; display: flex; flex-wrap: wrap; gap: 0.75rem; justify-content: space-between; }
+
+    @media (max-width: 560px) { nav a:not(:last-child) { display: none; } }
+
+    /* Reveal on scroll: only when JS is running and the user allows motion */
+    @media (prefers-reduced-motion: no-preference) {
+      .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity 0.6s ease, transform 0.6s ease; }
+      .js .reveal.in { opacity: 1; transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <a class="logo" href="#top">Aurora</a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a>
+        <a href="#start">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <div class="hero wrap">
+      <span class="tag">New · version 2 is here</span>
+      <h1>A calm place for <span>your notes</span></h1>
+      <p class="lead">Write, link and find your ideas in seconds. Aurora keeps everything on your device and out of your way.</p>
+      <div class="actions">
+        <a class="btn primary" href="#start">Start for free</a>
+        <a class="btn" href="#features">See how it works</a>
+      </div>
+    </div>
+
+    <section id="features">
+      <div class="wrap">
+        <h2 class="reveal">Made to stay out of your way</h2>
+        <p class="sub reveal">Three things Aurora does well, and nothing you have to learn first.</p>
+        <div class="grid">
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true">⚡</div>
+            <h3>Instant search</h3>
+            <p>Find any note as you type, even across thousands of pages.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true">🔗</div>
+            <h3>Linked ideas</h3>
+            <p>Connect notes with one keystroke and see how your thoughts fit together.</p>
+          </article>
+          <article class="card reveal">
+            <div class="icon" aria-hidden="true">🔒</div>
+            <h3>Private by default</h3>
+            <p>Your notes stay on your device. Sync only when you choose to.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="wrap">
+        <h2 class="reveal">Ready in a minute</h2>
+        <p class="sub reveal">Download Aurora, open it and start typing. No account needed.</p>
+        <a class="btn primary reveal" href="#top">Download Aurora</a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>© <span id="year">2026</span> Aurora</span>
+      <a href="#top">Back to top</a>
+    </div>
+  </footer>
+
+  <script type="module">
+    document.documentElement.classList.add('js');
+    document.getElementById('year').textContent = new Date().getFullYear();
+
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+      }
+    }, { threshold: 0.15 });
+    document.querySelectorAll('.reveal').forEach((el, i) => {
+      el.style.transitionDelay = `${(i % 3) * 80}ms`;
+      io.observe(el);
+    });
+  </script>
+</body>
+</html>

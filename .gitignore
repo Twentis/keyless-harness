@@ -1,0 +1,11 @@
+bin/
+obj/
+dist/
+.vs/
+.idea/
+*.user
+*.log
+*.bak-*
+.DS_Store
+__pycache__/
+*.pyc

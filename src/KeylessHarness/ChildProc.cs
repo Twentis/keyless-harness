@@ -1,0 +1,108 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Text;
+using KeylessHarness.Core;
+
+namespace KeylessHarness;
+
+/// <summary>
+/// A child process with Node-like events, delivered on the event loop: Data (stdout and stderr chunks as they come),
+/// Exit (the process ended) and Closed (it ended and its output pipes are closed).
+/// </summary>
+public sealed class ChildProc
+{
+    public Process P;
+    public int Pid;
+    public Action<string> OnData;
+    public Task<int> Exited;     // the exit code
+    public Task<int> Closed;     // exit + both output pipes at EOF
+    public Exception StartError;
+
+    public static Dictionary<string, string> BaseEnv(IDictionary<string, string> extra = null)
+    {
+        var env = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) env[(string)e.Key] = (string)e.Value;
+        if (extra != null) foreach (var kv in extra) env[kv.Key] = kv.Value;
+        return env;
+    }
+
+    /// <summary>Starts the process. Throws Win32Exception when the program does not exist (Node's ENOENT).</summary>
+    public static ChildProc Start(ProcessStartInfo psi, Action<string> onData, bool stdinPipe = false, string input = null, bool capture = true)
+    {
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = capture;
+        psi.RedirectStandardOutput = capture;
+        psi.RedirectStandardError = capture;
+        if (capture)
+        {
+            psi.StandardOutputEncoding ??= Js.Utf8;
+            psi.StandardErrorEncoding ??= Js.Utf8;
+        }
+        else
+        {
+            psi.StandardOutputEncoding = null;
+            psi.StandardErrorEncoding = null;
+        }
+        var wantStdin = capture || stdinPipe || input != null;
+        psi.RedirectStandardInput = wantStdin;
+        var c = new ChildProc { OnData = onData };
+        var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+        p.Start();
+        c.P = p;
+        c.Pid = p.Id;
+        if (wantStdin)
+        {
+            try
+            {
+                if (input != null) { var w = p.StandardInput; w.Write(input); w.Close(); }
+                else if (!stdinPipe) p.StandardInput.Close();
+            }
+            catch { }
+        }
+        var loop = App.Loop;
+        Task Pump(StreamReader r) => Task.Run(async () =>
+        {
+            var buf = new char[8192];
+            try
+            {
+                int n;
+                while ((n = await r.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false)) > 0)
+                {
+                    var s = new string(buf, 0, n);
+                    loop.Post(() => c.OnData?.Invoke(s));
+                }
+            }
+            catch { }
+        });
+        var outT = capture ? Pump(p.StandardOutput) : Task.CompletedTask;
+        var errT = capture ? Pump(p.StandardError) : Task.CompletedTask;
+        c.Exited = Task.Run(async () => { await p.WaitForExitAsync().ConfigureAwait(false); return SafeCode(p); });
+        c.Closed = Task.Run(async () => { await Task.WhenAll(outT, errT, c.Exited).ConfigureAwait(false); return SafeCode(p); });
+        return c;
+    }
+
+    static int SafeCode(Process p) { try { return p.ExitCode; } catch { return -1; } }
+
+    public bool HasExited { get { try { return P.HasExited; } catch { return true; } } }
+
+    public void KillTree()
+    {
+        try { P?.Kill(entireProcessTree: true); } catch { }
+    }
+
+    public void Kill() { try { P?.Kill(); } catch { } }
+
+    public static bool IsNotFound(Exception e) => (e is Win32Exception w && (w.NativeErrorCode == 2 || w.NativeErrorCode == 3)) || e is FileNotFoundException;
+
+    public static ProcessStartInfo Psi(string bin, IEnumerable<string> argv, string cwd = null, IDictionary<string, string> env = null)
+    {
+        var psi = new ProcessStartInfo(bin) { WorkingDirectory = cwd ?? "", UseShellExecute = false };
+        foreach (var a in argv ?? Array.Empty<string>()) psi.ArgumentList.Add(a);
+        if (env != null)
+        {
+            psi.Environment.Clear();
+            foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
+        }
+        return psi;
+    }
+}
