@@ -17,6 +17,11 @@ You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI
 - **Tools and skills** — built-in tool schemas and `skills/` prompts; a bridge for Blender and Roblox Studio.
 - **Multi-agent** — several agents can share one harness; `team_*` tools coordinate claims and messages.
 - **Local data** — settings, chats and logs live in `~/.keyless`.
+- **English and Russian** — `--lang ru`, `KEYLESS_LANG` or the `lang` setting; a Russian system starts in Russian.
+
+## Localization
+
+The interface (web UI, desktop window, console, `--help`) is translated by one dictionary, `src/KeylessHarness/Resources/ru.json` (`"English": "Русский"`). Add a key there and the string is translated everywhere it is used; nothing else to wire. The language is picked from `--lang`, `KEYLESS_LANG`, the `lang` setting, or the system locale.
 
 ## Requirements
 
