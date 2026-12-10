@@ -182,7 +182,7 @@ public sealed class LivePane
     {
         var typing = AllViews().Any(v => v.IsTyping);
         var running = _terms.Count(t => t.Running);
-        _stateText.Text = typing ? "typing…" : running > 0 ? $"{_agentLabel} · {running} running" : _agentLabel;
+        _stateText.Text = typing ? Loc.T("typing…") : running > 0 ? $"{_agentLabel} · {running} " + Loc.T("running") : _agentLabel;
         _stateText.Foreground = typing ? Accent : _agentColor == Text3 ? Text3 : Text2;
         _stateDot.Fill = typing ? Accent : _agentColor;
     }
@@ -596,7 +596,7 @@ public sealed class LivePane
         if (t == null) { _termTitle.Text = "terminal"; _termTitle.Foreground = Text3; _termStatus.Text = ""; _termStop.IsVisible = false; return; }
         _termTitle.Text = t.Command.Length > 60 ? t.Command[..59] + "…" : t.Command;
         _termTitle.Foreground = UiKit.Text;
-        _termStatus.Text = t.Running ? $"running · {Math.Max(0, (Js.Now() - t.Started) / 1000)} s" : t.Status;
+        _termStatus.Text = t.Running ? Loc.T("running") + $" · {Math.Max(0, (Js.Now() - t.Started) / 1000)} s" : t.Status;
         _termStatus.Foreground = t.Running ? Accent : t.StatusColor;
         _termStop.IsVisible = t.IsJob && t.Running && Host.KillJob != null;
     }
@@ -1011,7 +1011,7 @@ public sealed class LivePane
     {
         _planList.Children.Clear();
         var total = _plan?.Count ?? 0;
-        _planTitle.Text = total == 0 ? "No plan yet" : $"PLAN · {Math.Min(_planDone, total)} of {total} done";
+        _planTitle.Text = total == 0 ? Loc.T("No plan yet") : Loc.F("PLAN · {0} of {1} done", Math.Min(_planDone, total), total);
         _planTrack.IsVisible = total > 0;
         RenderPlanBar();
         for (int i = 0; i < total; i++)
@@ -1082,7 +1082,7 @@ public sealed class LivePane
         if (key == _teamKey) return;
         _teamKey = key;
         var agents = team["agents"] as JsonArray ?? new JsonArray();
-        _teamTitle.Text = agents.Count > 1 ? $"TEAM · {agents.Count} agents · lead: {Js.Str(team["lead"])}" : "One agent — no team yet";
+        _teamTitle.Text = agents.Count > 1 ? Loc.F("TEAM · {0} agents · lead: {1}", agents.Count, Js.Str(team["lead"])) : Loc.T("One agent — no team yet");
 
         _teamAgents.Children.Clear();
         foreach (var a in agents)

@@ -40,7 +40,14 @@ public static class Loc
         return Dict.TryGetValue(en, out var ru) ? ru : en;
     }
 
-    /// <summary>The dictionary for the web UI (inside a script tag, so "</" is escaped).</summary>
+    /// <summary>Like <see cref="T"/>, with placeholders: Loc.F("{0} files", n).</summary>
+    public static string F(string en, params object[] args)
+    {
+        var f = T(en);
+        try { return string.Format(f, args); } catch { return f; }
+    }
+
+    /// <summary>The dictionary for the web UI (inside a script tag, so "<" + "/" is escaped).</summary>
     public static string Json => (Embedded.Text("i18n/ru.json") ?? "{}").Replace("</", "<\\/");
 
     /// <summary>Line-by-line translation for blocks of text: --help, console panels.</summary>

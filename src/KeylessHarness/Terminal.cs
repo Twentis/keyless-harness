@@ -40,6 +40,12 @@ public static class Terminal
         }
         try { Console.OutputEncoding = new UTF8Encoding(false); } catch { }
         try { Console.InputEncoding = new UTF8Encoding(false); } catch { }
+        // A real console keeps its own code page (a Russian cmd renders cp866 fine), but redirected
+        // output (files, pipes, CI) must be UTF-8 everywhere, including in the single-file build.
+        if (Console.IsOutputRedirected)
+        {
+            try { Console.SetOut(new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true }); } catch { }
+        }
         TtyOut = hasConsole && !Console.IsOutputRedirected;
         TtyIn = hasConsole && !Console.IsInputRedirected;
     }

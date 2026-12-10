@@ -1590,6 +1590,7 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
     return s;
   };
   var keep = function (el) { return !el || skip[el.tagName] || (el.closest && el.closest('[data-no-i18n]')); };
+  var optOut = function (el) { return !el || (el.closest && el.closest('[data-no-i18n]')); };
 
   function text(node) {
     var v = tr(node.nodeValue);
@@ -1603,7 +1604,8 @@ body:not(.fresh) .pop{max-height:min(56vh,420px)}
     var els = [root].concat(Array.prototype.slice.call(root.querySelectorAll('*')));
     for (var i = 0; i < els.length; i++) {
       var el = els[i];
-      if (keep(el)) continue;
+      if (optOut(el)) continue;
+      // text of code/inputs stays as it is, but their placeholder and title are interface text
       for (var j = 0; j < attrs.length; j++) {
         var a = attrs[j], v = el.getAttribute(a);
         if (v) { var t = tr(v); if (t !== v) el.setAttribute(a, t); }

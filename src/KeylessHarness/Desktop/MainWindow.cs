@@ -394,7 +394,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (!_live.IsVisible) return;
             _liveSpin.Text = Spinner[_spin = (_spin + 1) % Spinner.Length];
             var secs = Math.Max(0, (Js.Now() - _workStarted) / 1000);
-            _liveText.Text = (_liveAction.Length > 0 ? _liveAction : "working") + $" · {secs} s";
+            _liveText.Text = (_liveAction.Length > 0 ? _liveAction : Loc.T("working")) + $" · {secs} s";
         });
         _tick.Start();
 
@@ -525,16 +525,16 @@ public sealed class MainWindow : Window, IPanelHost
             _ => ("not connected", Text3),
         };
         _dot.Fill = color; _sideDot.Fill = color;
-        _status.Text = label; _sideStatus.Text = label;
+        _status.Text = Loc.T(label); _sideStatus.Text = Loc.T(label);
         _stChip.Background = color;
-        _stChipText.Text = st switch { "listening" => "● LISTENING", "working" => "● WORKING", "approval" => "● CONFIRM", _ => "○ OFFLINE" };
+        _stChipText.Text = st switch { "listening" => "● " + Loc.T("LISTENING"), "working" => "● " + Loc.T("WORKING"), "approval" => "● " + Loc.T("CONFIRM"), _ => "○ " + Loc.T("OFFLINE") };
         ApplyTeam(s["team"] as JsonObject);
         foreach (var p in _panes) { p.SetAgentState(label, color); p.SetApprovals(approvals); p.SetTeam(s["team"] as JsonObject); }
 
         var chats = s["chats"] as JsonArray;
         var chatId = Js.Str(s["chat"]);
         var cur = chats?.FirstOrDefault(c => Js.Str(Js.Get(c, "id")) == chatId);
-        _title.Text = Js.Str(Js.Get(cur, "title"), "New chat");
+        _title.Text = Js.Str(Js.Get(cur, "title"), Loc.T("New chat"));
         RenderChats(chats, chatId);
 
         if (s["settings"] is JsonObject sset && sset.ContainsKey("systemInChat")) Feed.ShowSystem = Js.Truthy(sset["systemInChat"]);
@@ -546,15 +546,15 @@ public sealed class MainWindow : Window, IPanelHost
 
         if (st == "working") { if (!_live.IsVisible) { _workStarted = Js.Now(); _live.IsVisible = true; } }
         else _live.IsVisible = false;
-        _liveStop.Content = Js.Truthy(s["stopping"]) ? "Stopping…" : "Stop";
+        _liveStop.Content = Loc.T(Js.Truthy(s["stopping"]) ? "Stopping…" : "Stop");
 
         var q = (int)Js.NumOr(s["queue"], 0);
-        _queue.Text = q > 0 ? $"{q} waiting" : "";
-        _stQueue.Text = q > 0 ? $"queue {q}" : "";
+        _queue.Text = q > 0 ? Loc.F("{0} waiting", q) : "";
+        _stQueue.Text = q > 0 ? Loc.F("queue {0}", q) : "";
         var root = Js.Str(s["root"]);
         var leaf = System.IO.Path.GetFileName(root.TrimEnd('\\', '/'));
         _folder.Text = string.IsNullOrEmpty(leaf) ? root : leaf;
-        _mode.Text = Js.Truthy(s["fullAccess"]) ? "Full access" : Js.Str(s["mode"]) == "auto" ? "No confirmations" : "Asks before changes";
+        _mode.Text = Loc.T(Js.Truthy(s["fullAccess"]) ? "Full access" : Js.Str(s["mode"]) == "auto" ? "No confirmations" : "Asks before changes");
 
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
         SyncApprovals(approvals);
@@ -1016,8 +1016,10 @@ public sealed class MainWindow : Window, IPanelHost
     {
         if (_panel != null) { try { _panel.OnClosed?.Invoke(); } catch { } }
         _panel = spec;
-        _sheetTitle.Text = spec.Title;
+        _sheetTitle.Text = Loc.T(spec.Title);
         _sheetBody.Content = spec.Body;
+        // panels are built before they are shown: translate once the layout has created the visuals
+        Dispatcher.UIThread.Post(() => Loc.Walk(_sheet), DispatcherPriority.Loaded);
         _sheetFooter.Child = spec.Footer;
         _sheetFooter.IsVisible = spec.Footer != null;
         _sheet.Width = spec.Width;

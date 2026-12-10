@@ -69,7 +69,7 @@ public sealed class CommandCard
     public void Finish(int code, string secs, bool killed)
     {
         var ok = code == 0 && !killed;
-        _badgeText.Text = ok ? $"✓ exit 0 · {secs} s" : $"✗ exit {code}{(killed ? " · timeout" : "")} · {secs} s";
+        _badgeText.Text = (ok ? Loc.F("✓ exit 0 · {0} s", secs) : Loc.F("✗ exit {0}", code) + (killed ? " · " + Loc.T("timeout") : "") + Loc.F(" · {0} s", secs));
         _badgeText.Foreground = ok ? Green : Red;
         _badge.Background = ok ? GreenBg : RedBg;
     }
