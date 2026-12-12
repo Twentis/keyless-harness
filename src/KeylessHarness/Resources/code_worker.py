@@ -165,6 +165,12 @@ def _json_safe(val: Any) -> Any:
 
 
 def main() -> int:
+    for _stream in (sys.stdin, sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="strict")
+            except Exception:
+                pass
     raw_in = sys.stdin
     raw_out = sys.stdout
     buf = io.StringIO()

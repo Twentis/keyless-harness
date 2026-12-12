@@ -188,14 +188,23 @@ public partial class App
         return null;
     }
 
+    static readonly object _workerScriptLock = new();
+
     string EnsureWorkerScript()
     {
         var dir = !string.IsNullOrEmpty(CONFIG_DIR) ? Path.Combine(CONFIG_DIR, "bin") : Path.Combine(Path.GetTempPath(), "keyless-code-mode");
-        Directory.CreateDirectory(dir);
         var path = Path.Combine(dir, "code_worker.py");
         var src = Embedded.Text("code_worker.py") ?? throw new Exception("Embedded code_worker.py not found");
-        if (!File.Exists(path) || File.ReadAllText(path) != src)
-            File.WriteAllText(path, src, new UTF8Encoding(false));
+        lock (_workerScriptLock)
+        {
+            Directory.CreateDirectory(dir);
+            if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != src)
+            {
+                var tmp = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+                File.WriteAllText(tmp, src, new UTF8Encoding(false));
+                File.Move(tmp, path, overwrite: true);
+            }
+        }
         return path;
     }
 
@@ -236,7 +245,7 @@ public partial class App
             return new ToolResult("Python 3 is required for Code Mode (`execute_code`), but was not found on PATH.", true);
 
         var workerPath = EnsureWorkerScript();
-        var argv = py.Value.preArgs.Concat(new[] { "-I", workerPath }).ToList();
+        var argv = py.Value.preArgs.Concat(new[] { "-I", "-X", "utf8", workerPath }).ToList();
         var psi = new ProcessStartInfo
         {
             FileName = py.Value.bin,
@@ -261,8 +270,7 @@ public partial class App
 
         var available = TOOLS.Where(t => t.Name != "search_tools" && t.Name != "execute_code").Select(t => t.Name).ToList();
         var reqLine = Js.Stringify(new JsonObject { ["code"] = code, ["tools"] = Js.StrArr(available) });
-        await proc.StandardInput.WriteLineAsync(reqLine);
-        await proc.StandardInput.FlushAsync();
+        var innerCtx = new ToolCtx { Signal = cts.Token, SuppressFileEvents = ctx.SuppressFileEvents };
 
         int calls = 0;
         var toolsUsed = new List<string>();
@@ -272,6 +280,16 @@ public partial class App
 
         try
         {
+            try
+            {
+                await proc.StandardInput.WriteLineAsync(reqLine);
+                await proc.StandardInput.FlushAsync();
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+            {
+                if (cts.IsCancellationRequested) throw new OperationCanceledException(cts.Token);
+            }
+
             while (!cts.IsCancellationRequested)
             {
                 var line = await proc.StandardOutput.ReadLineAsync(cts.Token);
@@ -308,20 +326,35 @@ public partial class App
                     try
                     {
                         if (!tool.Quiet) Emit("tool", new JsonObject { ["name"] = toolName, ["input"] = toolInput.DeepClone() });
-                        var tr = await tool.Handler(toolInput, ctx);
+                        var tr = await tool.Handler(toolInput, innerCtx);
                         if (tr.Image != null) lastImage = tr.Image;
                         reply = tr.IsError
                             ? new JsonObject { ["ok"] = false, ["error"] = tr.Text }
                             : new JsonObject { ["ok"] = true, ["result"] = ParseOrText(tr.Text) };
+                    }
+                    catch (OperationCanceledException) when (cts.IsCancellationRequested)
+                    {
+                        throw;
                     }
                     catch (Exception ex)
                     {
                         reply = new JsonObject { ["ok"] = false, ["error"] = ex.Message };
                     }
                 }
-                await proc.StandardInput.WriteLineAsync(Js.Stringify(reply));
-                await proc.StandardInput.FlushAsync();
+                if (cts.IsCancellationRequested) throw new OperationCanceledException(cts.Token);
+                try
+                {
+                    await proc.StandardInput.WriteLineAsync(Js.Stringify(reply));
+                    await proc.StandardInput.FlushAsync();
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException)
+                {
+                    if (cts.IsCancellationRequested) throw new OperationCanceledException(cts.Token);
+                    break;
+                }
             }
+            if (doneMsg == null && cts.IsCancellationRequested)
+                throw new OperationCanceledException(cts.Token);
         }
         catch (OperationCanceledException)
         {
