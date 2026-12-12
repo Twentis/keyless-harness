@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -111,11 +112,78 @@ public partial class App
         return Task.FromResult(new ToolResult(Js.Stringify(res, true)));
     }
 
-    static (string bin, string[] preArgs)? FindPython()
+    static readonly ConcurrentDictionary<string, bool> PYTHON3_CACHE = new(StringComparer.Ordinal);
+
+    static void ApplySandboxEnv(ProcessStartInfo psi)
     {
-        foreach (var candidate in OperatingSystem.IsWindows() ? new[] { "python", "python3", "py" } : new[] { "python3", "python" })
+        // Strip secrets/tokens from worker environment just like PC Bridge
+        psi.Environment.Clear();
+        foreach (var k in new[] { "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATH", "HOME", "USERPROFILE" })
         {
-            if (HasBin(candidate)) return candidate == "py" ? ("py", new[] { "-3" }) : (candidate, Array.Empty<string>());
+            var val = Environment.GetEnvironmentVariable(k);
+            if (!string.IsNullOrEmpty(val)) psi.Environment[k] = val;
+        }
+        psi.Environment["PYTHONIOENCODING"] = "utf-8";
+        psi.Environment["PYTHONUTF8"] = "1";
+    }
+
+    static bool IsPython3(string bin, string[] preArgs)
+    {
+        long ticks = 0;
+        try { ticks = File.GetLastWriteTimeUtc(bin).Ticks; } catch { }
+        var key = $"{bin}\0{ticks}\0{string.Join("\0", preArgs)}";
+        if (PYTHON3_CACHE.ContainsKey(key)) return true;
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = bin,
+                WorkingDirectory = Path.GetTempPath(),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            foreach (var arg in preArgs) psi.ArgumentList.Add(arg);
+            psi.ArgumentList.Add("-c");
+            psi.ArgumentList.Add("import sys; raise SystemExit(0 if sys.version_info[0] >= 3 else 1)");
+            ApplySandboxEnv(psi);
+
+            using var proc = Process.Start(psi);
+            if (proc == null) return false;
+            try { proc.StandardInput.Close(); } catch { }
+            var outTask = proc.StandardOutput.ReadToEndAsync();
+            var errTask = proc.StandardError.ReadToEndAsync();
+            if (!proc.WaitForExit(3000))
+            {
+                try { proc.Kill(true); } catch { }
+                return false;
+            }
+            Task.WaitAll(new Task[] { outTask, errTask }, 500);
+            if (proc.ExitCode == 0)
+            {
+                PYTHON3_CACHE[key] = true;
+                return true;
+            }
+        }
+        catch { }
+        return false;
+    }
+
+    internal static (string bin, string[] preArgs)? FindPython(string pathEnv = null, string pathExtEnv = null)
+    {
+        var candidates = OperatingSystem.IsWindows()
+            ? new (string name, string[] preArgs)[] { ("python", Array.Empty<string>()), ("python3", Array.Empty<string>()), ("py", new[] { "-3" }) }
+            : new (string name, string[] preArgs)[] { ("python3", Array.Empty<string>()), ("python", Array.Empty<string>()) };
+
+        foreach (var (name, preArgs) in candidates)
+        {
+            foreach (var bin in FindBins(name, pathEnv, pathExtEnv))
+            {
+                if (IsPython3(bin, preArgs)) return (bin, preArgs);
+            }
         }
         return null;
     }
@@ -184,15 +252,7 @@ public partial class App
         };
         foreach (var arg in argv) psi.ArgumentList.Add(arg);
 
-        // Strip secrets/tokens from worker environment just like PC Bridge
-        psi.Environment.Clear();
-        foreach (var k in new[] { "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATH", "HOME", "USERPROFILE" })
-        {
-            var val = Environment.GetEnvironmentVariable(k);
-            if (!string.IsNullOrEmpty(val)) psi.Environment[k] = val;
-        }
-        psi.Environment["PYTHONIOENCODING"] = "utf-8";
-        psi.Environment["PYTHONUTF8"] = "1";
+        ApplySandboxEnv(psi);
 
         using var proc = Process.Start(psi) ?? throw new Exception("Failed to start Python sandbox worker");
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.Signal);

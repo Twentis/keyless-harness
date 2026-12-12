@@ -177,8 +177,8 @@ public class ReleaseFeaturesTests
             Assert.False(Js.Truthy(Js.Path(searchRes, "result", "isError")));
             Assert.Contains("read_file", ResultText(searchRes));
 
-            // execute_code AST guard & sandbox if Python exists on machine
-            if (App.HasBin("python") || App.HasBin("py"))
+            // execute_code AST guard & sandbox
+            Assert.True(App.HasBin("python") || App.HasBin("python3") || App.HasBin("py"), "Python 3 must be detected on PATH");
             {
                 var badAst = await app.HandleRpc(RpcReq(4, "tools/call", new JsonObject
                 {
@@ -355,5 +355,51 @@ public class ReleaseFeaturesTests
         foreach (var k in new[] { "Pure Monochrome", "Agent · live — keyless", "Searching tools", "Desktop UI automation", "Dismiss", "{0} rules", "Delete the skill /{0}?" })
             Assert.True(ru.ContainsKey(k), $"Missing key in ru.json: {k}");
         Assert.Contains("switched_project", App.AGENT_PROMPT);
+    }
+
+    [Fact]
+    public void FindBin_honors_pathext_and_FindPython_skips_broken_stub()
+    {
+        var tmp = Directory.CreateTempSubdirectory("kh-bin-");
+        try
+        {
+            var dir1 = Path.Combine(tmp.FullName, "dir1");
+            var dir2 = Path.Combine(tmp.FullName, "dir2");
+            Directory.CreateDirectory(dir1);
+            Directory.CreateDirectory(dir2);
+
+            if (OperatingSystem.IsWindows())
+            {
+                // Extensionless Unix shim in dir1 must be ignored on Windows; .exe in dir1 wins over .cmd in dir1
+                File.WriteAllText(Path.Combine(dir1, "onlyunix"), "#!/bin/sh\n");
+                File.WriteAllText(Path.Combine(dir1, "tool"), "#!/bin/sh\n");
+                File.WriteAllText(Path.Combine(dir1, "tool.cmd"), "@echo off\r\n");
+                File.WriteAllText(Path.Combine(dir1, "tool.exe"), "");
+
+                var fakePath = $"\"{dir1}\";{dir2}";
+                Assert.Equal(Path.Combine(dir1, "tool.exe"), App.FindBin("tool", fakePath, ".COM;.EXE;.BAT;.CMD"), ignoreCase: true);
+                Assert.Equal(Path.Combine(dir1, "tool.cmd"), App.FindBin("tool", fakePath, ".CMD;.EXE"), ignoreCase: true);
+                Assert.Equal(Path.Combine(dir1, "tool.exe"), App.FindBin("tool.exe", fakePath, ".COM;.EXE"), ignoreCase: true);
+                Assert.Null(App.FindBin("onlyunix", fakePath, ".COM;.EXE"));
+
+                // Broken 0-byte python.exe stub (like unbacked WindowsApps alias) in dir1 must be skipped in favor of real Python
+                File.WriteAllText(Path.Combine(dir1, "python.exe"), "");
+                var realPy = App.FindPython();
+                Assert.NotNull(realPy);
+                var combinedPath = $"{dir1};{Environment.GetEnvironmentVariable("PATH")}";
+                var resolved = App.FindPython(combinedPath, Environment.GetEnvironmentVariable("PATHEXT"));
+                Assert.NotNull(resolved);
+                Assert.NotEqual(Path.Combine(dir1, "python.exe"), resolved.Value.bin);
+            }
+            else
+            {
+                File.WriteAllText(Path.Combine(dir1, "tool"), "#!/bin/sh\n");
+                Assert.Equal(Path.Combine(dir1, "tool"), App.FindBin("tool", dir1));
+            }
+        }
+        finally
+        {
+            try { tmp.Delete(true); } catch { }
+        }
     }
 }

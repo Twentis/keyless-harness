@@ -32,8 +32,54 @@ public partial class App
         return new ArgvResult(code, sb.ToString());
     }
 
-    public static bool HasBin(string b) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
-        .Any(d => { try { return d.Length > 0 && File.Exists(Path.Combine(d, b)); } catch { return false; } });
+    static string[] PathExts(string pathExtEnv = null) =>
+        (pathExtEnv ?? Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD")
+            .Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => (e.StartsWith('.') ? e : "." + e).ToLowerInvariant())
+            .ToArray();
+
+    /// <summary>Yields every matching executable path for <paramref name="b"/> on PATH (honoring PATHEXT on Windows).</summary>
+    public static IEnumerable<string> FindBins(string b, string pathEnv = null, string pathExtEnv = null)
+    {
+        if (string.IsNullOrWhiteSpace(b)) yield break;
+        var win = OperatingSystem.IsWindows();
+        var exts = win ? PathExts(pathExtEnv) : Array.Empty<string>();
+        var hasKnownExt = win && exts.Any(e => b.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+        foreach (var rawDir in (pathEnv ?? Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            var d = rawDir.Trim().Trim('"');
+            if (d.Length == 0) continue;
+            if (!win || hasKnownExt)
+            {
+                string direct = null;
+                try
+                {
+                    var p = Path.Combine(d, b);
+                    if (File.Exists(p)) direct = p;
+                }
+                catch { }
+                if (direct != null) { yield return direct; continue; }
+            }
+            if (!win) continue;
+            foreach (var ext in exts)
+            {
+                if (b.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) continue;
+                string withExt = null;
+                try
+                {
+                    var p = Path.Combine(d, b + ext);
+                    if (File.Exists(p)) withExt = p;
+                }
+                catch { }
+                if (withExt != null) { yield return withExt; break; }
+            }
+        }
+    }
+
+    public static string FindBin(string b, string pathEnv = null, string pathExtEnv = null) =>
+        FindBins(b, pathEnv, pathExtEnv).FirstOrDefault();
+
+    public static bool HasBin(string b) => FindBin(b) != null;
 
     static ToolResult ArgvRes(ArgvResult r, string okText = null)
     {
@@ -98,7 +144,7 @@ public partial class App
             var npmCmd = Path.Combine(appData, "npm", "agent-desktop.cmd");
             if (File.Exists(npmCmd)) return npmCmd;
         }
-        if (HasBin("agent-desktop")) return "agent-desktop";
+        if (FindBin("agent-desktop") is { } adBin) return adBin;
         var agyCmd = Path.Combine(Home, ".gemini", "antigravity", "bin", "agent-desktop.cmd");
         if (File.Exists(agyCmd)) return agyCmd;
         return null;

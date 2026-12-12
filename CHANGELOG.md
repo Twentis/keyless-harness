@@ -2,6 +2,12 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
+## [0.4.1] - 2026-12-12
+
+### Fixed
+- **Windows `PATH` / `PATHEXT` binary discovery (`App.HasBin` / `App.FindBin` / `App.FindBins`):** Honor `PATHEXT` (`.exe`, `.cmd`, `.bat`, `.com`), strip quotes around `PATH` entries, and ignore extensionless Unix shims on Windows. Fixes `execute_code` (Code Mode), `get_git_status`, and `PATH`-based `agent-desktop` lookup on Windows.
+- **Python 3 detection (`App.FindPython`):** Iterate through all matching `python`, `python3`, and `py -3` binaries on `PATH` and probe Python 3 execution inside the sandbox environment so broken WindowsApps aliases or Python 2 binaries are skipped automatically.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
