@@ -19,6 +19,11 @@
 | P-2 | 2026-12-12 | opencode + qualia | `33bb519` | Единое написание `Keyless Harness` в Desktop, Web, `README.md` и `ru.json` (группа C0) |
 | B11 | 2026-12-12 | qualia | `33bb519` | Убраны предупреждения `xUnit1031` в `TeamTests.cs:67` (async `WaitAsync`) |
 | P-6 | 2026-12-12 | qualia | `6556c14` | Система обновлений Keyless Harness: GitHub Releases, SHA-256 (`SHA256SUMS.txt`), тихая установка `/S` + перезапуск на Windows, UI Desktop/Web, `ru.json`, 7 тестов `UpdateTests` |
+| B9 | 2026-12-12 | opencode+qualia | `50b969f`, `31ab76b`, `1f7fa18` | OAuth для всех агентов команды (`?agent=`, выбор агента в Desktop/Web карточке подтверждения) + сохранение `Joined`-агентов в `config.json` (4 `TeamOAuthTests`) |
+| P-3 | 2026-12-12 | qualia | `31ab76b`, `1f7fa18` | Вставка скриншотов (`PNG`/`CF_DIB`/`CF_DIBV5`) и файлов по `Ctrl+V` в Desktop (`ClipboardImages.cs`, `MainWindow.cs`, 3 `ClipboardImageTests`) |
+| P-4 | 2026-12-12 | surething+qualia | `40b603b` | Цитирование фрагментов чата в Desktop/Web (`Quote` / `Ctrl+Shift+Q`), история, `wait_for_user_message`, `RecentChatMessages()` (8 `QuoteTests`) |
+| P-5 | 2026-12-12 | opencode+qualia | `0074965`, `31ab76b`, `1f7fa18` | Отображение контекста чата (`App.Context.cs`, `Snapshot().context`, индикатор и кнопки сжатия/очистки в Desktop и Web, `ContextTests`, `WebUiFeatureTests`) |
+| P-9 | 2026-12-12 | opencode+qualia | `0074965`, `31ab76b`, `1f7fa18` | Управление командой в Web UI (`App.TeamApi.cs`, `/api/team/*`, `#team` с read-only для LAN, `TeamApiTests`, `WebUiFeatureTests`) |
 
 ## Журнал передачи
 
