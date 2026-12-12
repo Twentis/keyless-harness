@@ -232,6 +232,7 @@ public partial class App
         public string From; // another agent of the team (team_message), null for the user
         public List<string> Skills; // skills attached to this message (picked by the user or applied by themselves)
         public List<string> AutoSkills; // the part of Skills that applied by themselves: the agent gets their names, not their text
+        public string Quote; // P-4: a fragment of the chat the user quoted with this message (NormQuote), null when none
     }
     public sealed class Job
     {

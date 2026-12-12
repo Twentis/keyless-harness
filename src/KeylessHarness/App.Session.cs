@@ -15,8 +15,21 @@ public sealed class Waiter
 public partial class App
 {
     // ─────────────────────────── Message queue ───────────────────────────
-    public void PushUserMessage(string text, string source = "console", JsonArray files = null, string skill = null, IEnumerable<string> pinnedSkills = null, IEnumerable<string> excludeSkills = null)
+    /// <summary>P-4: the longest quote that travels with a message; longer selections are cut with an ellipsis.</summary>
+    public const int QUOTE_MAX = 4000;
+
+    /// <summary>P-4: a quoted fragment as it travels with a message: line breaks normalised, trimmed, at most QUOTE_MAX
+    /// characters. Null when there is nothing to quote.</summary>
+    public static string NormQuote(string q)
     {
+        q = (q ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Trim();
+        if (q.Length == 0) return null;
+        return q.Length > QUOTE_MAX ? q[..QUOTE_MAX].TrimEnd() + "\u2026" : q;
+    }
+
+    public void PushUserMessage(string text, string source = "console", JsonArray files = null, string skill = null, IEnumerable<string> pinnedSkills = null, IEnumerable<string> excludeSkills = null, string quote = null)
+    {
+        quote = text == STOP ? null : NormQuote(quote);
         // the skills of this message: picked in the window (or "/name"), plus the ones that fit by themselves
         var skills = text == STOP ? new List<(string name, bool auto, string why)>()
             : SkillsFor(text, files?.Select(f => Js.Str(Js.Get(f, "name"))), (skill != null ? new[] { skill } : Array.Empty<string>()).Concat(pinnedSkills ?? Enumerable.Empty<string>()), excludeSkills);
@@ -31,6 +44,7 @@ public partial class App
         {
             var ev = new JsonObject { ["text"] = text, ["source"] = source, ["queued"] = targets.All(t => t.Waiter == null) };
             if (files != null) ev["files"] = files.DeepClone();
+            if (quote != null) ev["quote"] = quote;
             if (skill != null) ev["skill"] = skill;
             if (skills.Count > 0) ev["skills"] = Js.Arr(skills.Select(s => (JsonNode)new JsonObject { ["name"] = s.name, ["auto"] = s.auto, ["why"] = s.why }));
             if (TeamMode) ev["to"] = Js.StrArr(targets.Select(t => t.Name));
@@ -38,7 +52,7 @@ public partial class App
         }
         foreach (var t in targets)
         {
-            t.Inbox.Add(new InMsg { Text = text, At = Js.IsoNow(), ChatId = curChat, Files = files?.DeepClone() as JsonArray, Skill = skill, Skills = skills.Select(s => s.name).ToList(), AutoSkills = skills.Where(s => s.auto).Select(s => s.name).ToList() });
+            t.Inbox.Add(new InMsg { Text = text, At = Js.IsoNow(), ChatId = curChat, Files = files?.DeepClone() as JsonArray, Skill = skill, Skills = skills.Select(s => s.name).ToList(), AutoSkills = skills.Where(s => s.auto).Select(s => s.name).ToList(), Quote = quote });
             Deliver(t);
         }
         UpdatePrompt();
@@ -87,9 +101,9 @@ public partial class App
     }
 
     /// <summary>Sends a message from the user directly to the MCP agent queue.</summary>
-    public Task<(bool ok, string error)> SendUserMessage(string text, string source, JsonArray files = null, string skill = null, IEnumerable<string> pinnedSkills = null, IEnumerable<string> excludeSkills = null)
+    public Task<(bool ok, string error)> SendUserMessage(string text, string source, JsonArray files = null, string skill = null, IEnumerable<string> pinnedSkills = null, IEnumerable<string> excludeSkills = null, string quote = null)
     {
-        PushUserMessage(text, source, files, skill, pinnedSkills, excludeSkills);
+        PushUserMessage(text, source, files, skill, pinnedSkills, excludeSkills, quote);
         return Task.FromResult((true, (string)null));
     }
 
@@ -116,6 +130,7 @@ public partial class App
     JsonObject MsgJson(InMsg m)
     {
         var o = new JsonObject { ["time"] = m.At, ["from"] = m.From != null ? "agent:" + m.From : "user", ["text"] = m.Text ?? "" };
+        if (m.Quote != null) o["quote"] = m.Quote; // P-4: the fragment of the chat the user is replying to
         if (m.Files is { Count: > 0 })
             o["files"] = Js.Arr(m.Files.Select(f => (JsonNode)new JsonObject { ["path"] = Js.Str(Js.Get(f, "path")), ["size"] = FmtSize(Js.NumOr(Js.Get(f, "size"), 0)) }));
         var names = m.Skills is { Count: > 0 } ? m.Skills : m.Skill != null ? new List<string> { m.Skill } : new List<string>();

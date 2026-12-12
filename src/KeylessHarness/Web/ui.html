@@ -308,6 +308,13 @@ body.fresh .composer{max-width:600px;padding:0 20px;margin:0 auto auto}
 .achip .an,.fchip .an{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .achip small,.fchip small{flex:none;color:var(--faint)}
 .achip b{display:inline-grid;place-items:center;cursor:pointer;color:var(--faint)}.achip b:hover{color:var(--text)}
+/* P-4 quotes: in a sent message, above the input, and the floating Quote button over a selection */
+.uq,.qbar .qt{white-space:pre-wrap;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical}
+.uq{border-left:2px solid var(--faint);background:var(--panel);border-radius:0 6px 6px 0;padding:4px 8px;margin-bottom:6px;font-size:12.5px;color:var(--muted);text-align:left}
+.qbar{display:flex;align-items:flex-start;gap:8px;margin:10px 12px 0;border-left:2px solid var(--faint);background:var(--panel2);border-radius:0 6px 6px 0;padding:5px 6px 6px 10px;font-size:12.5px;color:var(--muted)}
+.qbar[hidden]{display:none}.qbar .qt{flex:1}.qbar b{cursor:pointer;color:var(--faint);display:inline-grid;place-items:center}.qbar b:hover{color:var(--text)}
+#quoteBtn{position:fixed;z-index:50;border:1px solid var(--line2);background:var(--panel2);color:var(--text);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+#quoteBtn[hidden]{display:none}
 .fchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.fchip{cursor:pointer}.fchip:hover{background:var(--panel2)}
 #input{width:100%;background:none;border:0;outline:0;resize:none;color:var(--text);font:14px/1.5 var(--sans);max-height:220px;padding:14px 16px 6px}
 #input::placeholder{color:var(--faint)}
@@ -497,6 +504,7 @@ body.fresh #acMenu{left:20px;right:20px}
     <span class="pill st-offline" id="status"><i></i><span id="statusText">not connected</span></span>
   </div>
   <div id="feed"><div class="inner" id="inner"></div></div>
+  <button id="quoteBtn" hidden title="Quote (Ctrl+Shift+Q)">Quote</button>
   <div class="fresh-hero" id="freshHero">
     <div class="fresh-card">
       <div class="fresh-hd">
@@ -535,6 +543,7 @@ body.fresh #acMenu{left:20px;right:20px}
     <div class="pop" id="acMenu" hidden></div>
     <input type="file" id="fileIn" multiple hidden>
     <div class="cbox">
+      <div class="qbar" id="qbar" hidden><span class="qt"></span><b data-unquote title="Remove quote">x</b></div>
       <div class="attach" id="attach"></div>
       <textarea id="input" rows="1" placeholder="Describe the task… (/ for workflows & skills, @ for files)"></textarea>
       <div class="crow">
@@ -931,7 +940,7 @@ body.fresh #acMenu{left:20px;right:20px}
       case 'user': {
         actEnd(); pend = '';
         const skHtml = (ev.skills || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${ev.skills.map((x) => `<span class="tag" title="${x.auto ? esc(tr('Added by itself because of: {0}', x.why || '')) : ''}">/${esc(x.name)}${x.auto ? ' · ' + esc(tr('auto')) : ''}</span>`).join('')}</div>` : '';
-        add(`<div class="uwrap"><div class="bubble"><span>${esc(ev.text)}${(ev.files || []).length ? `<span class="fchips">${ev.files.map((x) => `<span class="fchip" data-openfile="${esc(x.path)}" title="${esc(tr('Open'))}">${ic('attach', 12)}<span class="an">${esc(x.name)}</span></span>`).join('')}</span>` : ''}</span>${skHtml}</div><div class="meta">${t}<span class="tag">${esc(tr(ev.source === 'web' ? 'web' : 'console'))}</span>${ev.queued ? `<span class="tag">${esc(tr('queued'))}</span>` : ''}</div></div>`, 'user');
+        add(`<div class="uwrap"><div class="bubble">${ev.quote ? `<div class="uq">${esc(ev.quote)}</div>` : ''}<span>${esc(ev.text)}${(ev.files || []).length ? `<span class="fchips">${ev.files.map((x) => `<span class="fchip" data-openfile="${esc(x.path)}" title="${esc(tr('Open'))}">${ic('attach', 12)}<span class="an">${esc(x.name)}</span></span>`).join('')}</span>` : ''}</span>${skHtml}</div><div class="meta">${t}<span class="tag">${esc(tr(ev.source === 'web' ? 'web' : 'console'))}</span>${ev.queued ? `<span class="tag">${esc(tr('queued'))}</span>` : ''}</div></div>`, 'user');
         break;
       }
       case 'agent': {
@@ -1143,10 +1152,50 @@ body.fresh #acMenu{left:20px;right:20px}
     text = (text ?? input.value).trim();
     const files = own ? attached.map((x) => x.path) : [];
     if (!text && !files.length) return;
-    if (!(await post('/api/send', { text, files }))) return;
-    if (own) { attached = []; renderAttach(); }
+    const q = own ? quote : null;
+    if (!(await post('/api/send', q ? { text, files, quote: q } : { text, files }))) return;
+    if (own) { attached = []; renderAttach(); setQuote(null); }
     if (text === input.value.trim()) { input.value = ''; grow(); }
   }
+  // P-4: quoting a fragment of the chat. Select text in the feed, then the Quote button (or Ctrl+Shift+Q) puts it above the input;
+  // it goes with the next message as `quote`.
+  let quote = null;
+  const QUOTE_MAX = 4000;
+  function setQuote(q) {
+    q = String(q || '').replace(/\r\n?/g, '\n').trim();
+    quote = q ? (q.length > QUOTE_MAX ? q.slice(0, QUOTE_MAX).trimEnd() + '\u2026' : q) : null;
+    $('#qbar').hidden = !quote;
+    $('#qbar .qt').textContent = quote || '';
+    if (quote) input.focus();
+  }
+  $('#qbar').onclick = (e) => { if (e.target.closest('[data-unquote]')) setQuote(null); };
+  function feedSelection() {
+    const s = window.getSelection();
+    if (!s || s.isCollapsed || !s.rangeCount) return null;
+    const r = s.getRangeAt(0);
+    if (!feed.contains(r.commonAncestorContainer)) return null;
+    const text = s.toString().trim();
+    return text ? { text, rect: r.getBoundingClientRect() } : null;
+  }
+  const quoteBtn = $('#quoteBtn');
+  let quoteT = 0;
+  document.addEventListener('selectionchange', () => {
+    clearTimeout(quoteT);
+    quoteT = setTimeout(() => {
+      const sel = feedSelection();
+      if (!sel) { quoteBtn.hidden = true; return; }
+      quoteBtn.hidden = false;
+      const top = sel.rect.top > 44 ? sel.rect.top - 36 : sel.rect.bottom + 8;
+      quoteBtn.style.top = Math.round(top) + 'px';
+      quoteBtn.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 90, sel.rect.left + sel.rect.width / 2 - 36))) + 'px';
+    }, 150);
+  });
+  quoteBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
+  quoteBtn.onclick = () => { const sel = feedSelection(); if (sel) setQuote(sel.text); window.getSelection().removeAllRanges(); quoteBtn.hidden = true; };
+  feed.addEventListener('scroll', () => { quoteBtn.hidden = true; });
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'q') { const sel = feedSelection(); if (sel) { e.preventDefault(); setQuote(sel.text); quoteBtn.hidden = true; } }
+  });
   input.addEventListener('keydown', (e) => {
     if (onAcKey(e)) return;
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }

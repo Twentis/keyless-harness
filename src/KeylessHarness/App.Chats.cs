@@ -115,6 +115,13 @@ public partial class App
         return s;
     }
 
+    /// <summary>P-4: a quote in the recent-messages context, as Markdown "> " lines (shortened: the full quote went with the message).</summary>
+    public static string QuotedContext(string quote)
+    {
+        var q = Js.Slice(quote ?? "", 0, 1000) + ((quote ?? "").Length > 1000 ? "\u2026" : "");
+        return string.Join("\n", q.Replace("\r\n", "\n").Split('\n').Select(l => "> " + l));
+    }
+
     public virtual List<JsonObject> RecentChatMessages()
     {
         var selected = new List<JsonObject>();
@@ -125,6 +132,7 @@ public partial class App
             var type = Js.Str(e["type"]);
             var text = Js.Str(e["text"]);
             if ((type != "user" && type != "agent") || text.Length == 0) continue;
+            if (type == "user" && Js.Str(e["quote"]) is { Length: > 0 } quote) text = QuotedContext(quote) + "\n\n" + text; // P-4
             var content = Js.Slice(RedactContext(text), 0, Math.Min(3000, remaining));
             if (content.Length == 0) continue;
             remaining -= content.Length;

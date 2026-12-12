@@ -592,7 +592,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                     if (text.StartsWith("/") && skill == null && wfText == null) HandleCommand(text, "web");
                     else
                     {
-                        var q = await SendUserMessage(wfText ?? text, "web", files.Count > 0 ? files : null, skill);
+                        var q = await SendUserMessage(wfText ?? text, "web", files.Count > 0 ? files : null, skill, quote: Js.StrOrNull(body["quote"]));
                         if (!q.ok) { await SendJson(ctx, 429, Bad(q.error)); return; }
                     }
                     await SendJson(ctx, 200, Ok());

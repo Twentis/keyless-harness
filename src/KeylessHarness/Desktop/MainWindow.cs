@@ -40,6 +40,8 @@ public sealed class MainWindow : Window, IPanelHost
     readonly Button _liveStop;
     readonly StackPanel _approvals;
     readonly WrapPanel _chips;
+    readonly ContentControl _quoteHost = new() { IsVisible = false, Margin = new Thickness(12, 10, 12, 0) }; // P-4: the quote above the input
+    string _quote; // P-4: goes with the next message
     readonly TextBox _input;
     readonly TextBlock _queue;
     readonly TextBlock _folder, _mode;
@@ -128,6 +130,7 @@ public sealed class MainWindow : Window, IPanelHost
         _cb = new FeedCallbacks
         {
             Copy = t => SafeAsync(() => UiKit.Copy(this, t)),
+            Quote = q => Safe(() => SetQuote(q)),
             Answer = a => Send(a, false),
             OpenShared = (fid, folder) => SafeAsync(() => OpenShared(fid, folder)),
             OpenFile = p => OpenPanel(Panels.Files(_app, this, p)),
@@ -342,7 +345,7 @@ public sealed class MainWindow : Window, IPanelHost
         var box = new Border
         {
             Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
-            Child = new StackPanel { Children = { _chips, _skillChips, inputRow, tools } },
+            Child = new StackPanel { Children = { _quoteHost, _chips, _skillChips, inputRow, tools } },
         };
         var composer = new StackPanel { Margin = new Thickness(24, 0, 24, 14), MaxWidth = 860, Spacing = 6 };
         composer.Children.Add(_acBox);
@@ -1124,7 +1127,8 @@ public sealed class MainWindow : Window, IPanelHost
         if (text.Length == 0 && _attached.Count == 0) return;
         // a chosen recipient, unless the text already names someone
         if (_team && _target != null && !System.Text.RegularExpressions.Regex.IsMatch(text, @"(?<![\w@])@[A-Za-z0-9_-]+") && !text.StartsWith("/")) text = "@" + _target + " " + text;
-        Send(text, true, _pinned.ToList(), _dismissed.ToList());
+        Send(text, true, _pinned.ToList(), _dismissed.ToList(), _quote);
+        SetQuote(null);
         _input.Text = "";
         _attached.Clear();
         _pinned.Clear(); _dismissed.Clear();
@@ -1132,7 +1136,19 @@ public sealed class MainWindow : Window, IPanelHost
         SafeAsync(UpdateSkillPreview);
     }
 
-    void Send(string text, bool withFiles, List<string> pinned = null, List<string> exclude = null)
+    /// <summary>P-4: puts a quote above the input (null removes it); it goes with the next message sent from the composer.</summary>
+    void SetQuote(string q)
+    {
+        _quote = KeylessHarness.App.NormQuote(q);
+        if (_quote == null) { _quoteHost.Content = null; _quoteHost.IsVisible = false; return; }
+        var x = IconBtn(Ic.X, "Remove quote", () => SetQuote(null), 12);
+        x.Width = 22; x.Height = 22; x.VerticalAlignment = VerticalAlignment.Top;
+        _quoteHost.Content = Feed.QuoteBox(_quote, 12.5, x);
+        _quoteHost.IsVisible = true;
+        _input.Focus();
+    }
+
+    void Send(string text, bool withFiles, List<string> pinned = null, List<string> exclude = null, string quote = null)
     {
         var paths = withFiles ? _attached.Select(a => a.path).ToList() : new List<string>();
         SafeAsync(async () =>
@@ -1143,7 +1159,7 @@ public sealed class MainWindow : Window, IPanelHost
                 var skill = _app.SkillOfLine(text);
                 var wf = skill == null ? _app.ExpandWorkflowCommand(text) : null;
                 if (text.StartsWith("/") && skill == null && wf == null) { _app.HandleCommand(text, "desktop"); return (true, (string)null); }
-                return await _app.SendUserMessage(wf ?? text, "desktop", files is { Count: > 0 } ? files : null, skill, pinned, exclude);
+                return await _app.SendUserMessage(wf ?? text, "desktop", files is { Count: > 0 } ? files : null, skill, pinned, exclude, quote);
             });
             if (!ok && !string.IsNullOrEmpty(err)) Toast(err);
         });
@@ -1348,6 +1364,7 @@ public sealed class MainWindow : Window, IPanelHost
     {
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         if (e.Key == Key.Escape) { if (_panel != null) { ClosePanel(); e.Handled = true; } else if (_searchBox.IsVisible) { SetSearch(false); e.Handled = true; } }
+        else if (ctrl && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.Q) { if (Feed.LastSelection is { } sel && (sel.SelectedText ?? "").Trim().Length > 0) SetQuote(sel.SelectedText); e.Handled = true; } // P-4
         else if (ctrl && e.Key == Key.F) { SetSearch(true); e.Handled = true; }
         else if (ctrl && e.Key == Key.N) { CoreDo(() => _app.NewChat(null)); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { ShowSettings(); e.Handled = true; }

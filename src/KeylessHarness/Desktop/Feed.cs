@@ -5,7 +5,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
+using Avalonia.Input;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
@@ -82,6 +84,8 @@ public sealed class FeedCallbacks
     public Action<string, bool> OpenShared;
     public Action<string> OpenFile;
     public Action<string> UndoFile;
+    /// <summary>P-4: puts a quoted fragment above the input (right-click "Quote" on chat text, or Ctrl+Shift+Q).</summary>
+    public Action<string> Quote;
     public Func<double> FontSize = () => 14;
     /// <summary>The colour of a team agent (by name); null outside a team.</summary>
     public Func<string, IBrush> AgentColor = _ => null;
@@ -113,6 +117,59 @@ public static class Feed
     }
 
     public static (Control ctrl, CommandCard cmd) Build(JsonObject ev, FeedCallbacks cb)
+    {
+        var r = BuildCore(ev, cb);
+        if (cb.Quote != null && r.ctrl != null && Js.Str(ev["type"]) is "user" or "agent" or "team" or "question") AddQuoteMenu(r.ctrl, cb.Quote);
+        return r;
+    }
+
+    /// <summary>P-4: the chat text block where the user last selected something (for Ctrl+Shift+Q).</summary>
+    public static SelectableTextBlock LastSelection;
+
+    /// <summary>P-4: right-click on chat text offers "Quote" (the selection, or the whole block when nothing is selected) and "Copy".</summary>
+    public static void AddQuoteMenu(Control root, Action<string> quote)
+    {
+        var blocks = root.GetLogicalDescendants().OfType<SelectableTextBlock>().ToList();
+        if (root is SelectableTextBlock self) blocks.Insert(0, self);
+        foreach (var tb in blocks)
+        {
+            var block = tb; var picked = "";
+            var q = new MenuItem { Header = Loc.T("Quote") };
+            q.Click += (_, _) => { if (picked.Length > 0) quote(picked); };
+            var c = new MenuItem { Header = Loc.T("Copy") };
+            c.Click += (_, _) => block.Copy();
+            var fly = new MenuFlyout();
+            fly.Items.Add(q); fly.Items.Add(c);
+            fly.Opening += (_, _) => picked = QuoteText(block);
+            block.ContextFlyout = fly;
+            block.AddHandler(InputElement.PointerReleasedEvent, (_, _) => LastSelection = block, handledEventsToo: true);
+        }
+    }
+
+    /// <summary>P-4: what "Quote" takes from a text block: the selection, or all of its text when nothing is selected.</summary>
+    public static string QuoteText(SelectableTextBlock tb)
+    {
+        var sel = tb.SelectedText ?? "";
+        if (sel.Trim().Length > 0) return sel.Trim();
+        return ((tb.Inlines is { Count: > 0 } ins ? ins.Text : tb.Text) ?? "").Trim();
+    }
+
+    /// <summary>P-4: a quoted fragment: a muted block with a bar on the left (in a sent message and above the input).</summary>
+    public static Border QuoteBox(string quote, double fs, Control trailing = null)
+    {
+        var tb = new SelectableTextBlock { Text = quote ?? "", FontSize = fs, FontFamily = Sans, Foreground = Text2, TextWrapping = TextWrapping.Wrap, MaxLines = 6, TextTrimming = TextTrimming.CharacterEllipsis };
+        Control body = tb;
+        if (trailing != null)
+        {
+            var dp = new DockPanel();
+            DockPanel.SetDock(trailing, Dock.Right);
+            dp.Children.Add(trailing); dp.Children.Add(tb);
+            body = dp;
+        }
+        return new Border { BorderBrush = Text3, BorderThickness = new Thickness(2, 0, 0, 0), Background = Surface2, CornerRadius = new CornerRadius(0, 6, 6, 0), Padding = new Thickness(10, 5, 6, 6), Child = body };
+    }
+
+    static (Control ctrl, CommandCard cmd) BuildCore(JsonObject ev, FeedCallbacks cb)
     {
         var type = Js.Str(ev["type"]);
         var time = KeylessHarness.App.Hhmm((long)Js.NumOr(ev["at"], Js.Now()));
@@ -190,6 +247,8 @@ public static class Feed
         var to = ev["to"] is JsonArray toA && toA.Count > 0 ? " → " + string.Join(", ", toA.Select(x => Js.Str(x))) : "";
         var src = Js.Str(ev["source"]);
         inner.Children.Add(Who("›", src.StartsWith("api:") ? "API · " + src[4..] : "You", Accent, time + to + (Js.Truthy(ev["queued"]) ? " · " + Loc.T("waiting for the agent") : "")));
+        var quote = Js.Str(ev["quote"]);
+        if (quote.Length > 0) inner.Children.Add(QuoteBox(quote, cb.FontSize() - 1)); // P-4
         var text = Js.Str(ev["text"]);
         if (text.Length > 0) inner.Children.Add(Sel(text, cb.FontSize(), Text));
         if (ev["skills"] is JsonArray sks && sks.Count > 0)
