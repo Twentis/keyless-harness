@@ -11,7 +11,15 @@
 | B3 | 2026-12-12 | qualia | `dc3a1ab` | Автосинхронизация `Joined`-агентов в `draft` и защита несохранённых правок в `Panels.cs` (группа A) |
 | B4 | 2026-12-12 | qualia | `dc3a1ab` | Убран `Loc.T` для имён агентов в `Panels.cs`, `LivePane.cs`, `Feed.cs` (группа A) |
 | B5 | 2026-12-12 | qualia | `dc3a1ab` | Разделение чатов (`InMsg.ChatId`, `ActiveChatId`, `EmitToChat`, `OutputEmitter`, `unread`-бейджи Desktop/Web), 4 теста `ChatRoutingTests` (87/87 ok, группа A) |
+| B6 | 2026-12-12 | qualia | `e62d10a` | Code Mode UTF-8 на Windows: `-X utf8` + `reconfigure(encoding="utf-8")` в `code_worker.py` (кириллица/И, `send_message`, `team_message`; группа B) |
+| B7 | 2026-12-12 | qualia | `e62d10a` | `timeout_sec` в `execute_code`: передача `cts.Token` в `innerCtx` + защита `StandardInput` от `IOException` (группа B) |
+| B10 | 2026-12-12 | qualia | `e62d10a` | Потокобезопасный атомарный `EnsureWorkerScript` + 4-поточный тест параллельных `execute_code` (группа B) |
+| P-10 | 2026-12-12 | qualia | `e62d10a` | 5 автотестов `CodeModeTests.cs` (кириллица `И`, `team_message`, таймауты, параллельность; группа B) |
+| B8 | 2026-12-12 | surething | `bad31af` | Опциональный `timeout_seconds` (5..`waitSeconds`) в `wait_for_user_message` + `tools.json` + `WaitTimeoutTests` (группа C) |
+| P-2 | 2026-12-12 | opencode + qualia | `33bb519` | Единое написание `Keyless Harness` в Desktop, Web, `README.md` и `ru.json` (группа C0) |
+| B11 | 2026-12-12 | qualia | `33bb519` | Убраны предупреждения `xUnit1031` в `TeamTests.cs:67` (async `WaitAsync`) |
 
 ## Журнал передачи
 
 - 2026-12-12 (`qualia`): Группа A (`B1`–`B5`) влита в `main` коммитом `dc3a1ab` (`dotnet test`: 87/87). Стартовали параллельно: **B** (`qualia`), **C** (`surething`), **C0** (`opencode`).
+- 2026-12-12 (`qualia` + `surething` + `opencode`): влиты группы **B** (`e62d10a`), **C** (`bad31af`: `B8` + серверная часть `P-1`) и **C0** + `B11` (`33bb519`). Полный `dotnet test`: 100/100, 0 предупреждений.
