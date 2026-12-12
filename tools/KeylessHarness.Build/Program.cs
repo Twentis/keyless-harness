@@ -130,12 +130,14 @@ public static class Program
         File.Copy(exe, out_, true);
         Console.WriteLine($"\nDone: {out_} ({Mb(out_)})");
         // The installer, when NSIS is installed (https://nsis.sourceforge.io, "makensis")
-        if (!Has("makensis", "-VERSION")) { Console.WriteLine("NSIS (makensis) is not installed, so the installer was not built. The .exe above works on its own."); return; }
-        try { Exec("makensis", "-V2", $"-DVERSION={version}", "-DX64", Path.Combine("installer", "keyless.nsi")); }
+        var makensis = new[] { "makensis", @"C:\Program Files (x86)\NSIS\makensis.exe", @"C:\Program Files\NSIS\makensis.exe" }
+            .FirstOrDefault(m => Has(m, "-VERSION"));
+        if (makensis == null) { Console.WriteLine("NSIS (makensis) is not installed, so the installer was not built. The .exe above works on its own."); return; }
+        try { Exec(makensis, "-V2", $"-DVERSION={version}", "-DX64", Path.Combine("installer", "keyless.nsi")); }
         catch
         {
             Console.WriteLine("This NSIS has no 64-bit stub (the errors above): building the 32-bit installer instead, which also runs on 64-bit Windows.");
-            Exec("makensis", "-V2", $"-DVERSION={version}", Path.Combine("installer", "keyless.nsi"));
+            Exec(makensis, "-V2", $"-DVERSION={version}", Path.Combine("installer", "keyless.nsi"));
         }
         var setup = Path.Combine(DIST, "keyless-setup.exe");
         Console.WriteLine($"Done: {setup} ({Mb(setup)})");
