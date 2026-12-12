@@ -42,7 +42,25 @@ public partial class App
     public event Action OnShutdown;
     public void RequestFocusWindow() => OnFocusWindow?.Invoke();
 
-    /// <summary>Records an event: the chat history, the console, the session log and the web UI.</summary>
+    static readonly AsyncLocal<string> _emitChatOverride = new();
+
+    string ResolveEmitChatId(string type)
+    {
+        if (_emitChatOverride.Value is { Length: > 0 } forced && chats.Any(c => c.Id == forced)) return forced;
+        if (type is "user" or "divider" or "connect" or "approval" or "approval_done") return curChat;
+        if (CurExplicit is { IsApi: false, ActiveChatId: { Length: > 0 } cid } && chats.Any(c => c.Id == cid)) return cid;
+        return curChat;
+    }
+
+    public JsonObject EmitToChat(string targetChatId, string type, JsonObject data = null)
+    {
+        var prev = _emitChatOverride.Value;
+        _emitChatOverride.Value = targetChatId;
+        try { return Emit(type, data); }
+        finally { _emitChatOverride.Value = prev; }
+    }
+
+    /// <summary>Records an event: the originating chat history, the console, the session log and the web UI.</summary>
     public virtual JsonObject Emit(string type, JsonObject data = null)
     {
         var ev = data ?? new JsonObject();
@@ -51,6 +69,27 @@ public partial class App
         if (CurExplicit is { } who && TeamMode && ev["agent"] is null && type != "user") ev["agent"] = who.Name;
         ev["eid"] = ++evSeq;
         ev["at"] = Js.Now();
+
+        var targetChatId = ResolveEmitChatId(type);
+        if (!string.IsNullOrEmpty(targetChatId) && targetChatId != curChat)
+        {
+            var bg = chats.FirstOrDefault(x => x.Id == targetChatId);
+            if (bg != null)
+            {
+                bg.Events.Add(ev);
+                if (bg.Events.Count > HISTORY_MAX) bg.Events.RemoveRange(0, bg.Events.Count - HISTORY_MAX);
+                bg.Updated = Js.Now();
+                SaveChatsSoon();
+                try { WriteLog(ev); } catch { }
+                if (type is "agent" or "question")
+                {
+                    bg.Unread++;
+                    ScheduleState();
+                }
+                return ev;
+            }
+        }
+
         history.Add(ev);
         SaveChatsSoon();
         if (history.Count > HISTORY_MAX) history.RemoveRange(0, history.Count - HISTORY_MAX);

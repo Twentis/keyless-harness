@@ -226,14 +226,14 @@ public partial class App
     // ─────────────────────────── State ───────────────────────────
     public sealed class InMsg
     {
-        public string Text, At, Skill; public bool Reset; public JsonArray Files;
+        public string Text, At, Skill, ChatId; public bool Reset; public JsonArray Files;
         public string From; // another agent of the team (team_message), null for the user
         public List<string> Skills; // skills attached to this message (picked by the user or applied by themselves)
         public List<string> AutoSkills; // the part of Skills that applied by themselves: the agent gets their names, not their text
     }
     public sealed class Job
     {
-        public string Id, Command, Cwd; public ChildProc Child; public string Output = ""; public int? ExitCode; public bool Running = true, Killed; public long StartedAt;
+        public string Id, Command, Cwd, ChatId, AgentName; public ChildProc Child; public string Output = ""; public int? ExitCode; public bool Running = true, Killed; public long StartedAt;
     }
     public sealed class Approval
     {
@@ -248,7 +248,7 @@ public partial class App
     }
     public sealed class Unanswered
     {
-        public List<InMsg> Msgs; public long At; public int Prompts; public bool Replied;
+        public List<InMsg> Msgs; public string ChatId; public long At; public int Prompts; public bool Replied;
     }
 
     // Per-agent state lives in AgentSlot (App.Team.cs): every connected agent has its own queue, wait call and session.

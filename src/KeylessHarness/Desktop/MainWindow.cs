@@ -831,7 +831,7 @@ public sealed class MainWindow : Window, IPanelHost
         var ap = Js.Str(_state["activeProjectId"]);
         var projs = (_state["projects"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToDictionary(p => Js.Str(p["id"]), p => Js.Str(p["name"]));
         var filtered = (chats ?? new JsonArray()).OfType<JsonObject>().Where(c => _chatAll || Js.Str(c["projectId"]) == ap).ToList();
-        var key = _chatAll + "|" + ap + "|" + active + "|" + string.Join("|", filtered.Select(c => Js.Str(c["id"]) + ":" + Js.Str(c["title"])));
+        var key = _chatAll + "|" + ap + "|" + active + "|" + string.Join("|", filtered.Select(c => Js.Str(c["id"]) + ":" + Js.Str(c["title"]) + ":" + (int)Js.NumOr(c["unread"], 0)));
         if (key == _chatsKey) return;
         _chatsKey = key;
         _chatList.Children.Clear();
@@ -841,18 +841,27 @@ public sealed class MainWindow : Window, IPanelHost
             var pid = Js.Str(c["projectId"]);
             var title = Js.Str(c["title"], "New chat");
             var on = id == active;
+            var unread = on ? 0 : (int)Js.NumOr(c["unread"], 0);
             var d = new DockPanel();
             var ptag = _chatAll ? Pill(pid.Length > 0 ? projs.GetValueOrDefault(pid, "project") : "No Project", Text3) : null;
             var acts = Row(
                 ptag,
                 IconBtn(Ic.Pencil, "Rename", () => OpenPanel(Panels.Prompt(this, "Rename chat", title, v => CoreDo(() => _app.RenameChat(id, v)))), 13),
-                IconBtn(Ic.Trash, "Delete", () => OpenPanel(Panels.Confirm(this, "Delete chat", Loc.F("Delete “{0}”? This can't be undone.", title), "Delete", () => CoreDo(() => _app.DeleteChat(id)))), 13));
+                IconBtn(Ic.Trash, "Delete", () => OpenPanel(Panels.Confirm(this, "Delete chat", Loc.F("Delete \u201c{0}\u201d? This can't be undone.", title), "Delete", () => CoreDo(() => _app.DeleteChat(id)))), 13));
             ((StackPanel)acts).Spacing = 0;
             foreach (var b in ((StackPanel)acts).Children.OfType<Button>()) { b.Width = 26; b.Height = 26; }
             acts.IsVisible = on;
             DockPanel.SetDock(acts, Dock.Right);
             d.Children.Add(acts);
-            d.Children.Add(T(title, 13, on ? Text : Text2, on ? FontWeight.Medium : FontWeight.Normal));
+            Border unreadPill = null;
+            if (unread > 0)
+            {
+                unreadPill = Pill(unread.ToString(), Accent, AccentBg);
+                unreadPill.Margin = new Thickness(6, 0, 4, 0);
+                DockPanel.SetDock(unreadPill, Dock.Right);
+                d.Children.Add(unreadPill);
+            }
+            d.Children.Add(new TextBlock { Text = title == "New chat" ? Loc.T(title) : title, FontSize = 13, Foreground = (on || unread > 0) ? Text : Text2, FontWeight = (on || unread > 0) ? FontWeight.Medium : FontWeight.Normal, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
             var btn = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 5, 4, 5), MinHeight = 32 };
             btn.Classes.Add("nav");
             if (on) btn.Classes.Add("active");

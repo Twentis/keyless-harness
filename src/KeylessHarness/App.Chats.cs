@@ -9,7 +9,7 @@ public partial class App
     // ─────────────────────────── Chats and long-term memory ───────────────────────────
     public sealed class Chat
     {
-        public string Id, Title, ProjectId; public long Created, Updated; public List<JsonObject> Events = new();
+        public string Id, Title, ProjectId; public long Created, Updated; public int Unread; public List<JsonObject> Events = new();
     }
     public sealed class MemEntry
     {
@@ -71,11 +71,21 @@ public partial class App
 
     void SaveChatsSoon() { if (chatSaveTimer == null && CHATS_FILE != null) chatSaveTimer = Loop.SetTimeout(1500, SaveChats); }
 
-    public JsonArray ChatList() => Js.Arr(chats.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["title"] = x.Title, ["projectId"] = x.ProjectId, ["updated"] = x.Updated }));
+    public JsonArray ChatList() => Js.Arr(chats.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["title"] = x.Title, ["projectId"] = x.ProjectId, ["updated"] = x.Updated, ["unread"] = x.Id == curChat ? 0 : x.Unread }));
 
     void QueueNotice(string text)
     {
-        foreach (var a in agents) { a.Unanswered = null; a.Inbox.Add(new InMsg { Reset = true, Text = text, At = Js.IsoNow() }); Deliver(a); }
+        foreach (var a in agents)
+        {
+            var pendingOther = a.Inbox.Any(m => !m.Reset && !string.IsNullOrEmpty(m.ChatId) && m.ChatId != curChat);
+            var unansweredOther = !string.IsNullOrEmpty(a.ActiveChatId) && a.ActiveChatId != curChat
+                && a.Unanswered != null && !a.Unanswered.Replied && a.Unanswered.ChatId == a.ActiveChatId;
+            if (pendingOther || unansweredOther) continue;
+            a.Unanswered = null;
+            if (a.State != "working") a.ActiveChatId = curChat;
+            a.Inbox.Add(new InMsg { Reset = true, Text = text, At = Js.IsoNow(), ChatId = curChat });
+            Deliver(a);
+        }
         UpdatePrompt();
     }
 
@@ -83,8 +93,9 @@ public partial class App
     {
         ChatCur().Events = history.Skip(Math.Max(0, history.Count - 1000)).ToList();
         history.Clear(); history.AddRange(target.Events); target.Events = new List<JsonObject>();
-        curChat = target.Id; target.Updated = Js.Now();
-        foreach (var a in agents) a.Inbox.RemoveAll(m => m.Text != STOP);
+        curChat = target.Id; target.Updated = Js.Now(); target.Unread = 0;
+        // Drop only stale chat-switch notices; keep queued user/team messages bound to their original chats
+        foreach (var a in agents) a.Inbox.RemoveAll(m => m.Reset);
         BroadcastHistory(); ScheduleState(); UpdatePrompt(); SaveChatsSoon();
     }
 
@@ -172,6 +183,12 @@ public partial class App
         if (chats.All(x => x.Id != id)) return;
         if (id == curChat) { var t = chats.FirstOrDefault(x => x.Id != id); if (t != null) SwitchChat(t.Id); else NewChat(null); }
         chats = chats.Where(x => x.Id != id).ToList();
+        foreach (var a in agents)
+        {
+            if (a.ActiveChatId == id) a.ActiveChatId = curChat;
+            a.Inbox.RemoveAll(m => m.ChatId == id);
+            if (a.Unanswered?.ChatId == id) a.Unanswered = null;
+        }
         if (memory.Any(m => m.Chat == id)) { memory = memory.Where(m => m.Chat != id).ToList(); SaveMemory(); }
         ScheduleState(); SaveChatsSoon();
     }

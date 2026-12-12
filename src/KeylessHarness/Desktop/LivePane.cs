@@ -1099,7 +1099,7 @@ public sealed class LivePane
             var top = new DockPanel();
             var stT = T(Loc.T(st) + (Js.NumOr(Js.Get(a, "queue"), 0) > 0 ? " · " + Loc.F("{0} waiting", Js.Str(Js.Get(a, "queue"))) : ""), 11, stColor); stT.FontFamily = Mono;
             DockPanel.SetDock(stT, Dock.Right); top.Children.Add(stT);
-            var nm = T(name, 12.5, col, FontWeight.SemiBold); nm.FontFamily = Mono;
+            var nm = new TextBlock { Text = name, FontSize = 12.5, FontFamily = Mono, Foreground = col, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
             top.Children.Add(Row(new Ellipse { Width = 8, Height = 8, Fill = stColor }, nm,
                 Js.Truthy(Js.Get(a, "lead")) ? Pill("lead", Text2) : null, Js.Truthy(Js.Get(a, "joined")) ? Pill("joined", Text3) : null));
             var c = new StackPanel { Spacing = 2 };
@@ -1121,7 +1121,7 @@ public sealed class LivePane
             var id = T($"#{Js.Str(Js.Get(t, "id"))}", 11.5, Text3); id.FontFamily = Mono; id.Width = 30;
             var stT = T(st, 11, stC); stT.FontFamily = Mono; stT.Width = 56;
             var ti = T(Js.Str(Js.Get(t, "title")), 12, st == "done" ? Text3 : UiKit.Text, wrap: true);
-            var wh = T(who.Length > 0 ? who : "—", 11, who.Length > 0 ? AgentColor(who) ?? Text2 : Text3); wh.FontFamily = Mono; wh.Margin = new Thickness(8, 0, 0, 0);
+            var wh = new TextBlock { Text = who.Length > 0 ? who : "\u2014", FontSize = 11, FontFamily = Mono, Foreground = who.Length > 0 ? AgentColor(who) ?? Text2 : Text3, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(stT, 1); Grid.SetColumn(ti, 2); Grid.SetColumn(wh, 3);
             g.Children.Add(id); g.Children.Add(stT); g.Children.Add(ti); g.Children.Add(wh);
             var note = Js.Str(Js.Get(t, "note"));
@@ -1135,7 +1135,7 @@ public sealed class LivePane
         {
             var who = Js.Str(Js.Get(c, "agent"));
             var p = T(Js.Str(Js.Get(c, "path")), 11.5, Text2); p.FontFamily = Mono;
-            var w = T(who + (Js.Truthy(Js.Get(c, "auto")) ? " (" + Loc.T("recent write") + ")" : ""), 11, AgentColor(who) ?? Text2); w.FontFamily = Mono;
+            var w = new TextBlock { Text = who + (Js.Truthy(Js.Get(c, "auto")) ? " (" + Loc.T("recent write") + ")" : ""), FontSize = 11, FontFamily = Mono, Foreground = AgentColor(who) ?? Text2, VerticalAlignment = VerticalAlignment.Center };
             _teamClaims.Children.Add(Row(Icon(Ic.Shield, 11, Amber), p, w));
         }
         if (_teamClaims.Children.Count == 0) _teamClaims.Children.Add(T("None.", 11.5, Text3));

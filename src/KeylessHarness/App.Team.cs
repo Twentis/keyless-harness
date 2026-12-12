@@ -29,6 +29,7 @@ public sealed class AgentSlot
     public (string name, long secs, long at)? LastAbort;
     public readonly App.SessionState Session = new();
     public string State = "offline";
+    public string ActiveChatId;
     public string LastTool;
     public int InFlight;
     public bool StopRequested;
@@ -104,23 +105,33 @@ public partial class App
     /// <summary>Sets up the team from the UI: [{name, role}], the first one is the lead. Connected agents keep their state.</summary>
     public (bool ok, string error) SaveTeam(JsonArray list)
     {
-        var wanted = new List<(string name, string role)>();
+        var wanted = new List<(string name, string role, string was)>();
         foreach (var t in list ?? new JsonArray())
         {
             var n = Js.Str(Js.Get(t, "name")).Trim().ToLowerInvariant();
             if (n.Length == 0) continue;
             if (!AgentNameRe.IsMatch(n)) return (false, $"\"{n}\": a name is 1–24 letters (a–z), digits, - or _");
             if (wanted.Any(w => w.name == n)) return (false, $"\"{n}\" is in the list twice");
-            wanted.Add((n, Js.Str(Js.Get(t, "role")).Trim()));
+            // "was": the name this row had before, so a renamed agent keeps its key, session, queue, tasks and files
+            var was = Js.Str(Js.Get(t, "was")).Trim().ToLowerInvariant();
+            if (was.Length > 0 && wanted.Any(w => w.was == was)) return (false, $"\"{was}\" is renamed twice");
+            wanted.Add((n, Js.Str(Js.Get(t, "role")).Trim(), was));
         }
-        if (wanted.Count == 0) wanted.Add(("agent", ""));
+        if (wanted.Count == 0) wanted.Add(("agent", "", ""));
+        // rows with "was" take their old agent first; the other rows match by name among the agents left
+        var slots = new AgentSlot[wanted.Count];
+        for (int i = 0; i < wanted.Count; i++)
+            if (wanted[i].was.Length > 0) slots[i] = agents.FirstOrDefault(x => x.Name == wanted[i].was && !x.IsApi && !slots.Contains(x));
+        for (int i = 0; i < wanted.Count; i++)
+            slots[i] ??= agents.FirstOrDefault(x => x.Name == wanted[i].name && !slots.Contains(x)) ?? new AgentSlot { Name = wanted[i].name };
+        ApplyRenames(slots.Select((a, i) => (a, wanted[i].name)).ToList());
         var next = new List<AgentSlot>();
-        foreach (var (n, r) in wanted)
+        for (int i = 0; i < wanted.Count; i++)
         {
-            var a = agents.FirstOrDefault(x => x.Name == n) ?? new AgentSlot { Name = n };
+            var (n, r, _) = wanted[i]; var a = slots[i];
             a.Role = r.Length > 0 ? r : null; a.Joined = false;
             removedAgents.Remove(n); // added again: welcome back
-            a.Key ??= NewAgentKey(); // a renamed or new agent gets its own key; existing agents keep theirs
+            a.Key ??= NewAgentKey(); // a new agent gets its own key; existing and renamed agents keep theirs
             next.Add(a);
         }
         // programs on the REST API are not team members: they stay
@@ -134,6 +145,46 @@ public partial class App
         Sys("success", agents.Count > 1 ? $"Team: {string.Join(", ", agents.Select(a => a.Name))} (lead: {Lead.Name})" : "One agent, team mode off");
         ScheduleState();
         return (true, null);
+    }
+
+    /// <summary>Renames one agent in place: it keeps its link, key, session, queue, color, tasks, files and OAuth sign-ins.</summary>
+    public (bool ok, string error) RenameAgent(string oldName, string newName)
+    {
+        var o = (oldName ?? "").Trim().ToLowerInvariant();
+        var n = (newName ?? "").Trim().ToLowerInvariant();
+        var a = agents.FirstOrDefault(x => x.Name == o && !x.IsApi);
+        if (a == null) return (false, $"No agent \"{oldName}\"");
+        if (!AgentNameRe.IsMatch(n)) return (false, $"\"{n}\": a name is 1-24 letters (a-z), digits, - or _");
+        if (n == o) return (true, null);
+        if (agents.Any(x => x.Name == n)) return (false, $"\"{n}\" is already the name of another agent");
+        ApplyRenames(new List<(AgentSlot, string)> { (a, n) });
+        foreach (var x in agents) x.Session.TeamNews = true; // everyone (the renamed agent too) learns the new name
+        SaveTeamConfig();
+        ScheduleState();
+        return (true, null);
+    }
+
+    /// <summary>
+    /// Gives agents new names in place: key, session, queue and waiting call stay; the board, file claims and OAuth
+    /// sign-ins follow the agent. All renames are applied together, so two agents can even swap names.
+    /// </summary>
+    void ApplyRenames(List<(AgentSlot a, string to)> renames)
+    {
+        var map = new Dictionary<string, string>();
+        foreach (var (a, to) in renames) if (agents.Contains(a) && a.Name != to) map[a.Name] = to;
+        if (map.Count == 0) return;
+        string M(string s) => s != null && map.TryGetValue(s, out var v) ? v : s;
+        foreach (var (a, to) in renames) if (agents.Contains(a)) a.Name = to;
+        foreach (var t in board) { t.Assignee = M(t.Assignee); t.By = M(t.By); }
+        foreach (var c in claims.Values) c.Agent = M(c.Agent);
+        RenameOAuthAgents(M);
+        var taken = agents.Select(x => x.Name).Concat(renames.Select(r => r.to)).ToHashSet();
+        foreach (var (o, n) in map)
+        {
+            removedAgents.Remove(n);
+            if (!taken.Contains(o)) removedAgents.Add(o); // an old /mcp/<token>/<old> link must not bring back a second agent
+            Sys("success", $"Agent \"{o}\" is now \"{n}\". Its link and key stay the same.");
+        }
     }
 
     /// <summary>Removes one agent now: its link and key stop working, its session ends, its files and tasks are freed.</summary>
@@ -382,7 +433,7 @@ public partial class App
 
     void Notify(AgentSlot to, string from, string text)
     {
-        to.Inbox.Add(new InMsg { From = from, Text = text, At = Js.IsoNow() });
+        to.Inbox.Add(new InMsg { From = from, Text = text, At = Js.IsoNow(), ChatId = CurExplicit?.ActiveChatId ?? curChat });
         Deliver(to);
     }
 

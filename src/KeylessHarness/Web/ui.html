@@ -116,6 +116,7 @@ body.side-off #side{margin-left:-248px}
 .chat.on{background:var(--panel2);color:var(--text);border:1px solid var(--line)}
 .chat .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat .ptag{flex:none;font-size:10.5px;color:var(--faint);border:1px solid var(--line);border-radius:5px;padding:0 5px;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat .cbadge{flex:none;background:var(--accent-bg);color:var(--accent);border:1px solid var(--accent-line);border-radius:6px;padding:0 6px;font-size:10.5px;font-weight:600;font-variant-numeric:tabular-nums}
 .chat .x{opacity:0;padding:2px;display:inline-grid;place-items:center;border-radius:5px;color:var(--faint)}
 .chat:hover .x,.chat.on .x{opacity:.75}
 .chat .x:hover{opacity:1;color:var(--text)}
@@ -1355,7 +1356,8 @@ body.fresh #acMenu{left:20px;right:20px}
     const list = chatFilter === 'all' ? all : all.filter((c) => (c.projectId || '') === ap);
     $('#chatList').innerHTML = !list.length ? '<div class="nothreads">No chats yet</div>' : list.map((c) => {
       const pn = chatFilter === 'all' ? (c.projectId ? (projs.get(c.projectId) || 'project') : 'No Project') : '';
-      return `<div class="chat${c.id === s.chat ? ' on' : ''}" data-id="${esc(c.id)}"><span class="t">${esc(c.title)}</span>${pn ? `<span class="ptag" title="${esc(pn)}">${esc(pn)}</span>` : ''}<span class="x" data-ren="${esc(c.id)}" title="Rename chat">${ic('pencil', 12)}</span><span class="x" data-del="${esc(c.id)}" title="Delete chat">${ic('x', 13)}</span></div>`;
+      const un = c.id !== s.chat && Number(c.unread || 0) > 0 ? Number(c.unread) : 0;
+      return `<div class="chat${c.id === s.chat ? ' on' : ''}" data-id="${esc(c.id)}"><span class="t">${esc(c.title)}</span>${un ? `<span class="cbadge">${un}</span>` : ''}${pn ? `<span class="ptag" title="${esc(pn)}">${esc(pn)}</span>` : ''}<span class="x" data-ren="${esc(c.id)}" title="Rename chat">${ic('pencil', 12)}</span><span class="x" data-del="${esc(c.id)}" title="Delete chat">${ic('x', 13)}</span></div>`;
     }).join('');
   }
   $('#chatFilter').addEventListener('click', (e) => {

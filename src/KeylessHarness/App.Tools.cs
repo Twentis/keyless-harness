@@ -83,7 +83,7 @@ public partial class App
         return ChildProc.Start(psi, onData);
     }
 
-    Action<string> OutputEmitter(int cid)
+    Action<string> OutputEmitter(int cid, string chatId, AgentSlot who)
     {
         var shown = 0;
         const int LIMIT = 6000;
@@ -91,9 +91,11 @@ public partial class App
         {
             if (shown >= LIMIT) return;
             var chunk = s;
-            if (shown + chunk.Length > LIMIT) chunk = chunk[..(LIMIT - shown)] + "\n… (truncated on screen, the agent gets the full output)";
+            if (shown + chunk.Length > LIMIT) chunk = chunk[..(LIMIT - shown)] + "\n\u2026 (truncated on screen, the agent gets the full output)";
             shown += chunk.Length;
-            Emit("output", new JsonObject { ["cid"] = cid, ["chunk"] = chunk });
+            var ev = new JsonObject { ["cid"] = cid, ["chunk"] = chunk };
+            if (who != null && TeamMode) ev["agent"] = who.Name;
+            EmitToChat(chatId, "output", ev);
         };
     }
 
@@ -105,7 +107,11 @@ public partial class App
         SetAgentState("listening");
         if (!fromAsk)
         {
-            if (unanswered?.Replied == true) unanswered = null; // answered and back to listening: the request is finished
+            if (unanswered?.Replied == true)
+            {
+                unanswered = null; // answered and back to listening: the request is finished
+                if (!inbox.Any(m => !m.Reset && m.ChatId == Cur.ActiveChatId)) Cur.ActiveChatId = null;
+            }
             if (inbox.Count == 0 && ResumeDue()) return ResumeReply();
         }
         var msgs = await WaitForMessages(secs * 1000, ctx.Signal);
@@ -136,11 +142,16 @@ public partial class App
         // The answer is data (JSON): program events, then the messages. No instructions travel in it.
         var events = Js.Arr(msgs.Where(m => m.Reset).Select(m => (JsonNode)(Js.Parse(m.Text) ?? JsonValue.Create(m.Text))));
         var real = msgs.Where(m => !m.Reset).ToList();
-        if (real.Count == 0) return new ToolResult(Js.Stringify(new JsonObject { ["status"] = "events", ["events"] = events }));
+        if (real.Count == 0)
+        {
+            Cur.ActiveChatId = curChat;
+            return new ToolResult(Js.Stringify(new JsonObject { ["status"] = "events", ["events"] = events }));
+        }
+        BindAgentChat(real);
         // Still unanswered from an interrupted run: show them again together with the new messages
         var pending = unanswered != null && (fromAsk || !unanswered.Replied) ? unanswered.Msgs : new List<InMsg>(); // a question to the user is not the answer
         var earlier = !fromAsk && ResumeStale() ? pending : new List<InMsg>();
-        unanswered = new Unanswered { Msgs = pending.Concat(real).TakeLast(10).ToList(), At = Js.Now(), Prompts = 0, Replied = false };
+        unanswered = new Unanswered { Msgs = pending.Concat(real).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = 0, Replied = false };
         var res = new JsonObject { ["status"] = "messages", ["source"] = "keyless window" };
         if (events.Count > 0) res["events"] = events;
         if (earlier.Count > 0) res["unanswered"] = MsgsJson(earlier);
@@ -201,10 +212,12 @@ public partial class App
         if (background) return await StartJob(command, dir, a["env"]);
 
         var cid = ++cmdSeq;
-        Emit("command", new JsonObject { ["cid"] = cid, ["command"] = command, ["cwd"] = dir });
+        var cmdChatId = ResolveEmitChatId("command");
+        var cmdAgent = CurExplicit;
+        EmitToChat(cmdChatId, "command", new JsonObject { ["cid"] = cid, ["command"] = command, ["cwd"] = dir });
         var timeout = (int)Math.Max(1, Math.Min(Js.NumOr(a["timeout_seconds"] ?? JsonValue.Create(S.CommandTimeout), 60), 95)) * 1000;
         var buf = new StringBuilder();
-        var print = OutputEmitter(cid);
+        var print = OutputEmitter(cid, cmdChatId, cmdAgent);
         ChildProc child;
         try
         {
@@ -212,7 +225,7 @@ public partial class App
         }
         catch (Exception e)
         {
-            Emit("command_end", new JsonObject { ["cid"] = cid, ["exit"] = -1, ["secs"] = "0.0", ["killed"] = false });
+            EmitToChat(cmdChatId, "command_end", new JsonObject { ["cid"] = cid, ["exit"] = -1, ["secs"] = "0.0", ["killed"] = false });
             return new ToolResult($"Failed to start: {e.Message}", true);
         }
         var started = Js.Now();
@@ -223,7 +236,7 @@ public partial class App
         EventLoop.Clear(t);
         runningCommands.Remove(child);
         var secs = ((Js.Now() - started) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
-        Emit("command_end", new JsonObject { ["cid"] = cid, ["exit"] = code, ["secs"] = secs, ["killed"] = killed });
+        EmitToChat(cmdChatId, "command_end", new JsonObject { ["cid"] = cid, ["exit"] = code, ["secs"] = secs, ["killed"] = killed });
         var outText = Truncate(buf.ToString());
         return new ToolResult($"exit_code: {code}{(killed ? $" (process stopped on timeout after {timeout / 1000} s — use background: true for long tasks)" : "")}\nduration: {secs}s\n\n{(outText.Length > 0 ? outText : "(no output)")}",
             killed || code != 0);
@@ -232,7 +245,8 @@ public partial class App
     async Task<ToolResult> StartJob(string command, string dir, JsonNode env)
     {
         var id = (++jobSeq).ToString();
-        var job = new Job { Id = id, Command = command, Cwd = dir, StartedAt = Js.Now() };
+        var jobChatId = ResolveEmitChatId("job");
+        var job = new Job { Id = id, Command = command, Cwd = dir, ChatId = jobChatId, AgentName = CurExplicit?.Name, StartedAt = Js.Now() };
         try
         {
             job.Child = SpawnShell(command, dir, env, d =>
@@ -248,10 +262,15 @@ public partial class App
             {
                 job.Running = false;
                 job.ExitCode = c;
-                if (!job.Killed) Emit("job", new JsonObject { ["jid"] = id, ["status"] = "exited", ["exitCode"] = c });
+                if (!job.Killed)
+                {
+                    var jEv = new JsonObject { ["jid"] = id, ["status"] = "exited", ["exitCode"] = c };
+                    if (!string.IsNullOrEmpty(job.AgentName) && TeamMode) jEv["agent"] = job.AgentName;
+                    EmitToChat(job.ChatId, "job", jEv);
+                }
                 ScheduleState();
             }); });
-        Emit("job", new JsonObject { ["jid"] = id, ["status"] = "started", ["command"] = command, ["cwd"] = dir });
+        EmitToChat(jobChatId, "job", new JsonObject { ["jid"] = id, ["status"] = "started", ["command"] = command, ["cwd"] = dir });
         ScheduleState();
         await Task.Delay(1500);
         var first = Truncate(job.Output, 4000);
@@ -263,7 +282,7 @@ public partial class App
     {
         if (!jobs.TryGetValue(id ?? "", out var j)) return false;
         if (j.Running) { j.Killed = true; j.Child?.KillTree(); }
-        Emit("job", new JsonObject { ["jid"] = j.Id, ["status"] = "killed" });
+        EmitToChat(j.ChatId, "job", new JsonObject { ["jid"] = j.Id, ["status"] = "killed" });
         ScheduleState();
         return true;
     }

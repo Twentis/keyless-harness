@@ -38,7 +38,7 @@ public partial class App
         }
         foreach (var t in targets)
         {
-            t.Inbox.Add(new InMsg { Text = text, At = Js.IsoNow(), Files = files?.DeepClone() as JsonArray, Skill = skill, Skills = skills.Select(s => s.name).ToList(), AutoSkills = skills.Where(s => s.auto).Select(s => s.name).ToList() });
+            t.Inbox.Add(new InMsg { Text = text, At = Js.IsoNow(), ChatId = curChat, Files = files?.DeepClone() as JsonArray, Skill = skill, Skills = skills.Select(s => s.name).ToList(), AutoSkills = skills.Where(s => s.auto).Select(s => s.name).ToList() });
             Deliver(t);
         }
         UpdatePrompt();
@@ -101,8 +101,9 @@ public partial class App
         // Program notices and /stop keep their place in the queue: they are handled by wait_for_user_message
         if (inbox.Count == 0 || inbox.Any(m => m.Reset || m.Text == STOP)) return "";
         var msgs = inbox.ToList(); inbox.Clear();
+        BindAgentChat(msgs);
         var pending = unanswered != null && !unanswered.Replied ? unanswered.Msgs : new List<InMsg>();
-        unanswered = new Unanswered { Msgs = pending.Concat(msgs).TakeLast(10).ToList(), At = Js.Now(), Prompts = 0, Replied = false };
+        unanswered = new Unanswered { Msgs = pending.Concat(msgs).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = 0, Replied = false };
         UpdatePrompt();
         // data, not prose: messages that arrived while this call was running
         return "\n\n[keyless] " + Js.Stringify(new JsonObject { ["new_messages"] = MsgsJson(msgs) });
@@ -162,8 +163,17 @@ public partial class App
     bool ResumeStale() => unanswered != null && !unanswered.Replied && Js.Now() - Math.Max(unanswered.At, lastWork) >= RESUME_AFTER_MS;
     bool ResumeDue() => ResumeStale() && unanswered.Prompts < RESUME_MAX;
 
+    void BindAgentChat(IEnumerable<InMsg> msgs)
+    {
+        var list = msgs?.Where(m => !m.Reset && !string.IsNullOrEmpty(m.ChatId)).ToList();
+        if (list == null || list.Count == 0) return;
+        var chosen = list.LastOrDefault(m => m.From == null) ?? list.Last();
+        if (chats.Any(c => c.Id == chosen.ChatId)) Cur.ActiveChatId = chosen.ChatId;
+    }
+
     ToolResult ResumeReply()
     {
+        if (!string.IsNullOrEmpty(unanswered.ChatId) && chats.Any(c => c.Id == unanswered.ChatId)) Cur.ActiveChatId = unanswered.ChatId;
         unanswered.Prompts++;
         unanswered.At = Js.Now();
         SetAgentState("working");

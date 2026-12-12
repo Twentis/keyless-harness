@@ -111,6 +111,16 @@ public partial class App
         });
     }
 
+    /// <summary>An agent got a new name: its OAuth sign-ins, codes and pending approvals follow it.</summary>
+    void RenameOAuthAgents(Func<string, string> rename)
+    {
+        var changed = false;
+        foreach (var g in _oauthGrants) { var n = rename(g.AgentName); if (n != g.AgentName) { g.AgentName = n; changed = true; } }
+        foreach (var c in _oauthCodes.Values) c.AgentName = rename(c.AgentName);
+        foreach (var p in _oauthPending.Values) p.AgentName = rename(p.AgentName);
+        if (changed) PersistOAuthState();
+    }
+
     void PruneOAuthState()
     {
         var now = UnixNow;

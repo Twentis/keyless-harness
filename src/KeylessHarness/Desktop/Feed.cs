@@ -173,12 +173,12 @@ public static class Feed
     }
 
     /// <summary>A console-style header over a message: "❯ you · 12:30" or "◆ agent · 12:31".</summary>
-    static Control Who(string mark, string name, IBrush color, string time, Control right = null)
+    static Control Who(string mark, string name, IBrush color, string time, Control right = null, bool literalName = false)
     {
         var d = new DockPanel();
         if (right != null) { DockPanel.SetDock(right, Dock.Right); d.Children.Add(right); }
         var m = T(mark, 12, color, FontWeight.Bold); m.FontFamily = Mono;
-        var n = T(name, 12, color, FontWeight.SemiBold); n.FontFamily = Mono;
+        var n = new TextBlock { Text = literalName ? name : Loc.T(name), FontSize = 12, FontFamily = Mono, Foreground = color, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var t = T(time, 11, Text3); t.FontFamily = Mono;
         d.Children.Add(Row(m, n, t));
         return d;
@@ -258,7 +258,7 @@ public static class Feed
         var col = new StackPanel { Spacing = 8 };
         var name = Js.Str(ev["agent"]);
         var color = name.Length > 0 ? cb.AgentColor(name) ?? Accent : Accent;
-        col.Children.Add(Who("◆", name.Length > 0 ? name : "agent", color, time, Btn("Copy", () => cb.Copy?.Invoke(text), "link")));
+        col.Children.Add(Who("◆", name.Length > 0 ? name : "agent", color, time, Btn("Copy", () => cb.Copy?.Invoke(text), "link"), literalName: name.Length > 0));
         col.Children.Add(Markdown(text, cb));
         return new Border
         {

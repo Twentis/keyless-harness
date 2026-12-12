@@ -138,8 +138,9 @@ public static class Panels
             "a shared task board, messages between agents, and claimed files so two agents never edit the same file. Your messages go to the lead (the first one); " +
             "@name writes to one agent, @all to everyone. An agent that connects with a new name joins by itself.", 11.5, Text2, wrap: true));
         var rows = new StackPanel { Spacing = 6 };
-        var links = new StackPanel { Spacing = 6 };
-        var draft = new List<(TextBox name, TextBox role)>();
+        var links = new StackPanel { Spacing = 8 };
+        var draft = new List<(string orig, TextBox name, TextBox role)>();
+        bool draftInit = false;
         string teamKey = null;
 
         void RenderRows()
@@ -148,7 +149,7 @@ public static class Panels
             for (int i = 0; i < draft.Count; i++)
             {
                 var idx = i;
-                var (n, r) = draft[i];
+                var (_, n, r) = draft[i];
                 var d = new DockPanel();
                 var up = IconBtn(Ic.Up, "Move up (the first one is the lead)", () => { if (idx > 0) { (draft[idx - 1], draft[idx]) = (draft[idx], draft[idx - 1]); RenderRows(); } }, 13);
                 var del = IconBtn(Ic.Trash, "Remove", () => { draft.RemoveAt(idx); RenderRows(); }, 13);
@@ -165,76 +166,186 @@ public static class Panels
                 rows.Children.Add(d);
             }
         }
-        void AddRow(string n, string r) => draft.Add((Input(n, "name", false, true), Input(r, "role: what this agent does (optional)")));
+        void AddRow(string orig, string n, string r) => draft.Add((orig, Input(n, "name", false, true), Input(r, "role: what this agent does (optional)")));
 
-        void RenderLinks()
+        void SyncDraft(JsonArray agents, bool reset)
+        {
+            if (reset || !draftInit)
+            {
+                draftInit = true;
+                draft.Clear();
+                foreach (var ag in agents)
+                {
+                    var nm = Js.Str(Js.Get(ag, "name"));
+                    if (nm.Length == 0) continue;
+                    AddRow(nm, nm, Js.Str(Js.Get(ag, "role")));
+                }
+                if (draft.Count == 0) AddRow(null, "agent", "");
+                RenderRows();
+                return;
+            }
+            // Keep unsaved edits intact, but append any newly joined agents so Save team never kicks them silently
+            var added = false;
+            foreach (var ag in agents)
+            {
+                var nm = Js.Str(Js.Get(ag, "name"));
+                if (nm.Length == 0) continue;
+                if (!draft.Any(x => string.Equals(x.orig, nm, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals((x.name.Text ?? "").Trim(), nm, StringComparison.OrdinalIgnoreCase)))
+                {
+                    AddRow(nm, nm, Js.Str(Js.Get(ag, "role")));
+                    added = true;
+                }
+            }
+            if (added) RenderRows();
+        }
+
+        void RenderLinks(bool resetDraft = false)
         {
             if (snap?["team"] is not JsonObject team) return;
             var key = Js.Stringify(team["agents"]?.DeepClone()) + Js.Stringify(snap["agentLinks"]?.DeepClone()) + show;
-            if (key == teamKey) return;
-            var first = teamKey == null;
+            if (!resetDraft && key == teamKey) return;
             teamKey = key;
             var agents = team["agents"] as JsonArray ?? new JsonArray();
             var own = ((snap["agentLinks"] as JsonArray) ?? new JsonArray()).Where(x => x != null).ToDictionary(x => Js.Str(Js.Get(x, "name")), x => x);
-            // joined agents are in the list too, so saving keeps them and the trash button can remove them
-            if (first) { draft.Clear(); foreach (var ag in agents.Where(x => own.ContainsKey(Js.Str(Js.Get(x, "name"))))) AddRow(Js.Str(Js.Get(ag, "name")), Js.Str(Js.Get(ag, "role"))); if (draft.Count == 0) AddRow("agent", ""); RenderRows(); }
+            SyncDraft(agents, resetDraft);
             links.Children.Clear();
             var url = Js.Str(snap["mcpUrl"]); var bas = Js.Str(snap["mcpBase"]);
             foreach (var ag in agents)
             {
                 var n = Js.Str(Js.Get(ag, "name")); var lead = Js.Truthy(Js.Get(ag, "lead"));
+                var joined = Js.Truthy(Js.Get(ag, "joined"));
+                var roleStr = Js.Str(Js.Get(ag, "role"));
                 var akey = own.TryGetValue(n, out var o) ? Js.Str(Js.Get(o, "key")) : "";
                 // each agent's own link and key; the shared-key link only for an agent without a key
                 var link = akey.Length > 0 ? Js.Str(Js.Get(o, "url")) : lead ? url : url + "/" + n;
                 var blink = akey.Length > 0 ? bas : lead ? bas : bas + "/" + n;
                 var st = Js.Str(Js.Get(ag, "state"), "offline");
-                var shown = show ? link : Regex.Replace(link, @"/mcp/[^/]+", "/mcp/••••••••");
-                var d = new DockPanel();
-                var btns = Row(
-                    Btn("Copy link", () => SafeAsync(() => Copy(host.Top, link))),
-                    Btn("Bearer URL", () => SafeAsync(() => Copy(host.Top, blink))),
-                    akey.Length > 0 ? Btn("Copy key", () => SafeAsync(() => Copy(host.Top, akey))) : null,
-                    akey.Length > 0 ? Btn("New key", () => SafeAsync(async () =>
+                var shown = show ? link : Regex.Replace(link, @"/mcp/[^/]+", "/mcp/\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022");
+
+                var cardBody = new StackPanel { Spacing = 8 };
+
+                // Header row: dot + literal agent name (never passed through Loc.T) + badges + status, role on right
+                var head = new DockPanel();
+                if (roleStr.Length > 0)
+                {
+                    var roleT = new TextBlock { Text = roleStr, FontSize = 11.5, Foreground = Text3, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260, VerticalAlignment = VerticalAlignment.Center };
+                    DockPanel.SetDock(roleT, Dock.Right);
+                    head.Children.Add(roleT);
+                }
+                var nameTb = new TextBlock { Text = n, FontSize = 12.5, FontFamily = Mono, Foreground = Text, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+                head.Children.Add(Row(
+                    new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = st == "offline" ? Text3 : Green },
+                    nameTb,
+                    lead ? Pill("lead", Text2) : null,
+                    joined ? Pill("joined", Text3) : null,
+                    T(st, 11, Text3)));
+                cardBody.Children.Add(head);
+
+                // Full-width URL box (avoids horizontal squeezing by action buttons)
+                cardBody.Children.Add(new Border
+                {
+                    Background = Bg,
+                    BorderBrush = Edge,
+                    BorderThickness = new Thickness(1),
+                    CornerRadius = new CornerRadius(6),
+                    Padding = new Thickness(8, 5),
+                    Child = Sel(shown, 11.5, Text2, mono: true),
+                });
+
+                // Inline rename bar (toggled by Rename button)
+                var renameIn = Input(n, "a-z, 0-9, -, _ (1-24)", false, true);
+                var renameBar = new DockPanel { IsVisible = false };
+                async Task CommitRename()
+                {
+                    var target = (renameIn.Text ?? "").Trim().ToLowerInvariant();
+                    if (target.Length == 0 || target == n) { renameBar.IsVisible = false; return; }
+                    var (ok, err) = await Core.Get(() => app.RenameAgent(n, target));
+                    if (!ok) { host.Toast(err); return; }
+                    for (int di = 0; di < draft.Count; di++)
+                    {
+                        if (string.Equals(draft[di].orig, n, StringComparison.OrdinalIgnoreCase))
+                        {
+                            draft[di].name.Text = target;
+                            draft[di] = (target, draft[di].name, draft[di].role);
+                        }
+                    }
+                    RenderRows();
+                    host.Toast(Loc.F("Agent \"{0}\" renamed to \"{1}\" (link and key kept)", n, target));
+                    teamKey = null;
+                    snap = await Core.Get(() => app.Snapshot());
+                    RenderLinks(false);
+                }
+                renameIn.KeyDown += (_, e) =>
+                {
+                    if (e.Key == Avalonia.Input.Key.Enter) { e.Handled = true; SafeAsync(CommitRename); }
+                    else if (e.Key == Avalonia.Input.Key.Escape) { e.Handled = true; renameBar.IsVisible = false; }
+                };
+                var renBtns = Row(Btn("Save", () => SafeAsync(CommitRename), "primary"), Btn("Cancel", () => { renameBar.IsVisible = false; }));
+                ((StackPanel)renBtns).Margin = new Thickness(6, 0, 0, 0);
+                DockPanel.SetDock(renBtns, Dock.Right);
+                renameBar.Children.Add(renBtns);
+                renameBar.Children.Add(renameIn);
+                cardBody.Children.Add(renameBar);
+
+                // Action buttons wrapped neatly underneath
+                var btnsWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                void AddAct(Button b) { if (b == null) return; b.Margin = new Thickness(0, 0, 6, 4); btnsWrap.Children.Add(b); }
+                AddAct(Btn("Copy link", () => SafeAsync(() => Copy(host.Top, link))));
+                var bearerBtn = Btn("Bearer URL", () => SafeAsync(() => Copy(host.Top, blink)));
+                ToolTip.SetTip(bearerBtn, Loc.T(akey.Length > 0 ? "For the Bearer-token way: this URL plus this agent's key (Copy key) as the Bearer token" : "For the Bearer-token way: this URL plus the Bearer token above"));
+                AddAct(bearerBtn);
+                if (akey.Length > 0) AddAct(Btn("Copy key", () => SafeAsync(() => Copy(host.Top, akey))));
+                AddAct(Btn("Rename", () => { renameIn.Text = n; renameBar.IsVisible = !renameBar.IsVisible; if (renameBar.IsVisible) { renameIn.Focus(); renameIn.SelectAll(); } }));
+                if (akey.Length > 0)
+                {
+                    AddAct(Btn("New key", () => SafeAsync(async () =>
                     {
                         var (ok, err) = await Core.Get(() => app.RegenerateAgentKey(n));
                         host.Toast(ok ? Loc.F("New key for {0}: paste its new link into that agent's settings", n) : err);
-                        if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(); }
-                    })) : null,
-                    akey.Length > 0 ? Btn("Remove", () => SafeAsync(async () =>
+                        if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false); }
+                    })));
+                    AddAct(Btn("Remove", () => SafeAsync(async () =>
                     {
                         var (ok, err) = await Core.Get(() => app.RemoveAgent(n));
                         host.Toast(ok ? Loc.F("{0} removed: its link no longer works", n) : err);
-                        if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(); }
-                    })) : null);
-                ToolTip.SetTip(((StackPanel)btns).Children[1], Loc.T(akey.Length > 0 ? "For the Bearer-token way: this URL plus this agent's key (Copy key) as the Bearer token" : "For the Bearer-token way: this URL plus the Bearer token above"));
-                btns.Margin = new Thickness(8, 0, 0, 0);
-                DockPanel.SetDock(btns, Dock.Right); d.Children.Add(btns);
-                var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(Row(new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = st == "offline" ? Text3 : Green }, T(n, 12.5, Text, FontWeight.SemiBold), lead ? Pill("lead", Text2) : null, T(st, 11, Text3)));
-                info.Children.Add(Sel(shown, 11.5, Text2, mono: true));
-                d.Children.Add(info);
-                links.Children.Add(Card(d, Code, Edge, 9, 8));
+                        if (ok)
+                        {
+                            draft.RemoveAll(x => string.Equals(x.orig, n, StringComparison.OrdinalIgnoreCase));
+                            RenderRows();
+                            teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                        }
+                    })));
+                }
+                cardBody.Children.Add(btnsWrap);
+
+                links.Children.Add(Card(cardBody, Code, Edge, 10, 8));
             }
         }
 
-        eye.Click += (_, _) => Safe(RenderLinks);
-        var addBtn = Btn("Add agent", () => { AddRow($"agent{draft.Count + 1}", ""); RenderRows(); }, null, Ic.Plus);
+        eye.Click += (_, _) => Safe(() => RenderLinks(false));
+        var addBtn = Btn("Add agent", () => { AddRow(null, $"agent{draft.Count + 1}", ""); RenderRows(); }, null, Ic.Plus);
         var saveTeam = Btn("Save team", () => SafeAsync(async () =>
         {
             var list = new JsonArray();
-            foreach (var (n, r) in draft) list.Add(new JsonObject { ["name"] = (n.Text ?? "").Trim(), ["role"] = (r.Text ?? "").Trim() });
+            foreach (var (orig, n, r) in draft)
+            {
+                var item = new JsonObject { ["name"] = (n.Text ?? "").Trim(), ["role"] = (r.Text ?? "").Trim() };
+                if (!string.IsNullOrEmpty(orig)) item["was"] = orig;
+                list.Add(item);
+            }
             var (ok, err) = await Core.Get(() => app.SaveTeam(list));
-            host.Toast(ok ? "Team saved — copy each agent its link" : err);
-            if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(); }
+            host.Toast(ok ? "Team saved \u2014 copy each agent its link" : err);
+            if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(true); }
         }), "primary");
         body.Children.Add(rows);
         body.Children.Add(Row(addBtn, saveTeam));
         body.Children.Add(T("Each agent has its own link and its own Bearer key. Paste the link (or the Bearer URL plus that agent's key) into that agent's custom MCP server settings, and the same agent prompt into its instructions. Never give one link to two agents: they would take each other's messages. New key makes the old link stop working.", 11.5, Text3, wrap: true));
         body.Children.Add(links);
 
-        Action<JsonObject> onState = s => UiKit.Ui(() => { snap = s; Render(); RenderLinks(); });
+        Action<JsonObject> onState = s => UiKit.Ui(() => { snap = s; Render(); RenderLinks(false); });
         app.OnUiState += onState;
-        SafeAsync(async () => { snap = await Core.Get(() => app.Snapshot()); Render(); RenderLinks(); });
+        SafeAsync(async () => { snap = await Core.Get(() => app.Snapshot()); Render(); RenderLinks(false); });
 
         return new PanelSpec
         {
