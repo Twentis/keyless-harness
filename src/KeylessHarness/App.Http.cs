@@ -564,6 +564,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await SendJson(ctx, 200, UpdateSnapshot());
             return;
         }
+        if (method == "GET" && (sub == "/api/team" || sub.StartsWith("/api/team/", StringComparison.Ordinal)))
+        {
+            await HandleTeamApi(ctx, method, sub, null, lan);
+            return;
+        }
         if (method == "GET" && sub == "/api/chat/export")
         {
             var x = ExportChat(Q("id"));
@@ -579,6 +584,12 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         catch { await SendJson(ctx, 400, new JsonObject { ["ok"] = false, ["error"] = "bad json" }); return; }
         JsonObject Ok(params (string k, JsonNode v)[] kv) { var o = new JsonObject { ["ok"] = true }; foreach (var (k, v) in kv) o[k] = v; return o; }
         JsonObject Bad(string e) => new() { ["ok"] = false, ["error"] = e };
+
+        if (sub == "/api/team" || sub.StartsWith("/api/team/", StringComparison.Ordinal))
+        {
+            await HandleTeamApi(ctx, method, sub, body, lan);
+            return;
+        }
 
         switch (sub)
         {
@@ -618,7 +629,8 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                     if (client == "lan") { await NotFound(ctx); return; }
                     var id = Js.Str(body["id"]);
                     var allow = Js.Truthy(body["allow"]);
-                    if (!ResolveOAuthRequest(id, allow, remote ? "paired web" : "local web")) { await SendJson(ctx, 404, Bad("no such request")); return; }
+                    var agentName = Js.StrOrNull(body["agent"]);
+                    if (!ResolveOAuthRequest(id, allow, remote ? "paired web" : "local web", agentName)) { await SendJson(ctx, 404, Bad("no such request")); return; }
                     await SendJson(ctx, 200, Ok());
                     return;
                 }

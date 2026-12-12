@@ -191,6 +191,7 @@ public partial class App
         ["devices"] = RemoteDevices().Count,
         ["modelGroups"] = new JsonArray(),
         ["update"] = UpdateSnapshot(),
+        ["context"] = ContextSnapshot(),
     };
 
     // ─────────────────────────── Session log ───────────────────────────

@@ -72,6 +72,8 @@ public sealed class MainWindow : Window, IPanelHost
     string _dismissedUpdateVer = "";
     readonly Button _stUpdate;
     readonly TextBlock _stUpdateText;
+    readonly Button _stCtx;
+    readonly TextBlock _stCtxText;
     long _workStarted;
     readonly List<JsonObject> _thoughts = new(), _log = new();
     readonly List<(Control ctrl, string text, bool thought)> _items = new();
@@ -388,7 +390,19 @@ public sealed class MainWindow : Window, IPanelHost
         ver.Classes.Add("link");
         ver.Click += (_, _) => Safe(ShowSettings);
         ToolTip.SetTip(ver, Loc.T("Settings & updates"));
-        var stRight = Row(_stQueue, _stUpdate, liveSt, ver);
+        _stCtxText = T("", 11, Text3);
+        _stCtxText.FontFamily = Mono;
+        _stCtx = new Button { Content = _stCtxText, Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false };
+        _stCtx.Classes.Add("link");
+        var ctxFly = new MenuFlyout();
+        var ctxCompact = new MenuItem { Header = Loc.T("Compact context") };
+        ctxCompact.Click += (_, _) => CoreDo(() => _app.ResetContext(true));
+        var ctxClear = new MenuItem { Header = Loc.T("Clear context") };
+        ctxClear.Click += (_, _) => CoreDo(() => _app.ResetContext(false));
+        ctxFly.Items.Add(ctxCompact);
+        ctxFly.Items.Add(ctxClear);
+        _stCtx.Flyout = ctxFly;
+        var stRight = Row(_stQueue, _stCtx, _stUpdate, liveSt, ver);
         ((StackPanel)stRight).Spacing = 2;
         var stLeft = Row(_stChip, folderBtn, modeBtn);
         ((StackPanel)stLeft).Spacing = 2;
@@ -619,7 +633,7 @@ public sealed class MainWindow : Window, IPanelHost
         foreach (var a in oauthApprovals)
         {
             var id = Js.Str(Js.Get(a, "id"));
-            uiApprovals.Add(new JsonObject { ["aid"] = "oauth:" + id, ["oauthId"] = id, ["oauth"] = true, ["title"] = Js.Get(a, "title")?.DeepClone(), ["details"] = Js.Get(a, "details")?.DeepClone() });
+            uiApprovals.Add(new JsonObject { ["aid"] = "oauth:" + id, ["oauthId"] = id, ["oauth"] = true, ["agent"] = Js.Get(a, "agent")?.DeepClone(), ["agents"] = Js.Get(a, "agents")?.DeepClone(), ["title"] = Js.Get(a, "title")?.DeepClone(), ["details"] = Js.Get(a, "details")?.DeepClone() });
         }
         var st = approvals.Count + oauthApprovals.Count > 0 ? "approval" : Js.Str(s["agentState"], "offline");
         var (label, color) = st switch
@@ -672,6 +686,7 @@ public sealed class MainWindow : Window, IPanelHost
         _mode.Text = Loc.T(Js.Truthy(s["fullAccess"]) ? "Full access" : Js.Str(s["mode"]) == "auto" ? "No confirmations" : "Asks before changes");
 
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
+        SyncContextStatus(s["context"] as JsonObject);
         SyncUpdateStatus(s["update"] as JsonObject);
         SyncApprovals(uiApprovals);
         RenderBanner();
@@ -688,6 +703,28 @@ public sealed class MainWindow : Window, IPanelHost
                 if (_panel == null) ShowConnect();
             });
         }
+    }
+
+    void SyncContextStatus(JsonObject c)
+    {
+        if (c == null) { _stCtx.IsVisible = false; return; }
+        var tok = (int)Js.NumOr(c["approxTokens"], 0);
+        var pct = (int)Js.NumOr(c["pct"], 0);
+        var msgs = (int)Js.NumOr(c["messages"], 0);
+        var maxMsgs = (int)Js.NumOr(c["maxMessages"], 40);
+        var msgChars = (int)Js.NumOr(c["messageChars"], 0);
+        var mem = (int)Js.NumOr(c["memoryEntries"], 0);
+        var maxMem = (int)Js.NumOr(c["maxMemoryEntries"], 60);
+        var memChars = (int)Js.NumOr(c["memoryChars"], 0);
+        var memOn = Js.Truthy(c["memoryEnabled"]);
+        var tokStr = tok >= 1000 ? $"{tok / 1000.0:0.0}k" : tok.ToString();
+        _stCtxText.Text = $"~{tokStr} tok \u00b7 {pct}%";
+        _stCtxText.Foreground = pct >= 90 ? Red : pct >= 70 ? Amber : Text3;
+        var tip = Loc.F("Context: ~{0} tokens ({1}%)", tokStr, pct)
+            + "\n" + Loc.F("Messages: {0}/{1} ({2} chars)", msgs, maxMsgs, msgChars)
+            + "\n" + (memOn ? Loc.F("Memory: {0}/{1} ({2} chars)", mem, maxMem, memChars) : Loc.T("Memory disabled"));
+        ToolTip.SetTip(_stCtx, tip);
+        _stCtx.IsVisible = true;
     }
 
     void SyncUpdateStatus(JsonObject u)
@@ -950,14 +987,27 @@ public sealed class MainWindow : Window, IPanelHost
             if (_approvalCards.ContainsKey(aid)) continue;
             var isOAuth = Js.Truthy(Js.Get(a, "oauth"));
             var oauthId = Js.Str(Js.Get(a, "oauthId"));
+            var oauthDefaultAgent = Js.Str(Js.Get(a, "agent"));
+            var oauthAgents = (Js.Get(a, "agents") as JsonArray)?.Select(x => Js.Str(Js.Get(x, "name"))).Where(n => n.Length > 0).ToList() ?? new List<string>();
+            ComboBox agentPick = null;
+            if (isOAuth && oauthAgents.Count > 1)
+            {
+                agentPick = new ComboBox
+                {
+                    ItemsSource = oauthAgents,
+                    SelectedIndex = Math.Max(0, oauthAgents.IndexOf(oauthDefaultAgent)),
+                    MinWidth = 150,
+                };
+            }
             var reason = isOAuth ? null : Input("", "Why not? (optional)");
             if (reason != null) reason.Width = 220;
             void Answer(string ans)
             {
                 var r = (reason?.Text ?? "").Trim();
+                var chosenAgent = agentPick?.SelectedItem as string ?? (oauthDefaultAgent.Length > 0 ? oauthDefaultAgent : null);
                 CoreDo(() =>
                 {
-                    if (isOAuth) _app.ResolveOAuthRequest(oauthId, ans == "y", "desktop");
+                    if (isOAuth) _app.ResolveOAuthRequest(oauthId, ans == "y", "desktop", chosenAgent);
                     else { var item = _app.pendingApprovals.FirstOrDefault(x => x.Aid == aid); if (item != null) _app.ResolveApproval(item, ans, r, "desktop"); }
                 });
             }
@@ -965,6 +1015,7 @@ public sealed class MainWindow : Window, IPanelHost
             sp.Children.Add(Row(Icon(Ic.Shield, 16, Amber), T(Js.Str(Js.Get(a, "title")), 13.5, Text, FontWeight.SemiBold, true)));
             var det = Js.Str(Js.Get(a, "details"));
             if (det.Length > 0) sp.Children.Add(Card(new ScrollViewer { MaxHeight = 150, Content = Sel(det, 12, Text2, mono: true) }, Code, Edge, 10, 8));
+            if (agentPick != null) sp.Children.Add(Row(T(Loc.T("Sign in as agent") + ":", 12, Text2), agentPick));
             var btns = new WrapPanel();
             var buttons = isOAuth
                 ? new[] { Btn("Allow", () => Answer("y"), "primary"), Btn("Deny", () => Answer("n"), "danger") }
@@ -986,6 +1037,12 @@ public sealed class MainWindow : Window, IPanelHost
             if (e.Key == Key.Up) { _acIdx = (_acIdx - 1 + _acItems.Count) % _acItems.Count; RenderAc(); e.Handled = true; return; }
             if (e.Key == Key.Tab || (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))) { ApplyAc(_acItems[_acIdx]); e.Handled = true; return; }
             if (e.Key == Key.Escape) { HideAc(); e.Handled = true; return; }
+        }
+        if (e.Key == Key.V && (e.KeyModifiers.HasFlag(KeyModifiers.Control) || e.KeyModifiers.HasFlag(KeyModifiers.Meta))
+            && !e.KeyModifiers.HasFlag(KeyModifiers.Shift) && !e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            SafeAsync(PasteClipboardAsync);
+            return;
         }
         if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { e.Handled = true; Safe(SendComposer); }
     }
@@ -1232,6 +1289,33 @@ public sealed class MainWindow : Window, IPanelHost
         RenderChips();
         _input.Focus();
         SafeAsync(UpdateSkillPreview);
+    }
+
+    /// <summary>P-3: Ctrl+V pastes screenshots (PNG/CF_DIB) or copied files from the system clipboard as attachments.</summary>
+    async Task PasteClipboardAsync()
+    {
+        var items = await ClipboardImages.ReadClipboardAsync(Clipboard, 20 * 1024 * 1024);
+        if (items.Count == 0) return;
+        var added = 0;
+        string lastName = null;
+        foreach (var item in items)
+        {
+            if (_attached.Count >= 10) { Toast("Up to 10 files per message"); break; }
+            if (item.Bytes.Length > 20 * 1024 * 1024) { Toast(Loc.F("{0} is larger than 20 MB", item.Name)); continue; }
+            var data = Convert.ToBase64String(item.Bytes);
+            var r = await Core.GetAsync(() => _app.SaveUpload(new JsonObject { ["name"] = item.Name, ["data"] = data }));
+            var name = Js.Str(r["name"], item.Name);
+            _attached.Add((Js.Str(r["path"]), name, (long)Js.NumOr(r["size"], item.Bytes.Length)));
+            added++;
+            lastName = name;
+        }
+        if (added > 0)
+        {
+            RenderChips();
+            _input.Focus();
+            SafeAsync(UpdateSkillPreview);
+            Toast(added == 1 ? Loc.F("Pasted {0}", lastName) : Loc.F("Pasted {0} files", added));
+        }
     }
 
     void RenderChips()
