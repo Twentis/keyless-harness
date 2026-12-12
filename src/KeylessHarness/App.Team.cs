@@ -76,6 +76,7 @@ public partial class App
         if (removedAgents.Contains(name)) return null; // removed in the team settings: its old link does not bring it back
         a = new AgentSlot { Name = name, Joined = true, Key = NewAgentKey(), Color = AgentColors[agents.Count % AgentColors.Length] };
         agents.Add(a);
+        SaveTeamConfig(); // keep the joined agent and its key: a restart must not cut it off
         Sys("success", $"Agent \"{name}\" joined the team ({agents.Count} agents). Messages to it: @{name}");
         Lead.Session.TeamNews = true; // the lead learns about its new teammate (team section only)
         ScheduleState();
@@ -93,10 +94,12 @@ public partial class App
         foreach (var t in list)
         {
             var n = Js.Str(Js.Get(t, "name")).Trim().ToLowerInvariant();
-            if (!AgentNameRe.IsMatch(n) || slots.Any(s => s.Name == n)) continue;
+            if (!AgentNameRe.IsMatch(n) || slots.Any(s => s.Name == n) || removedAgents.Contains(n)) continue;
             var k = Js.StrOrNull(Js.Get(t, "key"));
             if (k != null && (!k.StartsWith(AGENT_KEY_PREFIX) || slots.Any(s => s.Key == k))) k = null; // a damaged or repeated key gets replaced
-            slots.Add(new AgentSlot { Name = n, Role = Js.StrOrNull(Js.Get(t, "role")), Key = k, Color = AgentColors[slots.Count % AgentColors.Length] });
+            // Joined agents (came in through their own link) are saved too, so their link, queue history and OAuth
+            // sign-ins survive a restart instead of disappearing until they connect again.
+            slots.Add(new AgentSlot { Name = n, Role = Js.StrOrNull(Js.Get(t, "role")), Key = k, Joined = Js.Truthy(Js.Get(t, "joined")), Color = AgentColors[slots.Count % AgentColors.Length] });
         }
         if (slots.Count == 0) return;
         agents.Clear(); agents.AddRange(slots);
@@ -237,17 +240,18 @@ public partial class App
         return hit;
     }
 
-    /// <summary>Gives every agent without a key its own one; keys of agents set up in the team are saved in config.json.</summary>
+    /// <summary>Gives every agent without a key its own one; every key is saved in config.json, joined agents included.</summary>
     void EnsureAgentKeys()
     {
         var changed = false;
-        foreach (var a in agents.Where(a => string.IsNullOrEmpty(a.Key))) { a.Key = NewAgentKey(); changed |= !a.Joined; }
+        foreach (var a in agents.Where(a => string.IsNullOrEmpty(a.Key))) { a.Key = NewAgentKey(); changed = true; }
         if (changed) SaveTeamConfig();
     }
 
     void SaveTeamConfig() => WriteConfig(new JsonObject
     {
-        ["team"] = Js.Arr(agents.Where(a => !a.Joined && !a.IsApi).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["role"] = a.Role ?? "", ["key"] = a.Key })),
+        // Joined agents are saved as well: a restart keeps their link and their OAuth sign-ins.
+        ["team"] = Js.Arr(agents.Where(a => !a.IsApi).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["role"] = a.Role ?? "", ["key"] = a.Key, ["joined"] = a.Joined })),
         ["removedAgents"] = Js.StrArr(removedAgents.Where(n => !agents.Any(a => a.Name == n)).Take(200)),
     });
 
@@ -259,7 +263,7 @@ public partial class App
         if (a == null) return (false, $"No agent \"{name}\"");
         a.Key = NewAgentKey();
         a.McpSessions.Clear();
-        if (!a.Joined) SaveTeamConfig();
+        SaveTeamConfig();
         Sys("success", $"Agent \"{a.Name}\" has a new key. Its old link no longer works: paste the new one into that agent's MCP settings.");
         ScheduleState();
         return (true, null);

@@ -189,7 +189,7 @@ public partial class App
                         bold(Loc.T("MCP client sign-in request")), "",
                         $"{Loc.T("Client")}: {S_(ev["client"])}",
                         $"{Loc.T("Callback host")}: {S_(ev["redirectHost"])}",
-                        Loc.T("This grants access to all enabled tools on the lead agent."),
+                        $"{Loc.T("Agent")}: {S_(ev["agent"])}",
                         Loc.T("Approve only if you started this sign-in and trust this client."), "",
                         green("y") + " " + Loc.T("allow once") + " · " + red("n") + " " + Loc.T("deny"),
                     };

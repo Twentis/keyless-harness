@@ -311,6 +311,12 @@ public partial class App
             || !Regex.IsMatch(challenge, @"^[A-Za-z0-9_-]+$") || resource != OAuthResource(ctx) || (scope.Length > 0 && scope != OAUTH_SCOPE))
         { await OAuthError(ctx, 400, "invalid_request", "Invalid client, redirect URI, PKCE parameters, state or resource."); return; }
 
+        // Multi-agent target: a link or the approval card can name the agent this MCP client should act as.
+        // Without a name the client signs in as the lead, exactly as before.
+        var requestedAgent = Query(ctx.Request, "agent").Trim().ToLowerInvariant();
+        var targetAgent = requestedAgent.Length == 0 ? Lead : agents.FirstOrDefault(a => !a.IsApi && a.Name == requestedAgent);
+        if (targetAgent == null) { await OAuthError(ctx, 400, "invalid_request", "Unknown agent."); return; }
+
         PruneOAuthState();
         var outstanding = _oauthPending.Values.Where(p => p.Decision == null && p.ExpiresAt > UnixNow).ToList();
         if (outstanding.Any(p => p.ClientId == client.Id))
@@ -322,10 +328,11 @@ public partial class App
         {
             Id = id, ClientId = client.Id, ClientName = client.Name, RedirectUri = redirect, State = state,
             Challenge = challenge, Resource = resource, Scope = OAUTH_SCOPE, ExpiresAt = UnixNow + 600,
+            AgentName = targetAgent.Name,
         };
         _oauthPending[id] = pending;
         // Never put the secret browser transaction id into history/SSE: unpaired LAN views may read history.
-        Emit("oauth_request", new JsonObject { ["client"] = client.Name, ["redirectHost"] = new Uri(redirect).Host, ["agent"] = Lead.Name });
+        Emit("oauth_request", new JsonObject { ["client"] = client.Name, ["redirectHost"] = new Uri(redirect).Host, ["agent"] = targetAgent.Name });
         ScheduleState();
 
         var safeId = System.Text.Json.JsonSerializer.Serialize(id);
@@ -349,7 +356,7 @@ public partial class App
             </style>
             <main>
               <h1>{{safeHeading}}</h1>
-              <p><strong>{{safeClient}}</strong> {{safeIntro}} <strong>{{WebUtility.HtmlEncode(Lead.Name)}}</strong></p>
+              <p><strong>{{safeClient}}</strong> {{safeIntro}} <strong>{{WebUtility.HtmlEncode(pending.AgentName ?? Lead.Name)}}</strong></p>
               <p>{{safeInstructions}}</p>
               <p id="status">{{safeWaiting}}</p>
             </main>
@@ -402,13 +409,22 @@ public partial class App
         return uri + separator + query;
     }
 
-    public bool ResolveOAuthRequest(string id, bool allow, string source = "ui")
+    /// <param name="agentName">The team member this client signs in as; null/empty keeps the requested agent (the lead by default).</param>
+    public bool ResolveOAuthRequest(string id, bool allow, string source = "ui", string agentName = null)
     {
         if (!_oauthPending.TryGetValue(id ?? "", out var p) || p.Decision != null || p.ExpiresAt <= UnixNow || !_oauthClients.ContainsKey(p.ClientId)) return false;
-        p.Decision = allow ? "approved" : "denied";
-        if (allow)
+        if (!allow)
         {
-            p.AgentName = Lead.Name;
+            p.Decision = "denied";
+        }
+        else
+        {
+            // An approval for a removed agent must not silently bind the lead: reject it instead.
+            var wanted = string.IsNullOrWhiteSpace(agentName) ? (p.AgentName ?? Lead.Name) : agentName.Trim().ToLowerInvariant();
+            var target = agents.FirstOrDefault(a => !a.IsApi && a.Name == wanted);
+            if (target == null) return false;
+            p.Decision = "approved";
+            p.AgentName = target.Name;
             p.Code = RandomSecret("klc_code_");
             _oauthCodes[HashSecret(p.Code)] = new OAuthCode
             {
@@ -451,8 +467,10 @@ public partial class App
         .Select(p => (JsonNode)new JsonObject
         {
             ["id"] = p.Id, ["client"] = p.ClientName, ["redirectHost"] = new Uri(p.RedirectUri).Host,
-            ["agent"] = Lead.Name, ["title"] = Loc.T("MCP client requests access"),
-            ["details"] = $"{Loc.T("Client")}: {p.ClientName}\n{Loc.T("Callback host")}: {new Uri(p.RedirectUri).Host}\n{Loc.T("Agent")}: {Lead.Name}\n{Loc.T("Access")}: {Loc.T("all enabled MCP tools")}\n{Loc.T("Approve only if you started this sign-in and trust this client.")}",
+            ["agent"] = p.AgentName ?? Lead.Name, ["title"] = Loc.T("MCP client requests access"),
+            // The approval card can pick the agent this client signs in as when the team has more than one member.
+            ["agents"] = Js.Arr(agents.Where(a => !a.IsApi).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["lead"] = a == Lead })),
+            ["details"] = $"{Loc.T("Client")}: {p.ClientName}\n{Loc.T("Callback host")}: {new Uri(p.RedirectUri).Host}\n{Loc.T("Agent")}: {p.AgentName ?? Lead.Name}\n{Loc.T("Access")}: {Loc.T("all enabled MCP tools")}\n{Loc.T("Approve only if you started this sign-in and trust this client.")}",
         }));
 
     bool AnswerOAuthLine(string line)
