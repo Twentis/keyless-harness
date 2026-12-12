@@ -145,6 +145,24 @@ body.side-off .top{padding-left:44px}
 .st-approval i{background:var(--warn);animation:pulse .9s infinite}
 .st-offline i{background:var(--bad)}
 @keyframes pulse{50%{opacity:.35}}
+/* P-5: context usage in the top bar and in the info sheet */
+.ctx-pill{cursor:pointer;font-variant-numeric:tabular-nums}
+.ctx-pill:hover{border-color:var(--accent-line);color:var(--text)}
+.ctx-pill.warn{color:var(--warn);border-color:var(--warn)}
+.ctx-pill.hot{color:var(--bad);border-color:var(--bad)}
+.ctx-bar{height:7px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;margin:7px 0}
+.ctx-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
+.ctx-bar.warn i{background:var(--warn)}.ctx-bar.hot i{background:var(--bad)}
+/* B9: the agent a client signs in as */
+.oauth-as{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;color:var(--muted)}
+.oauth-as select{background:var(--term);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:5px 8px;font:inherit;font-size:12.5px}
+/* P-9: team management rows */
+.trow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid var(--line);border-radius:10px;background:var(--term);padding:8px 10px;margin:8px 0}
+.sh-body .trow input[type=text]{width:auto;flex:1;min-width:110px}
+.trow .ttags{display:flex;gap:6px;align-items:center;flex:none}
+.tbadge{border:1px solid var(--accent-line);background:var(--accent-bg);color:var(--accent);border-radius:6px;padding:1px 7px;font-size:11px}
+.tstate{color:var(--faint);font-size:11.5px}
+#teamList .empty{margin:6px 0}
 
 #feed{flex:1;overflow:auto;scroll-behavior:smooth}
 body.fresh #feed{display:none}
@@ -471,6 +489,7 @@ body.fresh #acMenu{left:20px;right:20px}
     <button id="openSkills" data-ic="book">Skills</button>
     <button id="openInstructions" data-ic="filetext">Instructions</button>
     <button id="openSettings" data-ic="settings">Settings</button>
+    <button id="openTeam" data-ic="layers">Team</button>
     <button id="openConnect" data-ic="link">Connect an agent</button>
   </div>
   <div class="proj-wrap" id="projWrap">
@@ -501,6 +520,7 @@ body.fresh #acMenu{left:20px;right:20px}
     <span class="sp"></span>
     <span class="chatsearch" id="searchBox" hidden><input id="searchIn" placeholder="Search in this chat…"><span id="searchN"></span><button class="iconbtn" id="searchX" title="Close search" data-ic="x"></button></span>
     <button class="iconbtn" id="searchBtn" title="Search in this chat" data-ic="search"></button>
+    <button class="pill ctx-pill" id="ctxPill" type="button" hidden><i></i><span id="ctxText">~0 tok · 0%</span></button>
     <span class="pill st-offline" id="status"><i></i><span id="statusText">not connected</span></span>
   </div>
   <div id="feed"><div class="inner" id="inner"></div></div>
@@ -570,6 +590,12 @@ body.fresh #acMenu{left:20px;right:20px}
     <div class="sec"><h3>Thoughts <span class="n" id="tCount"></span></h3><div id="thoughtsList"><div class="empty">The agent has not written anything yet.</div></div></div>
     <div class="sec"><h3>Jobs</h3><div id="jobs"><div class="empty">No jobs.</div></div></div>
     <div class="sec"><h3>Recent file changes <span class="n" id="chgCount"></span></h3><div id="changesList"><div class="empty">No recorded changes yet.</div></div></div>
+    <div class="sec" id="ctxSec"><h3>Context</h3>
+      <div class="hint" id="ctxHint"></div>
+      <div class="ctx-bar" id="ctxBarWrap"><i id="ctxBar"></i></div>
+      <div id="ctxKv" style="display:grid;gap:3px;margin-top:6px"></div>
+      <div class="btns" style="margin-top:8px"><button class="btn" id="ctxCompact" type="button">Compact context</button><button class="btn dng" id="ctxClear" type="button">Clear context</button></div>
+    </div>
     <div class="sec"><h3>Session</h3><div class="kv" id="sess"></div></div>
     <div class="sec" id="lanSec"><h3>Phone and other devices</h3>
       <div class="conn"><div class="hint" id="lanHint"></div><button class="btn" id="lanPair" style="margin-top:8px">Connect a phone</button><div class="hint" id="lanOut" style="margin-top:8px"></div></div>
@@ -591,6 +617,15 @@ body.fresh #acMenu{left:20px;right:20px}
     <div class="sec" id="oauthClientList" hidden><h3>OAuth clients</h3><div id="oauthClients"></div></div>
   </div>
   </div>
+</div></div>
+<div id="team" hidden><div class="sheet">
+  <div class="sh-hd"><b>Team management</b><button class="iconbtn" data-close title="Close" data-ic="x"></button></div>
+  <div class="sh-body">
+    <div class="hint" id="teamHint"></div>
+    <div id="teamList"></div>
+    <button class="btn" id="teamAdd" type="button" data-ic="plus">Add agent</button>
+  </div>
+  <div class="sh-ft"><button class="btn" id="teamClose">Close</button><button class="btn pri" id="teamSave">Save team</button></div>
 </div></div>
 <div id="memory" hidden><div class="sheet">
   <div class="sh-hd"><b>Agent memory</b><button class="iconbtn" id="closeMemory" title="Close" data-ic="x"></button></div>
@@ -1066,6 +1101,7 @@ body.fresh #acMenu{left:20px;right:20px}
     $('#stopTask').hidden = st !== 'working' && st !== 'approval'; $('#stopTask').classList.toggle('busy', !!s.stopping); $('#stopTask').lastChild.textContent = s.stopping ? 'Stopping…' : 'Stop';
     $('#title').textContent = s.client ? tr('Agent') + ' · ' + s.client : tr('Agent');
     $('#queue').textContent = s.queue ? tr('queued: {0}', s.queue) : '';
+    renderContext(s.context);
     const jobs = s.jobs || [];
     $('#jobs').innerHTML = jobs.length ? jobs.slice().reverse().map((j) => `<div class="job"><span class="${j.running ? 'ok' : 'bad'}">${j.running ? '●' : '○'}</span><span>#${esc(j.jid)}</span><span class="c" data-job="${esc(j.jid)}" style="cursor:pointer" title="${esc(tr('Show output'))} · ${esc(j.command)}">${esc(j.command)}</span>${j.running ? `<button class="btn dng" style="padding:1px 8px;font-size:12px" data-kill="${esc(j.jid)}">${esc(tr('stop'))}</button>` : `<span style="color:var(--faint)">${esc(tr('exit code {0}', j.exitCode))}</span>`}</div>`).join('') : '<div class="empty">No jobs.</div>';
     const ss = s.session || {};
@@ -1102,7 +1138,10 @@ body.fresh #acMenu{left:20px;right:20px}
       const actions = a.oauthId
         ? `<button class="btn pri" data-a="y">${esc(tr('Allow'))}</button><button class="btn dng" data-a="n">${esc(tr('Deny'))}</button>`
         : `<button class="btn pri" data-a="y">${esc(tr('Allow'))}</button><button class="btn" data-a="a">${esc(tr('Allow all'))}</button><input class="reason" placeholder="${esc(tr('Reason for denying (optional)'))}"><button class="btn dng" data-a="n">${esc(tr('Deny'))}</button>`;
-      el.innerHTML = `<h4><span>${esc(tr(a.oauthId ? 'MCP sign-in confirmation' : 'Confirmation needed'))}</span> · ${esc(a.title)}</h4>${a.details ? `<pre>${esc(a.details)}</pre>` : ''}<div class="btns">${actions}</div>`;
+      const pick = (a.agents || []).length > 1
+        ? `<label class="oauth-as">${esc(tr('Sign in as agent'))}<select data-oauth-agent>${a.agents.map((x) => `<option value="${esc(x.name)}"${x.name === a.agent ? ' selected' : ''}>${esc(x.name)}${x.lead ? ' (' + esc(tr('lead')) + ')' : ''}</option>`).join('')}</select></label>`
+        : '';
+      el.innerHTML = `<h4><span>${esc(tr(a.oauthId ? 'MCP sign-in confirmation' : 'Confirmation needed'))}</span> · ${esc(a.title)}</h4>${a.details ? `<pre>${esc(a.details)}</pre>` : ''}${pick}<div class="btns">${actions}</div>`;
       box.appendChild(el);
     }
     if (ids.length && !flash) { let on = false; flash = setInterval(() => { document.title = (on = !on) ? tr('Confirmation needed') : 'Keyless Harness'; }, 900); }
@@ -1132,6 +1171,86 @@ body.fresh #acMenu{left:20px;right:20px}
       const revoke = document.createElement('button'); revoke.className = 'btn dng'; revoke.textContent = 'Revoke'; revoke.dataset.revokeOAuthClient = c.clientId;
       row.append(info, revoke); clientBox.appendChild(row);
     }
+  }
+
+  // P-5: how much of the context window the agent is using right now. The numbers come from the server
+  // (Snapshot().context), so the meter matches the messages and memory the agent really receives.
+  function renderContext(c) {
+    const pill = $('#ctxPill');
+    if (!c) { pill.hidden = true; return; }
+    const pct = Math.max(0, Math.min(100, Number(c.pct) || 0));
+    const lvl = pct >= 90 ? 'hot' : pct >= 70 ? 'warn' : '';
+    pill.hidden = false;
+    pill.className = 'pill ctx-pill ' + lvl;
+    $('#ctxText').textContent = tr('~{0} tok · {1}%', c.approxTokens || 0, pct);
+    const msgLine = tr('Messages: {0}/{1} ({2} chars)', c.messages || 0, c.maxMessages || 40, c.messageChars || 0);
+    const memLine = c.memoryEnabled === false ? tr('Memory disabled') : tr('Memory: {0}/{1} ({2} chars)', c.memoryEntries || 0, c.maxMemoryEntries || 60, c.memoryChars || 0);
+    pill.title = msgLine + '\n' + memLine;
+    $('#ctxBarWrap').className = 'ctx-bar ' + lvl;
+    $('#ctxBar').style.width = pct + '%';
+    $('#ctxHint').textContent = tr('Context: ~{0} tokens ({1}%)', c.approxTokens || 0, pct);
+    $('#ctxKv').innerHTML = [msgLine, memLine].map((l) => `<div class="hint">${esc(l)}</div>`).join('');
+  }
+
+  // P-9: the team of this PC. Reads work everywhere; changes only where the backend allows them (writable),
+  // so a phone gets a read-only list and never the agents' keys.
+  let teamData = null;
+  function teamRow(a, writable, links) {
+    const row = document.createElement('div');
+    row.className = 'trow'; row.dataset.was = a.name || '';
+    const name = document.createElement('input');
+    name.type = 'text'; name.value = a.name || ''; name.placeholder = tr('Name'); name.dataset.tname = ''; name.disabled = !writable;
+    const role = document.createElement('input');
+    role.type = 'text'; role.value = a.role || ''; role.placeholder = tr('Role (optional)'); role.dataset.trole = ''; role.disabled = !writable;
+    const tags = document.createElement('div'); tags.className = 'ttags';
+    if (a.lead) tags.insertAdjacentHTML('beforeend', `<span class="tbadge">${esc(tr('lead'))}</span>`);
+    if (a.joined) tags.insertAdjacentHTML('beforeend', `<span class="tbadge">${esc(tr('joined'))}</span>`);
+    if (a.state) tags.insertAdjacentHTML('beforeend', `<span class="tstate">${esc(tr(a.state))}</span>`);
+    row.append(name, role, tags);
+    const link = a.name ? links[a.name] : null;
+    if (link && link.url) {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = tr('Copy link'); b.onclick = () => copy(link.url);
+      row.append(b);
+    }
+    if (writable && a.name) {
+      const cur = () => (name.value.trim() || a.name);
+      const rot = document.createElement('button'); rot.type = 'button'; rot.className = 'btn'; rot.textContent = tr('Rotate key');
+      rot.onclick = async () => {
+        if (!confirm(tr('Give this agent a new key? Its old link will stop working.'))) return;
+        if (await post('/api/team/rotate', { name: cur() })) await loadTeam();
+      };
+      row.append(rot);
+      if (!a.lead) {
+        const del = document.createElement('button'); del.type = 'button'; del.className = 'btn dng'; del.textContent = tr('Remove');
+        del.onclick = async () => {
+          if (!confirm(tr('Remove agent {0} from the team?', cur()))) return;
+          if (await post('/api/team/remove', { name: cur() })) await loadTeam();
+        };
+        row.append(del);
+      }
+    }
+    return row;
+  }
+  function renderTeam() {
+    const t = teamData || {};
+    const writable = !!t.writable;
+    const agents = (t.team && t.team.agents) || [];
+    const links = {};
+    for (const l of (t.links || [])) links[l.name] = l;
+    $('#teamHint').textContent = writable
+      ? tr('Changes are saved on this computer. Each agent joins through its own link.')
+      : tr('Read-only: team changes are allowed only on the computer running Keyless Harness.');
+    $('#teamAdd').hidden = !writable;
+    $('#teamSave').hidden = !writable;
+    const box = $('#teamList');
+    box.replaceChildren();
+    for (const a of agents) box.append(teamRow(a, writable, links));
+    if (!agents.length) box.insertAdjacentHTML('beforeend', `<div class="empty">${esc(tr('No agents yet.'))}</div>`);
+  }
+  async function loadTeam() {
+    try { teamData = await getJson('/api/team'); }
+    catch (e) { $('#teamHint').textContent = e.message; $('#teamList').replaceChildren(); return; }
+    renderTeam();
   }
 
   async function post(p, b) {
@@ -1218,7 +1337,7 @@ body.fresh #acMenu{left:20px;right:20px}
     const card = b.closest('.approval'), buttons = card.querySelectorAll('button');
     buttons.forEach((x) => x.disabled = true);
     const ok = card.dataset.oauthId
-      ? await post('/api/oauth/resolve', { id: card.dataset.oauthId, allow: b.dataset.a === 'y' })
+      ? await post('/api/oauth/resolve', { id: card.dataset.oauthId, allow: b.dataset.a === 'y', agent: card.querySelector('[data-oauth-agent]')?.value })
       : await post('/api/approve', { aid: card.dataset.aid, answer: b.dataset.a, reason: card.querySelector('.reason').value });
     if (!ok) buttons.forEach((x) => x.disabled = false);
   });
@@ -1472,6 +1591,34 @@ body.fresh #acMenu{left:20px;right:20px}
   $('#openInfo').onclick = () => { $('#info').hidden = false; };
   $('#closeInfo').onclick = () => { $('#info').hidden = true; };
   $('#info').addEventListener('mousedown', (e) => { if (e.target.id === 'info') $('#info').hidden = true; });
+  // P-5: the context pill opens the info sheet; the sheet can compact or clear the context
+  $('#ctxPill').onclick = () => { $('#info').hidden = false; };
+  $('#ctxCompact').onclick = () => { post('/api/context', { mode: 'compact' }); $('#info').hidden = true; };
+  $('#ctxClear').onclick = () => { if (confirm(tr('Clear agent context'))) { post('/api/context', { mode: 'reset' }); $('#info').hidden = true; } };
+  // P-9: the team sheet (a phone or a remote view gets a read-only list)
+  $('#openTeam').onclick = () => { $('#team').hidden = false; loadTeam(); };
+  $('#teamClose').onclick = () => { $('#team').hidden = true; };
+  $('#team [data-close]').onclick = () => { $('#team').hidden = true; };
+  $('#team').addEventListener('mousedown', (e) => { if (e.target.id === 'team') $('#team').hidden = true; });
+  $('#teamAdd').onclick = () => {
+    const box = $('#teamList');
+    box.querySelector('.empty')?.remove();
+    box.append(teamRow({ name: '', role: null }, true, {}));
+    box.lastElementChild?.querySelector('[data-tname]')?.focus();
+  };
+  $('#teamSave').onclick = async () => {
+    const team = [];
+    for (const row of $('#teamList').querySelectorAll('.trow')) {
+      const name = row.querySelector('[data-tname]').value.trim().toLowerCase();
+      const was = row.dataset.was || '';
+      if (!name && !was) continue; // a blank new row
+      if (!name) { toast(tr('Every agent needs a name.')); return; }
+      team.push({ name, role: row.querySelector('[data-trole]').value.trim(), was });
+    }
+    if (!team.length) { toast(tr('Add at least one agent.')); return; }
+    if (new Set(team.map((x) => x.name)).size !== team.length) { toast(tr('Agent names must be unique.')); return; }
+    if (await post('/api/team/save', { team })) { toast(tr('Team saved — copy each agent its link')); await loadTeam(); }
+  };
   $('#newChat').onclick = () => post('/api/chat/new', {});
   $('#goThreads').onclick = () => { $('#chatList').scrollIntoView({ block: 'nearest' }); };
   $('#cfR').onclick = () => $('#openSettings').click();
