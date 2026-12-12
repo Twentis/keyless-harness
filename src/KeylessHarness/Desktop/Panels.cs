@@ -580,6 +580,78 @@ public static class Panels
             Btn("Sign out all devices", () => SafeAsync(async () => { await Core.Do(app.RevokeDevices); host.Toast("All devices signed out"); }))));
         body.Children.Add(pairOut);
 
+        // Updates section
+        var autoUpd = new CheckBox { Content = Loc.T("Check for updates automatically"), IsChecked = On("autoCheckUpdates", true) };
+        var updStatusText = new TextBlock { FontSize = 12.5, Foreground = Text2, TextWrapping = TextWrapping.Wrap };
+        var updNotesText = new SelectableTextBlock { FontSize = 12, Foreground = Text3, TextWrapping = TextWrapping.Wrap, FontFamily = Mono };
+        var updNotesCard = Card(new ScrollViewer { MaxHeight = 140, Content = updNotesText }, Code, Edge, 8);
+        updNotesCard.IsVisible = false;
+        Button updInstallBtn = null, updOpenBtn = null;
+        string updReleaseUrl = "https://github.com/" + KeylessHarness.App.UPDATE_REPO + "/releases";
+
+        void RenderUpdateUi(JsonObject u)
+        {
+            var st = Js.Str(u?["state"], "idle");
+            var cur = Js.Str(u?["current"], KeylessHarness.App.Version);
+            var latest = Js.Str(u?["latest"]);
+            var has = Js.Truthy(u?["hasUpdate"]);
+            var canInst = Js.Truthy(u?["canInstall"]);
+            var pct = (int)Js.NumOr(u?["progress"], 0);
+            var err = Js.Str(u?["error"]);
+            var notes = Js.Str(u?["notes"]);
+            var url = Js.Str(u?["releaseUrl"]);
+            if (url.Length > 0) updReleaseUrl = url;
+            updStatusText.Foreground = st == "error" ? Red : (has ? Accent : Text2);
+            updStatusText.Text = st switch
+            {
+                "checking" => Loc.T("Checking for updates..."),
+                "available" => Loc.F("Version v{0} is available (installed: v{1}).", latest, cur),
+                "up_to_date" => Loc.F("You are up to date (v{0}).", cur),
+                "downloading" => Loc.F("Downloading v{0} ({1}%)...", latest, pct),
+                "installing" => Loc.F("Installing v{0} and restarting...", latest),
+                "downloaded" => Loc.F("Update v{0} downloaded: {1}", latest, Js.Str(u?["downloadedPath"])),
+                "error" => Loc.F("Update check failed: {0}", err),
+                _ => Loc.F("Installed version: v{0}", cur),
+            };
+            updNotesCard.IsVisible = notes.Length > 0 && has;
+            if (updNotesCard.IsVisible) updNotesText.Text = notes;
+            if (updInstallBtn != null)
+            {
+                updInstallBtn.IsVisible = has && canInst && st != "installing";
+                updInstallBtn.IsEnabled = st != "downloading" && st != "installing";
+            }
+            if (updOpenBtn != null) updOpenBtn.IsVisible = has || updReleaseUrl.Length > 0;
+        }
+
+        updInstallBtn = Btn("Install & restart", () => SafeAsync(async () =>
+        {
+            updInstallBtn.IsEnabled = false;
+            var poll = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+            poll.Tick += (_, _) => SafeAsync(async () => RenderUpdateUi(await Core.Get(app.UpdateSnapshot)));
+            poll.Start();
+            try
+            {
+                var (ok, err) = await Core.GetAsync(() => app.InstallUpdateAsync());
+                RenderUpdateUi(await Core.Get(app.UpdateSnapshot));
+                if (!ok && !string.IsNullOrEmpty(err)) host.Toast(err);
+            }
+            finally { poll.Stop(); }
+        }), "primary");
+        var updCheckBtn = Btn("Check for updates", () => SafeAsync(async () =>
+        {
+            updStatusText.Text = Loc.T("Checking for updates...");
+            var u = await Core.GetAsync(() => app.CheckForUpdatesAsync(manual: true));
+            RenderUpdateUi(u);
+        }));
+        updOpenBtn = Btn("Releases", () => KeylessHarness.App.OpenInSystemShell(updReleaseUrl));
+        RenderUpdateUi(snap["update"] as JsonObject);
+
+        body.Children.Add(Section("Updates"));
+        body.Children.Add(autoUpd);
+        body.Children.Add(updStatusText);
+        body.Children.Add(updNotesCard);
+        body.Children.Add(Row(updCheckBtn, updInstallBtn, updOpenBtn));
+
         var save = Btn("Save", () => SafeAsync(async () =>
         {
             if (palDirty) SyncPaletteToCss();
@@ -599,6 +671,7 @@ public static class Panels
                 ["allowAnywhere"] = any.IsChecked == true,
                 ["showThoughts"] = thoughts.IsChecked == true,
                 ["systemInChat"] = sysInChat.IsChecked == true,
+                ["autoCheckUpdates"] = autoUpd.IsChecked == true,
                 ["themePreset"] = themeIds[Math.Clamp(theme.SelectedIndex, 0, themeIds.Length - 1)],
                 ["useSystemAccent"] = useSysAccent.IsChecked == true,
                 ["uiScale"] = scaleSteps[Math.Clamp(uiScale.SelectedIndex, 0, scaleSteps.Length - 1)],

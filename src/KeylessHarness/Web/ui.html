@@ -479,6 +479,7 @@ body.fresh #acMenu{left:20px;right:20px}
     <div class="seg" id="chatFilter"><button class="on" data-cf="current" title="Show chats of current workspace">Project</button><button data-cf="all" title="Show all chats">All</button></div>
   </div>
   <div id="chatList"></div>
+  <button class="btn" id="updBadge" hidden style="margin:0 8px 6px;padding:5px 9px;font-size:12px;border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent);text-align:left"></button>
   <div class="me" id="openInfo" title="Thoughts, jobs, connection">
     <span class="av agent-av" id="meIc"></span>
     <div class="who"><b>Agent</b><small id="ver"></small></div>
@@ -636,6 +637,11 @@ body.fresh #acMenu{left:20px;right:20px}
     </div>
     <label class="row"><span>Interface scale (Ctrl+- / Ctrl+=)</span><div class="scale-ctl"><button class="btn" type="button" id="s_scale_dn">−</button><span id="s_scale_val" class="mono">100%</span><button class="btn" type="button" id="s_scale_up">+</button><button class="btn" type="button" id="s_scale_rst">100%</button></div></label>
     <label class="col"><span>Custom CSS (~/.keyless/theme.css)</span><textarea id="s_css" class="mono" rows="5" spellcheck="false" placeholder=":root { --accent: #c3c6d7; --bg: #060608; }"></textarea><div class="row" style="margin-top:4px"><span class="hint">Supports :root CSS variables &amp; custom rules</span><button class="btn" type="button" id="s_css_rst">Reset CSS</button></div></label>
+    <div class="s-h" id="s_upd_sec">Updates</div>
+    <label class="row"><span>Check for updates automatically</span><input type="checkbox" id="s_autoupd"></label>
+    <div class="hint" id="s_upd_st"></div>
+    <pre id="s_upd_notes" hidden style="max-height:140px;overflow:auto;margin:4px 0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--code);font-size:11.5px;white-space:pre-wrap"></pre>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="s_upd_chk">Check for updates</button><button class="btn pri" type="button" id="s_upd_inst" hidden>Install &amp; restart</button><a class="btn" id="s_upd_link" href="https://github.com/Twentis/keyless-harness/releases" target="_blank" rel="noopener">Releases</a></div>
   </div>
   <div class="sh-ft"><button class="btn" id="cancelSettings">Cancel</button><button class="btn pri" id="saveSettings">Save</button></div>
 </div></div>
@@ -1067,6 +1073,7 @@ body.fresh #acMenu{left:20px;right:20px}
     ];
     $('#sess').innerHTML = kv.map(([k, v]) => `<span>${esc(tr(k))}</span><span title="${esc(v)}">${esc(v)}</span>`).join('');
     renderConn();
+    renderUpdateUi(s.update);
     if (s.settings) {
       if (s.settings.themePreset || s.settings.useSystemAccent != null) applyTheme(s.settings.themePreset || curTheme, s.customCss ?? localStorage.getItem('kh-css') ?? '', s.settings.useSystemAccent);
       if (s.settings.uiScale != null) applyScale(s.settings.uiScale, false);
@@ -1324,6 +1331,8 @@ body.fresh #acMenu{left:20px;right:20px}
     S$('s_defws').value = state.defaultWorkspaceDir || c.defaultWorkspaceDir || ''; S$('s_defws_row').hidden = !state.app;
     S$('s_lan').checked = !!state.lan; S$('s_remote').checked = !!state.remoteAccess; S$('s_dev_sec').hidden = !!state.remote;
     S$('s_dev_info').textContent = (state.devices ? tr('{0} paired device(s)', state.devices) : tr('No paired devices')) + (state.remoteUrl ? ' · ' + state.remoteUrl : '');
+    S$('s_autoupd').checked = c.autoCheckUpdates !== false;
+    renderUpdateUi(state.update);
     $('#settings').hidden = false;
   };
   S$('s_revoke').onclick = async () => { if (confirm(tr('Sign out all paired phones and other devices? They will need a new code.')) && await post('/api/devices/revoke', {})) { S$('s_dev_info').textContent = tr('No paired devices'); toast(tr('All devices signed out')); } };
@@ -1331,6 +1340,48 @@ body.fresh #acMenu{left:20px;right:20px}
     $('#settings').hidden = true;
     applyTheme((state.settings && state.settings.themePreset) || curTheme, state.customCss ?? curCss, state.settings && state.settings.useSystemAccent != null ? !!state.settings.useSystemAccent : curSysAccent);
     applyScale((state.settings && state.settings.uiScale) ?? curScale, false);
+  };
+  function renderUpdateUi(u) {
+    u = u || {};
+    const st = u.state || 'idle';
+    const cur = u.current || state.version || '';
+    const latest = u.latest || '';
+    const has = !!u.hasUpdate;
+    const pct = Number(u.progress || 0);
+    const badge = $('#updBadge');
+    if (st === 'downloading') { badge.textContent = tr('Updating v{0} ({1}%)', latest, pct); badge.hidden = false; }
+    else if (st === 'installing') { badge.textContent = tr('Installing v{0}...', latest); badge.hidden = false; }
+    else if (has && latest) { badge.textContent = tr('Update v{0}', latest); badge.hidden = false; }
+    else { badge.hidden = true; }
+    const el = S$('s_upd_st');
+    if (el) {
+      el.style.color = st === 'error' ? 'var(--red)' : (has ? 'var(--accent)' : '');
+      el.textContent = st === 'checking' ? tr('Checking for updates...')
+        : st === 'available' ? tr('Version v{0} is available (installed: v{1}).', latest, cur)
+        : st === 'up_to_date' ? tr('You are up to date (v{0}).', cur)
+        : st === 'downloading' ? tr('Downloading v{0} ({1}%)...', latest, pct)
+        : st === 'installing' ? tr('Installing v{0} and restarting...', latest)
+        : st === 'downloaded' ? tr('Update v{0} downloaded: {1}', latest, u.downloadedPath || '')
+        : st === 'error' ? tr('Update check failed: {0}', u.error || '')
+        : tr('Installed version: v{0}', cur);
+    }
+    const notes = S$('s_upd_notes');
+    if (notes) { notes.hidden = !(has && u.notes); if (!notes.hidden) notes.textContent = u.notes; }
+    const inst = S$('s_upd_inst');
+    if (inst) { inst.hidden = !(has && u.canInstall && !state.remote && st !== 'installing'); inst.disabled = st === 'downloading' || st === 'installing'; }
+    const link = S$('s_upd_link');
+    if (link && u.releaseUrl) link.href = u.releaseUrl;
+  }
+  $('#updBadge').onclick = () => { $('#openSettings').click(); setTimeout(() => { S$('s_upd_sec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30); };
+  S$('s_upd_chk').onclick = async () => {
+    renderUpdateUi({ ...(state.update || {}), state: 'checking' });
+    const r = await api('/api/update/check', 'POST', {});
+    if (r && r.update) { state.update = r.update; renderUpdateUi(r.update); }
+  };
+  S$('s_upd_inst').onclick = async () => {
+    S$('s_upd_inst').disabled = true;
+    const r = await api('/api/update/install', 'POST', {});
+    if (r && r.update) { state.update = r.update; renderUpdateUi(r.update); }
   };
   $('#closeSettings').onclick = closeS; $('#cancelSettings').onclick = closeS;
   $('#settings').addEventListener('mousedown', (e) => { if (e.target.id === 'settings') closeS(); });
@@ -1343,6 +1394,7 @@ body.fresh #acMenu{left:20px;right:20px}
       lan: state.remote ? undefined : S$('s_lan').checked, remoteAccess: state.remote ? undefined : S$('s_remote').checked,
       ngrokToken: S$('s_ngrok').value.trim() || undefined,
       tunnelProvider: state.remote ? undefined : S$('s_tunnel').value, cloudflareToken: state.remote ? undefined : (S$('s_cftoken').value.trim() || undefined), publicUrl: state.remote ? undefined : S$('s_puburl').value.trim(),
+      autoCheckUpdates: S$('s_autoupd').checked,
       root: state.app ? S$('s_root').value.trim() : undefined,
       defaultWorkspaceDir: state.app ? S$('s_defws').value.trim() : undefined });
     if (ok) { $('#settings').hidden = true; toast('Settings saved'); }

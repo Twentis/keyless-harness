@@ -190,6 +190,7 @@ public partial class App
         ["remoteUrl"] = args.Remote && PUBLIC_URL != null ? PUBLIC_URL.TrimEnd('/') : "",
         ["devices"] = RemoteDevices().Count,
         ["modelGroups"] = new JsonArray(),
+        ["update"] = UpdateSnapshot(),
     };
 
     // ─────────────────────────── Session log ───────────────────────────

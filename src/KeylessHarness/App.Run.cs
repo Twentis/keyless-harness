@@ -269,6 +269,7 @@ public partial class App
 
         Loop.Every(15_000, async () => { if (args.Lan || lanServers.Count > 0) { await RefreshPrimaryIp(); await SyncLanServers(); } });
         Loop.Every(5000, async () => Watchdog());
+        if (autoCheckUpdates) Loop.SetTimeout(4000, () => { if (autoCheckUpdates && !shuttingDown) _ = CheckForUpdatesAsync(manual: false); });
         if (args.Window != true || Terminal.TtyIn) Terminal.StartInput();
     }
 

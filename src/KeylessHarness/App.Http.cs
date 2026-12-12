@@ -559,6 +559,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await SendJson(ctx, 200, new JsonObject { ["changes"] = Js.Arr(fileChanges.AsEnumerable().Reverse().Take(50).Select(c => { var o = c.ToJson(); o["rel"] = Rel(c.Path); return (JsonNode)o; })) });
             return;
         }
+        if (method == "GET" && sub == "/api/update/status")
+        {
+            await SendJson(ctx, 200, UpdateSnapshot());
+            return;
+        }
         if (method == "GET" && sub == "/api/chat/export")
         {
             var x = ExportChat(Q("id"));
@@ -629,6 +634,19 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                     var res = await UpdateSettingsFromUi(body, !lan);
                     if (!res.ok) { await SendJson(ctx, 400, Bad(res.error)); return; }
                     await SendJson(ctx, 200, Ok());
+                    return;
+                }
+            case "/api/update/check":
+                {
+                    var st = await CheckForUpdatesAsync(manual: true);
+                    await SendJson(ctx, 200, new JsonObject { ["ok"] = Js.Str(st["state"]) != "error", ["update"] = st });
+                    return;
+                }
+            case "/api/update/install":
+                {
+                    if (lan) { await SendJson(ctx, 403, Bad("Updates can only be installed from this PC")); return; }
+                    _ = InstallUpdateAsync();
+                    await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["update"] = UpdateSnapshot() });
                     return;
                 }
             case "/api/theme":

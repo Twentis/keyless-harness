@@ -67,6 +67,9 @@ public sealed class MainWindow : Window, IPanelHost
     bool _showThoughts = true, _welcomeAsked;
     string _bannerKey = "";
     string _tunnelError;
+    string _dismissedUpdateVer = "";
+    readonly Button _stUpdate;
+    readonly TextBlock _stUpdateText;
     long _workStarted;
     readonly List<JsonObject> _thoughts = new(), _log = new();
     readonly List<(Control ctrl, string text, bool thought)> _items = new();
@@ -372,10 +375,17 @@ public sealed class MainWindow : Window, IPanelHost
         liveSt.Classes.Add("link");
         liveSt.Click += (_, _) => Safe(() => SetLive(!_liveOn));
         ToolTip.SetTip(liveSt, "Agent · live pane (Ctrl+J)");
-        var ver = T("Keyless Harness " + KeylessHarness.App.Version, 11, Text3);
-        ver.FontFamily = Mono;
-        ver.Margin = new Thickness(8, 0, 12, 0);
-        var stRight = Row(_stQueue, liveSt, ver);
+        _stUpdateText = T("", 11, Accent, FontWeight.Medium);
+        _stUpdateText.FontFamily = Mono;
+        _stUpdate = new Button { Content = _stUpdateText, Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false };
+        _stUpdate.Classes.Add("link");
+        _stUpdate.Click += (_, _) => Safe(ShowSettings);
+        var verText = new TextBlock { Text = "Keyless Harness " + KeylessHarness.App.Version, FontSize = 11, Foreground = Text3, FontFamily = Mono, VerticalAlignment = VerticalAlignment.Center };
+        var ver = new Button { Content = verText, Padding = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Stretch };
+        ver.Classes.Add("link");
+        ver.Click += (_, _) => Safe(ShowSettings);
+        ToolTip.SetTip(ver, Loc.T("Settings & updates"));
+        var stRight = Row(_stQueue, _stUpdate, liveSt, ver);
         ((StackPanel)stRight).Spacing = 2;
         var stLeft = Row(_stChip, folderBtn, modeBtn);
         ((StackPanel)stLeft).Spacing = 2;
@@ -659,6 +669,7 @@ public sealed class MainWindow : Window, IPanelHost
         _mode.Text = Loc.T(Js.Truthy(s["fullAccess"]) ? "Full access" : Js.Str(s["mode"]) == "auto" ? "No confirmations" : "Asks before changes");
 
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
+        SyncUpdateStatus(s["update"] as JsonObject);
         SyncApprovals(uiApprovals);
         RenderBanner();
         Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — Keyless Harness") : Loc.T("Keyless Harness");
@@ -676,6 +687,30 @@ public sealed class MainWindow : Window, IPanelHost
         }
     }
 
+    void SyncUpdateStatus(JsonObject u)
+    {
+        if (u == null) { _stUpdate.IsVisible = false; return; }
+        var st = Js.Str(u["state"]);
+        var latest = Js.Str(u["latest"]);
+        var pct = (int)Js.NumOr(u["progress"], 0);
+        if (st == "downloading")
+        {
+            _stUpdateText.Text = Loc.F("Updating v{0} ({1}%)", latest, pct);
+            _stUpdate.IsVisible = true;
+        }
+        else if (st == "installing")
+        {
+            _stUpdateText.Text = Loc.F("Installing v{0}...", latest);
+            _stUpdate.IsVisible = true;
+        }
+        else if (Js.Truthy(u["hasUpdate"]) && latest.Length > 0)
+        {
+            _stUpdateText.Text = Loc.F("Update v{0}", latest);
+            _stUpdate.IsVisible = true;
+        }
+        else _stUpdate.IsVisible = false;
+    }
+
     // ───────────── banner ─────────────
     void RenderBanner()
     {
@@ -683,16 +718,47 @@ public sealed class MainWindow : Window, IPanelHost
         var hasTok = Js.Truthy(_state["hasNgrokToken"]);
         var prov = Js.Str(_state["tunnelProvider"], "ngrok");
         var online = Js.Str(_state["agentState"], "offline") != "offline";
-        var key = online ? "online" : _tunnelError != null ? "err:" + _tunnelError : tunnel ? "ready" : (prov == "ngrok" && !hasTok) ? "token" : "starting";
+        var u = _state["update"] as JsonObject;
+        var uState = Js.Str(u?["state"]);
+        var uLatest = Js.Str(u?["latest"]);
+        var uCanInstall = Js.Truthy(u?["canInstall"]);
+        var showUpdate = u != null && ((uState == "available" && uLatest.Length > 0 && uLatest != _dismissedUpdateVer) || uState is "downloading" or "installing");
+
+        var key = online
+            ? (showUpdate ? $"upd:{uState}:{uLatest}:{(int)Js.NumOr(u?["progress"], 0)}" : "online")
+            : _tunnelError != null ? "err:" + _tunnelError
+            : tunnel ? (showUpdate ? $"upd:{uState}:{uLatest}:{(int)Js.NumOr(u?["progress"], 0)}" : "ready")
+            : (prov == "ngrok" && !hasTok) ? "token" : "starting";
         if (key == _bannerKey) return;
         _bannerKey = key;
+        if (key.StartsWith("upd:", StringComparison.Ordinal))
+        {
+            if (uState == "downloading")
+            {
+                var pct = (int)Js.NumOr(u?["progress"], 0);
+                _banner.Content = Banner(Ic.Download, Accent, AccentBg, AccentLine, Loc.F("Downloading Keyless Harness v{0} ({1}%)...", uLatest, pct));
+            }
+            else if (uState == "installing")
+            {
+                _banner.Content = Banner(Ic.Download, Accent, AccentBg, AccentLine, Loc.F("Installing Keyless Harness v{0} and restarting...", uLatest));
+            }
+            else
+            {
+                var actions = new List<Control>();
+                if (uCanInstall) actions.Add(Btn("Install & restart", () => SafeAsync(async () => { var (ok, err) = await Core.GetAsync(() => _app.InstallUpdateAsync()); if (!ok && !string.IsNullOrEmpty(err)) Toast(err); }), "primary"));
+                actions.Add(Btn("Details", ShowSettings));
+                actions.Add(Btn("Later", () => { _dismissedUpdateVer = uLatest; _bannerKey = ""; RenderBanner(); }));
+                _banner.Content = Banner(Ic.Download, Accent, AccentBg, AccentLine, Loc.F("Keyless Harness v{0} is available (current: v{1}).", uLatest, KeylessHarness.App.Version), actions.ToArray());
+            }
+            return;
+        }
         _banner.Content = key switch
         {
             "online" => null,
             "ready" => Banner(Ic.Link, Text2, Surface, Edge, "This PC is reachable. Add it to your AI agent as a custom MCP server and tell the agent to connect.",
                 Btn("Connection details", ShowConnect, "primary"), Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)))),
             "token" => TokenBanner(),
-            "starting" => Banner(Ic.Activity, Amber, AmberBg, AmberLine, prov == "ngrok" ? "Starting the ngrok tunnel…" : "Starting the tunnel…"),
+            "starting" => Banner(Ic.Activity, Amber, AmberBg, AmberLine, prov == "ngrok" ? "Starting the ngrok tunnel\u2026" : "Starting the tunnel\u2026"),
             _ => Banner(Ic.Alert, Red, RedBg, RedLine, _tunnelError,
                 Btn("Retry", () => { _tunnelError = null; _bannerKey = ""; CoreDo(_app.RestartTunnel); RenderBanner(); }), Btn("Settings", ShowSettings)),
         };
