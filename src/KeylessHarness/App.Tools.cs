@@ -100,9 +100,18 @@ public partial class App
     }
 
     // ─────────────────────────── Tools ───────────────────────────
+    /// <summary>How long wait_for_user_message waits: the waitSeconds setting (5..90 s), or less when the client asks
+    /// for less with timeout_seconds (clients that cut a call at 30 s; B8). Never longer than the setting.</summary>
+    public int WaitSecondsFor(JsonObject a)
+    {
+        var cap = Math.Max(5, Math.Min(args.WaitSeconds, 90));
+        var asked = Js.NumOr(a?["timeout_seconds"], 0);
+        return asked > 0 ? Math.Max(5, Math.Min((int)Math.Floor(asked), cap)) : cap;
+    }
+
     async Task<ToolResult> ToolWait(JsonObject a, ToolCtx ctx, bool fromAsk)
     {
-        var secs = Math.Max(5, Math.Min(args.WaitSeconds, 90));
+        var secs = WaitSecondsFor(a);
         var startedAt = Js.Now();
         SetAgentState("listening");
         if (!fromAsk)

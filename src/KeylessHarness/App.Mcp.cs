@@ -165,8 +165,16 @@ public partial class App
     /// <summary>The first result of a session: a status line, no instructions.</summary>
     string ConnectedNotice() =>
         $"[keyless] Connected to the user's PC. Current keyless chat: \"{Js.Slice(ChatCur()?.Title ?? "", 0, 60)}\". " +
-        "Usage guide and chat context: get_instructions." +
+        "Usage guide and chat context: get_instructions." + QueuedNote() +
         (TeamMode ? " " + TeamLine().TrimEnd() : "") + "\n\n";
+
+    /// <summary>Status, not an instruction: how many window messages wait for this agent (P-1: the first call of any tool
+    /// tells the agent there is something to pick up with wait_for_user_message).</summary>
+    string QueuedNote()
+    {
+        var n = inbox.Count(m => !m.Reset);
+        return n == 0 ? "" : $" Waiting in the keyless window: {n} message{(n == 1 ? "" : "s")} (wait_for_user_message).";
+    }
 
     static JsonObject TextResult(string text, bool isError) => new() { ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }), ["isError"] = isError };
 

@@ -13,7 +13,12 @@
       "description": "Waits up to about 30 seconds for messages typed in the keyless window on the user's PC. Returns \"No new messages\", or JSON with the messages and program events.",
       "inputSchema": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "timeout_seconds": {
+            "type": "number",
+            "description": "Optional. Wait at most this many seconds (5 or more; never longer than the user's wait setting). Use it when your platform cancels tool calls that take 30 s or longer, e.g. 25."
+          }
+        }
       }
     },
     {
