@@ -18,6 +18,7 @@
 | B8 | 2026-12-12 | surething | `bad31af` | Опциональный `timeout_seconds` (5..`waitSeconds`) в `wait_for_user_message` + `tools.json` + `WaitTimeoutTests` (группа C) |
 | P-2 | 2026-12-12 | opencode + qualia | `33bb519` | Единое написание `Keyless Harness` в Desktop, Web, `README.md` и `ru.json` (группа C0) |
 | B11 | 2026-12-12 | qualia | `33bb519` | Убраны предупреждения `xUnit1031` в `TeamTests.cs:67` (async `WaitAsync`) |
+| P-6 | 2026-12-12 | qualia | `6556c14` | Система обновлений Keyless Harness: GitHub Releases, SHA-256 (`SHA256SUMS.txt`), тихая установка `/S` + перезапуск на Windows, UI Desktop/Web, `ru.json`, 7 тестов `UpdateTests` |
 
 ## Журнал передачи
 
