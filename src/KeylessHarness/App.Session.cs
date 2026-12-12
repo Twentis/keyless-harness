@@ -239,7 +239,22 @@ public partial class App
         return _ppid.Value;
     }
 
-    public bool IsProtectedPath(string abs) => args.Guard && PROTECTED_PATHS.Any(p => IsInside(p, abs));
+    public bool IsProtectedPath(string abs)
+    {
+        if (!args.Guard) return false;
+        var norm = TrimSep(Path.GetFullPath(abs));
+        // Always protect keyless's own data files and built-in skills, even if the user sets defaultWorkspaceDir near ~/.keyless
+        foreach (var own in new[] { CONFIG_FILE, THEME_FILE, PROJECTS_FILE, CHATS_FILE, MEMORY_FILE, RUN_FILE, GLOBAL_INSTRUCTIONS_FILE, BUILTIN_SKILLS, USER_SKILLS, NGROK_LOCAL })
+        {
+            if (!string.IsNullOrEmpty(own) && IsInside(own, norm)) return true;
+        }
+        if (!string.IsNullOrEmpty(CONFIG_DIR))
+        {
+            var dw = DefaultWorkspaceDir();
+            if (IsInside(dw, norm) && norm != TrimSep(Path.GetFullPath(CONFIG_DIR))) return false;
+        }
+        return PROTECTED_PATHS.Any(p => IsInside(p, norm));
+    }
 
     Exception GuardBlock(string what, string reason)
     {

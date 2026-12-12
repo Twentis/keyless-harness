@@ -81,6 +81,7 @@ public sealed class FeedCallbacks
     public Action<string> Answer;
     public Action<string, bool> OpenShared;
     public Action<string> OpenFile;
+    public Action<string> UndoFile;
     public Func<double> FontSize = () => 14;
     /// <summary>The colour of a team agent (by name); null outside a team.</summary>
     public Func<string, IBrush> AgentColor = _ => null;
@@ -122,8 +123,9 @@ public static class Feed
             case "board":
                 {
                     var act = Js.Str(ev["action"]); var st = Js.Str(ev["status"]); var who = Js.Str(ev["assignee"]);
-                    var what = act switch { "add" => "added", "claim" => "took", "remove" => "removed", _ => "→ " + st };
-                    return (Mini(Ic.Check, $"Board #{Js.Str(ev["id"])} {what}", Js.Str(ev["title"]) + (who.Length > 0 ? $" · {who}" : "") + $" · by {Js.Str(ev["by"])}", null, null, st == "done" ? Green : st == "blocked" ? Red : Text3), null);
+                    var what = act switch { "add" => "added", "claim" => "took", "remove" => "removed", _ => "→ " + Loc.T(st) };
+                    var byPart = Js.Str(ev["by"]) is { Length: > 0 } by ? " · " + Loc.F("by {0}", by) : "";
+                    return (Mini(Ic.Check, Loc.F("Board #{0} {1}", Js.Str(ev["id"]), Loc.T(what)), Js.Str(ev["title"]) + (who.Length > 0 ? $" · {who}" : "") + byPart, null, null, st == "done" ? Green : st == "blocked" ? Red : Text3), null);
                 }
             case "claims": return (Mini(Ic.Shield, (Js.Truthy(ev["release"]) ? "Released files" : "Claimed files") + " · " + Js.Str(ev["agent"]), Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
             case "agent": return (Agent(ev, time, cb), null);
@@ -135,8 +137,8 @@ public static class Feed
             case "job":
                 {
                     var st = Js.Str(ev["status"]);
-                    var d = st == "started" ? Js.Str(ev["command"]) : st == "killed" ? "stopped" : $"finished, exit {Js.Str(ev["exitCode"])}";
-                    return (Mini(Ic.Layers, $"Background job #{Js.Str(ev["jid"])}", d), null);
+                    var d = st == "started" ? Js.Str(ev["command"]) : st == "killed" ? Loc.T("stopped") : Loc.F("finished, exit {0}", Js.Str(ev["exitCode"]));
+                    return (Mini(Ic.Layers, Loc.F("Background job #{0}", Js.Str(ev["jid"])), d), null);
                 }
             case "memory": return (Mini(Ic.Brain, Js.Str(ev["action"]) == "add" ? "Remembered" : "Forgot", Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
             case "question": return (Question(ev, cb), null);
@@ -187,7 +189,7 @@ public static class Feed
         var inner = new StackPanel { Spacing = 6 };
         var to = ev["to"] is JsonArray toA && toA.Count > 0 ? " → " + string.Join(", ", toA.Select(x => Js.Str(x))) : "";
         var src = Js.Str(ev["source"]);
-        inner.Children.Add(Who("❯", src.StartsWith("api:") ? "API · " + src[4..] : "you", Violet, time + to + (Js.Truthy(ev["queued"]) ? " · waiting for the agent" : "")));
+        inner.Children.Add(Who("›", src.StartsWith("api:") ? "API · " + src[4..] : "You", Accent, time + to + (Js.Truthy(ev["queued"]) ? " · " + Loc.T("waiting for the agent") : "")));
         var text = Js.Str(ev["text"]);
         if (text.Length > 0) inner.Children.Add(Sel(text, cb.FontSize(), Text));
         if (ev["skills"] is JsonArray sks && sks.Count > 0)
@@ -198,10 +200,10 @@ public static class Feed
                 var auto = Js.Truthy(Js.Get(sk, "auto"));
                 var chip = new Border
                 {
-                    Background = auto ? Surface2 : AccentBg, CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 1), Margin = new Thickness(0, 0, 6, 0),
-                    Child = T("✦ " + Js.Str(Js.Get(sk, "name")) + (auto ? " · auto" : ""), 11, auto ? Text3 : Text2),
+                    Background = auto ? Surface2 : AccentBg, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 6, 4),
+                    Child = T("/" + Js.Str(Js.Get(sk, "name")) + (auto ? " · " + Loc.T("auto") : ""), 11, auto ? Text3 : Text2),
                 };
-                if (auto) ToolTip.SetTip(chip, "Applied by itself because of: " + Js.Str(Js.Get(sk, "why")));
+                if (auto) ToolTip.SetTip(chip, Loc.F("Applied by itself because of: {0}", Js.Str(Js.Get(sk, "why"))));
                 wp.Children.Add(chip);
             }
             inner.Children.Add(wp);
@@ -342,7 +344,7 @@ public static class Feed
         {
             if (m.Index > pos) tb.Inlines!.Add(new Run(text[pos..m.Index]));
             var tok = m.Value;
-            if (tok.StartsWith("`")) tb.Inlines!.Add(new Run(tok[1..^1]) { FontFamily = Mono, FontSize = fs - 1, Foreground = B("#F0C987"), Background = Surface2 });
+            if (tok.StartsWith("`")) tb.Inlines!.Add(new Run(tok[1..^1]) { FontFamily = Mono, FontSize = fs - 1, Foreground = Syntax.InlineCode, Background = Surface2 });
             else tb.Inlines!.Add(new Run(tok[2..^2]) { FontWeight = FontWeight.SemiBold });
             pos = m.Index + m.Length;
         }
@@ -446,7 +448,7 @@ public static class Feed
         var isDiff = Syntax.IsDiff(lang);
         var (g, label) = Syntax.LangOf(lang);
         var lines = code.Split('\n').Length;
-        var meta = T(lines == 1 ? "1 line" : $"{lines} lines", 11, Text3);
+        var meta = T(lines == 1 ? "1 line" : Loc.F("{0} lines", lines), 11, Text3);
         var content = isDiff ? DiffView(code, null) : CodeView(code, g);
         var body = new ScrollViewer
         {
@@ -468,7 +470,7 @@ public static class Feed
         var plan = ev["plan"] as JsonArray;
         var done = (int)Js.NumOr(ev["done"], 0);
         var hasPlan = plan is { Count: > 0 };
-        var title = hasPlan ? $"Plan · {Math.Min(done, plan.Count)} of {plan.Count} done" : "Thinking" + (tool.Length > 0 ? $" · {tool}" : "");
+        var title = hasPlan ? Loc.F("Plan · {0} of {1} done", Math.Min(done, plan.Count), plan.Count) : Loc.T("Thinking") + (tool.Length > 0 ? $" · {tool}" : "");
         var preview = Js.Slice(Regex.Replace(text, @"\s+", " "), 0, 90);
 
         var header = new DockPanel();
@@ -506,9 +508,24 @@ public static class Feed
         var diff = Js.Str(ev["diff"]);
         var preview = Js.Str(ev["preview"]);
         var read = Js.Str(ev["action"]) == "read";
+        var chgId = Js.Str(ev["changeId"]);
+        var isUndo = Js.Truthy(ev["undo"]);
         var label = char.ToUpperInvariant(verb[0]) + verb[1..];
         if (diff.Length == 0 && preview.Length == 0)
-            return Mini(read ? Ic.File : Ic.Pencil, label, path + (info.Length > 0 ? " · " + info : ""), read ? null : () => cb.OpenFile?.Invoke(path), read ? null : "Open");
+        {
+            if (chgId.Length > 0 && !isUndo && !read && cb.UndoFile != null)
+            {
+                var md = new DockPanel { Margin = new Thickness(2, 0) };
+                var undoMini = Btn("Undo", null, "link");
+                undoMini.Click += (_, _) => { undoMini.IsEnabled = false; undoMini.Content = Loc.T("Undone"); cb.UndoFile(chgId); };
+                var macts = Row(undoMini, verb == "deleted" ? null : Btn("Open", () => cb.OpenFile?.Invoke(path), "link"));
+                DockPanel.SetDock(macts, Dock.Right);
+                md.Children.Add(macts);
+                md.Children.Add(Row(Icon(isUndo ? Ic.Undo : read ? Ic.File : Ic.Pencil, 13, Text3), T(label, 12.5, Text2, FontWeight.Medium), T(path + (info.Length > 0 ? " · " + info : ""), 12, Text3)));
+                return md;
+            }
+            return Mini(isUndo ? Ic.Undo : read ? Ic.File : Ic.Pencil, label, path + (info.Length > 0 ? " · " + info : ""), read ? null : () => cb.OpenFile?.Invoke(path), read ? null : "Open");
+        }
 
         var (g, langLabel) = Syntax.LangOf(path);
         Control stat;
@@ -522,9 +539,16 @@ public static class Feed
         else stat = info.Length > 0 ? T(info, 11.5, Text3) : null;
 
         var header = new DockPanel();
+        Button undoBtn = null;
+        if (chgId.Length > 0 && !isUndo && !read && cb.UndoFile != null)
+        {
+            undoBtn = Btn("Undo", null, "link");
+            undoBtn.Click += (_, _) => { undoBtn.IsEnabled = false; undoBtn.Content = Loc.T("Undone"); cb.UndoFile(chgId); };
+        }
         var open = Btn("Open", () => cb.OpenFile?.Invoke(path), "link");
-        DockPanel.SetDock(open, Dock.Right);
-        header.Children.Add(open);
+        var hActions = Row(undoBtn, open);
+        DockPanel.SetDock(hActions, Dock.Right);
+        header.Children.Add(hActions);
         var pathT = T(path, 12.5, Text, FontWeight.Medium); pathT.FontFamily = Mono;
         header.Children.Add(Row(Icon(diff.Length > 0 ? Ic.Pencil : Ic.Code, 14, diff.Length > 0 ? Amber : Green), T(label, 12.5, Text2, FontWeight.Medium), pathT,
             langLabel.Length > 0 ? Pill(langLabel, Accent, AccentBg) : null, stat));
@@ -540,7 +564,7 @@ public static class Feed
                 var sp = new StackPanel();
                 sp.Children.Add(CodeView(preview, g, 1, verb == "appended" ? "+" : null));
                 var shown = preview.Split('\n').Length;
-                if (total > shown) { var more = T($"… {total - shown} more line(s) not shown here", 11.5, Text3); more.Margin = new Thickness(12, 0, 0, 8); sp.Children.Add(more); }
+                if (total > shown) { var more = T(Loc.F("… {0} more line(s) not shown here", total - shown), 11.5, Text3); more.Margin = new Thickness(12, 0, 0, 8); sp.Children.Add(more); }
                 inner = sp;
             }
             return new Border
@@ -559,7 +583,7 @@ public static class Feed
         var q = Js.Str(ev["query"]);
         var res = ev["results"] as JsonArray;
         if (res is not { Count: > 0 }) return Mini(fetch ? Ic.Globe : Ic.Search, fetch ? "Opened page" : "Web search", q);
-        var header = Row(Icon(fetch ? Ic.Globe : Ic.Search, 14, Blue), T(fetch ? "Opened page" : $"Web search · {res.Count} sources", 12.5, Text2, FontWeight.Medium), T(q, 12, Text3));
+        var header = Row(Icon(fetch ? Ic.Globe : Ic.Search, 14, Blue), T(fetch ? "Opened page" : Loc.F("Web search · {0} sources", res.Count), 12.5, Text2, FontWeight.Medium), T(q, 12, Text3));
         return Collapsible(header, () =>
         {
             var sp = new StackPanel { Spacing = 8 };
@@ -580,7 +604,7 @@ public static class Feed
     {
         var sp = new StackPanel { Spacing = 10 };
         var qa = Js.Str(ev["agent"]);
-        sp.Children.Add(Row(Icon(Ic.Info, 15, Amber), T(qa.Length > 0 ? $"{qa} asks" : "The agent asks", 12.5, Amber, FontWeight.SemiBold)));
+        sp.Children.Add(Row(Icon(Ic.Info, 15, Amber), T(qa.Length > 0 ? Loc.F("{0} asks", qa) : "The agent asks", 12.5, Amber, FontWeight.SemiBold)));
         sp.Children.Add(Sel(Js.Str(ev["text"]), cb.FontSize(), Text));
         if (ev["options"] is JsonArray opts && opts.Count > 0)
         {

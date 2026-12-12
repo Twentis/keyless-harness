@@ -16,33 +16,35 @@ namespace KeylessHarness.Desktop;
 /// <summary>Colours, fonts, vector icons and small control factories for the native desktop UI.</summary>
 public static class UiKit
 {
-    // ── Palette (editor-style, pure black; grey for the agent, violet for you) ──
-    public static readonly IBrush Bg = B("#000000");
-    public static readonly IBrush Side = B("#050505");
-    public static readonly IBrush Surface = B("#0C0C0C");
-    public static readonly IBrush Surface2 = B("#151515");
-    public static readonly IBrush Hover = B("#1E1E1E");
-    public static readonly IBrush Code = B("#070707");
-    public static readonly IBrush Edge = B("#1C1C1C");
-    public static readonly IBrush Edge2 = B("#2A2A2A");
-    public static readonly IBrush Text = B("#EDEDED");
-    public static readonly IBrush Text2 = B("#A3A3A3");
-    public static readonly IBrush Text3 = B("#626262");
+    // ── Palette (mutable SolidColorBrush so theme presets & CSS variables apply live) ──
+    public static readonly IBrush Bg = B("#060608");
+    public static readonly IBrush Side = B("#09090C");
+    public static readonly IBrush Surface = B("#111115");
+    public static readonly IBrush Surface2 = B("#18181E");
+    public static readonly IBrush Hover = B("#22222A");
+    public static readonly IBrush Code = B("#070709");
+    public static readonly IBrush Edge = B("#1F1F26");
+    public static readonly IBrush Edge2 = B("#2E2E38");
+    public static readonly IBrush Text = B("#F5F5F7");
+    public static readonly IBrush Text2 = B("#A1A1AD");
+    public static readonly IBrush Text3 = B("#686873");
     public static readonly IBrush Green = B("#3FD68A");
     public static readonly IBrush Blue = B("#9E9E9E");
     public static readonly IBrush Amber = B("#F5B83D");
     public static readonly IBrush Red = B("#F47272");
-    public static readonly IBrush Accent = B("#BDBDBD");      // the agent (grey)
-    public static readonly IBrush AccentHi = B("#DADADA");
-    public static readonly IBrush AccentBg = B("#121212");
-    public static readonly IBrush AccentLine = B("#333333");
-    public static readonly IBrush Violet = B("#A78BFA");      // you
-    public static readonly IBrush VioletBg = B("#0E0B18");
-    public static readonly IBrush VioletLine = B("#2A2347");
+    public static readonly IBrush Accent = B("#C3C6D7");      // primary UI accent
+    public static readonly IBrush AccentHi = B("#DCE0F0");
+    public static readonly IBrush AccentInk = B("#07080D");
+    public static readonly IBrush AccentBg = B("#14151D");
+    public static readonly IBrush AccentLine = B("#2E3142");
+    public static readonly IBrush Violet = B("#D4D6E2");      // you
+    public static readonly IBrush VioletBg = B("#12131A");
+    public static readonly IBrush VioletLine = B("#2C2E3D");
     public static readonly IBrush AmberBg = B("#1A1408");
     public static readonly IBrush AmberLine = B("#4A3A17");
     public static readonly IBrush RedBg = B("#1C0D0E");
     public static readonly IBrush RedLine = B("#562528");
+    static readonly IBrush DangerHover = B("#341A1C");
     public static readonly IBrush GreenBg = B("#08180F");
     public static readonly IBrush GreenLine = B("#1B4A33");
     public static readonly IBrush DiffAddBg = B("#0A1F12");
@@ -96,6 +98,10 @@ public static class UiKit
         public const string External = "M14 4h6v6 M20 4l-9 9 M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5";
         public const string Skip = "M5 5l9 7-9 7z M18 5v14";
         public const string Eye = "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z";
+        public const string Agent = "M9 3v2 M15 3v2 M9 19v2 M15 19v2 M3 9h2 M3 15h2 M19 9h2 M19 15h2 M6 5h12a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M9 9h6v6H9z";
+        public const string Book = "M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20";
+        public const string FileText = "M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z M14 2v4a2 2 0 0 0 2 2h4 M10 9H8 M16 13H8 M16 17H8";
+        public const string Undo = "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8 M3 3v5h5";
     }
 
     public static Control Icon(string data, double size = 16, IBrush stroke = null, double thickness = 1.8) => new Viewbox
@@ -181,7 +187,7 @@ public static class UiKit
         if (icon != null)
         {
             var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7 };
-            sp.Children.Add(Icon(icon, 14, cls == "primary" ? B("#04141A") : Text2));
+            sp.Children.Add(Icon(icon, 14, cls == "primary" ? AccentInk : Text2));
             if (!string.IsNullOrEmpty(text)) sp.Children.Add(new TextBlock { Text = Loc.T(text), VerticalAlignment = VerticalAlignment.Center });
             content = sp;
         }
@@ -266,7 +272,7 @@ public static class UiKit
     public static TextBox Input(string text = "", string watermark = "", bool password = false, bool mono = false) => new()
     {
         Text = text ?? "",
-        Watermark = watermark,
+        Watermark = Loc.T(watermark),
         PasswordChar = password ? '•' : '\0',
         FontFamily = mono ? Mono : Sans,
     };
@@ -305,8 +311,8 @@ public static class UiKit
         app.RequestedThemeVariant = ThemeVariant.Dark;
         app.Styles.Add(new FluentTheme());
         // grey instead of the system's blue accent (check boxes, focus, selection)
-        foreach (var (k, c) in new[] { ("SystemAccentColor", "#9E9E9E"), ("SystemAccentColorDark1", "#8A8A8A"), ("SystemAccentColorDark2", "#757575"), ("SystemAccentColorDark3", "#5E5E5E"),
-                                       ("SystemAccentColorLight1", "#B0B0B0"), ("SystemAccentColorLight2", "#C4C4C4"), ("SystemAccentColorLight3", "#D6D6D6") })
+        foreach (var (k, c) in new[] { ("SystemAccentColor", "#C3C6D7"), ("SystemAccentColorDark1", "#A9ADC2"), ("SystemAccentColorDark2", "#8E93AC"), ("SystemAccentColorDark3", "#6E738D"),
+                                       ("SystemAccentColorLight1", "#CFD2E0"), ("SystemAccentColorLight2", "#DCE0F0"), ("SystemAccentColorLight3", "#ECEEF7") })
             app.Resources[k] = Color.Parse(c);
         var s = new Styles();
 
@@ -342,16 +348,16 @@ public static class UiKit
 
         // primary
         Add(x => x.OfType<Button>().Class("primary"),
-            (TemplatedControl.BackgroundProperty, Accent), (TemplatedControl.ForegroundProperty, B("#04141A")),
+            (TemplatedControl.BackgroundProperty, Accent), (TemplatedControl.ForegroundProperty, AccentInk),
             (TemplatedControl.BorderThicknessProperty, new Thickness(0)), (TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
         Add(x => x.OfType<Button>().Class("primary").Class(":pointerover").Template().OfType<ContentPresenter>(),
-            (ContentPresenter.BackgroundProperty, AccentHi), (ContentPresenter.ForegroundProperty, B("#04141A")));
+            (ContentPresenter.BackgroundProperty, AccentHi), (ContentPresenter.ForegroundProperty, AccentInk));
 
         // danger
         Add(x => x.OfType<Button>().Class("danger"),
             (TemplatedControl.BackgroundProperty, RedBg), (TemplatedControl.ForegroundProperty, Red), (TemplatedControl.BorderBrushProperty, RedLine));
         Add(x => x.OfType<Button>().Class("danger").Class(":pointerover").Template().OfType<ContentPresenter>(),
-            (ContentPresenter.BackgroundProperty, B("#341A1C")), (ContentPresenter.ForegroundProperty, Red), (ContentPresenter.BorderBrushProperty, RedLine));
+            (ContentPresenter.BackgroundProperty, DangerHover), (ContentPresenter.ForegroundProperty, Red), (ContentPresenter.BorderBrushProperty, RedLine));
 
         // flat / nav / icon
         foreach (var cls in new[] { "flat", "nav", "icon", "link" })
@@ -387,6 +393,151 @@ public static class UiKit
             (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)), (TemplatedControl.PaddingProperty, new Thickness(6)));
 
         app.Styles.Add(s);
+    }
+
+    public static readonly (string id, string label)[] ThemePresetList =
+    {
+        ("keyless", "Keyless (#C3C6D7)"),
+        ("mono", "Pure Monochrome"),
+        ("slate", "Midnight Slate"),
+        ("light", "Light / Paper"),
+        ("hc", "High Contrast"),
+        ("nord", "Nord"),
+        ("catppuccin", "Catppuccin Mocha"),
+    };
+
+    static void SetBrush(IBrush b, string hex)
+    {
+        if (b is SolidColorBrush sb && TryParseColor(hex, out var c)) sb.Color = c;
+    }
+
+    static bool TryParseColor(string raw, out Color color)
+    {
+        color = default;
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        var s = raw.Trim();
+        if (s.StartsWith('#')) return Color.TryParse(s, out color);
+        var m = System.Text.RegularExpressions.Regex.Match(s, @"^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?\s*\)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!m.Success) return false;
+        byte r = (byte)Math.Clamp(int.Parse(m.Groups[1].Value), 0, 255);
+        byte g = (byte)Math.Clamp(int.Parse(m.Groups[2].Value), 0, 255);
+        byte bl = (byte)Math.Clamp(int.Parse(m.Groups[3].Value), 0, 255);
+        byte a = 255;
+        if (m.Groups[4].Success && double.TryParse(m.Groups[4].Value, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var af))
+            a = (byte)Math.Clamp((int)Math.Round(af * 255), 0, 255);
+        color = Color.FromArgb(a, r, g, bl);
+        return true;
+    }
+
+    public static bool IsLightTheme { get; private set; }
+
+    static Color MixColor(Color a, Color b, double t) => Color.FromRgb(
+        (byte)Math.Clamp((int)Math.Round(a.R + (b.R - a.R) * t), 0, 255),
+        (byte)Math.Clamp((int)Math.Round(a.G + (b.G - a.G) * t), 0, 255),
+        (byte)Math.Clamp((int)Math.Round(a.B + (b.B - a.B) * t), 0, 255));
+
+    static string HexOf(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+
+    static double LumOf(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+
+    public static Dictionary<string, string> ResolveThemeVars(string preset, string customCss = null, bool useSystemAccent = false, string systemAccentHex = null)
+    {
+        var p = (preset ?? "keyless").Trim().ToLowerInvariant();
+        var vars = p switch
+        {
+            "mono" => new Dictionary<string, string> { ["bg"] = "#000000", ["side"] = "#050506", ["panel"] = "#0C0C0E", ["panel2"] = "#161618", ["term"] = "#060607", ["hover"] = "#1F1F23", ["edge"] = "#1A1A1E", ["edge2"] = "#2B2B31", ["text"] = "#F5F5F7", ["muted"] = "#A3A3AD", ["faint"] = "#6B6B75", ["accent"] = "#F5F5F7", ["accent-hi"] = "#FFFFFF", ["accent-ink"] = "#050506", ["accent-bg"] = "#141416", ["accent-line"] = "#34343A", ["ok"] = "#3FD68A", ["warn"] = "#F5B83D", ["bad"] = "#F47272" },
+            "slate" => new Dictionary<string, string> { ["bg"] = "#0B0F17", ["side"] = "#0E141F", ["panel"] = "#141B29", ["panel2"] = "#1C2538", ["term"] = "#090D14", ["hover"] = "#243047", ["edge"] = "#1E293B", ["edge2"] = "#334155", ["text"] = "#E6EDF7", ["muted"] = "#94A3B8", ["faint"] = "#64748B", ["accent"] = "#7DD3FC", ["accent-hi"] = "#BAE6FD", ["accent-ink"] = "#08101A", ["accent-bg"] = "#102133", ["accent-line"] = "#264666", ["ok"] = "#34D399", ["warn"] = "#FBBF24", ["bad"] = "#F87171" },
+            "light" => new Dictionary<string, string> { ["bg"] = "#F6F6F8", ["side"] = "#EDEDF0", ["panel"] = "#FFFFFF", ["panel2"] = "#E6E7EC", ["term"] = "#F2F3F6", ["hover"] = "#DCDDE5", ["edge"] = "#DCDDE4", ["edge2"] = "#C5C7D2", ["text"] = "#111216", ["muted"] = "#525560", ["faint"] = "#858996", ["accent"] = "#4B5268", ["accent-hi"] = "#343949", ["accent-ink"] = "#FFFFFF", ["accent-bg"] = "#E8EAF0", ["accent-line"] = "#B7BCCB", ["ok"] = "#15803D", ["warn"] = "#B45309", ["bad"] = "#DC2626" },
+            "hc" => new Dictionary<string, string> { ["bg"] = "#000000", ["side"] = "#000000", ["panel"] = "#0A0A0A", ["panel2"] = "#161616", ["term"] = "#000000", ["hover"] = "#262626", ["edge"] = "#4A4A4A", ["edge2"] = "#7A7A7A", ["text"] = "#FFFFFF", ["muted"] = "#E4E4E7", ["faint"] = "#A1A1AA", ["accent"] = "#FFD60A", ["accent-hi"] = "#FFE44D", ["accent-ink"] = "#000000", ["accent-bg"] = "#1F1A00", ["accent-line"] = "#806B00", ["ok"] = "#4ADE80", ["warn"] = "#FACC15", ["bad"] = "#FF6B6B" },
+            "nord" => new Dictionary<string, string> { ["bg"] = "#242933", ["side"] = "#2E3440", ["panel"] = "#3B4252", ["panel2"] = "#434C5E", ["term"] = "#20242D", ["hover"] = "#4C566A", ["edge"] = "#3B4252", ["edge2"] = "#4C566A", ["text"] = "#ECEFF4", ["muted"] = "#D8DEE9", ["faint"] = "#81A1C1", ["accent"] = "#88C0D0", ["accent-hi"] = "#8FBCBB", ["accent-ink"] = "#1D222B", ["accent-bg"] = "#2C3A47", ["accent-line"] = "#4C6A7B", ["ok"] = "#A3BE8C", ["warn"] = "#EBCB8B", ["bad"] = "#BF616A" },
+            "catppuccin" => new Dictionary<string, string> { ["bg"] = "#11111B", ["side"] = "#181825", ["panel"] = "#1E1E2E", ["panel2"] = "#313244", ["term"] = "#11111B", ["hover"] = "#45475A", ["edge"] = "#313244", ["edge2"] = "#45475A", ["text"] = "#CDD6F4", ["muted"] = "#A6ADC8", ["faint"] = "#6C7086", ["accent"] = "#B4BEFE", ["accent-hi"] = "#CBA6F7", ["accent-ink"] = "#11111B", ["accent-bg"] = "#23253A", ["accent-line"] = "#4B507A", ["ok"] = "#A6E3A1", ["warn"] = "#F9E2AF", ["bad"] = "#F38BA8" },
+            _ => new Dictionary<string, string> { ["bg"] = "#060608", ["side"] = "#09090C", ["panel"] = "#111115", ["panel2"] = "#18181E", ["term"] = "#070709", ["hover"] = "#22222A", ["edge"] = "#1F1F26", ["edge2"] = "#2E2E38", ["text"] = "#F5F5F7", ["muted"] = "#A1A1AD", ["faint"] = "#686873", ["accent"] = "#C3C6D7", ["accent-hi"] = "#DCE0F0", ["accent-ink"] = "#07080D", ["accent-bg"] = "#14151D", ["accent-line"] = "#2E3142", ["ok"] = "#3FD68A", ["warn"] = "#F5B83D", ["bad"] = "#F47272" },
+        };
+
+        // Parse :root { --name: value; } overrides from customCss so Desktop mirrors Web CSS tokens
+        if (!string.IsNullOrWhiteSpace(customCss))
+        {
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(customCss, @"--([a-zA-Z0-9_-]+)\s*:\s*([^;}\r\n]+)"))
+            {
+                var k = m.Groups[1].Value.ToLowerInvariant();
+                var v = m.Groups[2].Value.Trim();
+                if (TryParseColor(v, out _)) vars[k] = v;
+            }
+        }
+
+        if (useSystemAccent)
+        {
+            var sysHex = !string.IsNullOrWhiteSpace(systemAccentHex) ? systemAccentHex : null;
+            if (sysHex == null && Application.Current?.PlatformSettings?.GetColorValues() is { } cv)
+                sysHex = HexOf(cv.AccentColor1);
+            if (!string.IsNullOrWhiteSpace(sysHex) && TryParseColor(sysHex, out var ac) && TryParseColor(vars["bg"], out var bgc))
+            {
+                var light = LumOf(bgc) > 0.55;
+                vars["accent"] = HexOf(ac);
+                vars["accent-hi"] = HexOf(MixColor(ac, light ? Colors.Black : Colors.White, 0.2));
+                vars["accent-bg"] = HexOf(MixColor(bgc, ac, light ? 0.12 : 0.16));
+                vars["accent-line"] = HexOf(MixColor(bgc, ac, 0.36));
+                vars["accent-ink"] = LumOf(ac) > 0.45 ? "#07080D" : "#FFFFFF";
+            }
+        }
+
+        return vars;
+    }
+
+    public static void ApplyTheme(string preset, string customCss = null, bool useSystemAccent = false, string systemAccentHex = null)
+    {
+        var vars = ResolveThemeVars(preset, customCss, useSystemAccent, systemAccentHex);
+
+        SetBrush(Bg, vars["bg"]);
+        SetBrush(Side, vars["side"]);
+        SetBrush(Surface, vars["panel"]);
+        SetBrush(Surface2, vars["panel2"]);
+        SetBrush(Code, vars["term"]);
+        SetBrush(Hover, vars.GetValueOrDefault("hover", vars["panel2"]));
+        SetBrush(Edge, vars.GetValueOrDefault("edge", vars.GetValueOrDefault("line", vars["panel2"])));
+        SetBrush(Edge2, vars.GetValueOrDefault("edge2", vars.GetValueOrDefault("line2", vars["faint"])));
+        SetBrush(Text, vars["text"]);
+        SetBrush(Text2, vars["muted"]);
+        SetBrush(Text3, vars["faint"]);
+        SetBrush(Accent, vars["accent"]);
+        SetBrush(AccentHi, vars.GetValueOrDefault("accent-hi", vars["accent"]));
+        SetBrush(AccentInk, vars.GetValueOrDefault("accent-ink", "#07080D"));
+        SetBrush(AccentBg, vars.GetValueOrDefault("accent-bg", vars["panel2"]));
+        SetBrush(AccentLine, vars.GetValueOrDefault("accent-line", vars["edge2"]));
+        SetBrush(Green, vars.GetValueOrDefault("ok", "#3FD68A"));
+        SetBrush(Amber, vars.GetValueOrDefault("warn", "#F5B83D"));
+        SetBrush(Red, vars.GetValueOrDefault("bad", "#F47272"));
+
+        if (TryParseColor(vars["bg"], out var bgCol))
+        {
+            IsLightTheme = LumOf(bgCol) > 0.55;
+            if (Application.Current != null)
+                Application.Current.RequestedThemeVariant = IsLightTheme ? ThemeVariant.Light : ThemeVariant.Dark;
+            SetBrush(VioletBg, IsLightTheme ? "#ECEEF3" : "#12131A");
+            SetBrush(VioletLine, IsLightTheme ? "#D0D4E0" : "#2C2E3D");
+            SetBrush(GreenBg, IsLightTheme ? "#E8F7EE" : "#08180F");
+            SetBrush(GreenLine, IsLightTheme ? "#A7DFBE" : "#1B4A33");
+            SetBrush(AmberBg, IsLightTheme ? "#FEF6E6" : "#1A1408");
+            SetBrush(AmberLine, IsLightTheme ? "#F3D399" : "#4A3A17");
+            SetBrush(RedBg, IsLightTheme ? "#FCEBEB" : "#1C0D0E");
+            SetBrush(RedLine, IsLightTheme ? "#F2B6B6" : "#562528");
+            SetBrush(DangerHover, IsLightTheme ? "#F7D4D4" : "#341A1C");
+            SetBrush(DiffAddBg, IsLightTheme ? "#E6F6EC" : "#0A1F12");
+            SetBrush(DiffDelBg, IsLightTheme ? "#FCE9E8" : "#240D10");
+            SetBrush(DiffAdd, IsLightTheme ? "#166534" : "#86DFA0");
+            SetBrush(DiffDel, IsLightTheme ? "#991B1B" : "#F59C95");
+            Syntax.ApplyPalette(IsLightTheme);
+        }
+        if (Application.Current != null && TryParseColor(vars["accent"], out var accCol))
+        {
+            Application.Current.Resources["SystemAccentColor"] = accCol;
+            Application.Current.Resources["SystemAccentColorDark1"] = MixColor(accCol, Colors.Black, 0.14);
+            Application.Current.Resources["SystemAccentColorDark2"] = MixColor(accCol, Colors.Black, 0.28);
+            Application.Current.Resources["SystemAccentColorDark3"] = MixColor(accCol, Colors.Black, 0.42);
+            Application.Current.Resources["SystemAccentColorLight1"] = MixColor(accCol, Colors.White, 0.16);
+            Application.Current.Resources["SystemAccentColorLight2"] = MixColor(accCol, Colors.White, 0.32);
+            Application.Current.Resources["SystemAccentColorLight3"] = MixColor(accCol, Colors.White, 0.48);
+        }
     }
 }
 

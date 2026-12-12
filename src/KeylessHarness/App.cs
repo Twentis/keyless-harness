@@ -46,10 +46,13 @@ public partial class App
 
     // ─────────────────────────── Arguments, config ───────────────────────────
     public Args args;
-    public string CONFIG_DIR, CONFIG_FILE, CHATS_FILE, MEMORY_FILE, RUN_FILE, USER_SKILLS, BUILTIN_SKILLS, NGROK_LOCAL;
+    public string CONFIG_DIR, CONFIG_FILE, THEME_FILE, CHATS_FILE, MEMORY_FILE, RUN_FILE, USER_SKILLS, BUILTIN_SKILLS, NGROK_LOCAL;
     public string ROOT, SHARE_DIR, UPLOAD_DIR;
     public string MODE;
     public string PUBLIC_URL;
+    public string themePreset = "keyless";
+    public bool useSystemAccent = false;
+    public double uiScale = 1.0;
     public bool showThoughts;
     /// <summary>Program notices (errors, warnings, connections) in the chat; off by default: they go to the activity log only.</summary>
     public bool systemInChat;
@@ -118,11 +121,59 @@ public partial class App
         return SAFE_CMDS.Contains(b);
     }
 
+    public string ReadThemeCss()
+    {
+        try
+        {
+            if (!File.Exists(THEME_FILE)) return "";
+            var s = File.ReadAllText(THEME_FILE);
+            return s.Length > 65536 ? s[..65536] : s;
+        }
+        catch { return ""; }
+    }
+
+    public void WriteThemeCss(string css)
+    {
+        try
+        {
+            var t = css ?? "";
+            if (t.Length > 65536) t = t[..65536];
+            if (string.IsNullOrWhiteSpace(t))
+            {
+                if (File.Exists(THEME_FILE)) File.Delete(THEME_FILE);
+            }
+            else
+            {
+                Js.WriteAllTextPrivateSync(THEME_FILE, t);
+            }
+        }
+        catch { }
+    }
+
+    public static string ReadWindowsAccent()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            static string FromAbgr(object v)
+            {
+                if (v is int iv) { var u = (uint)iv; return $"#{(u & 0xFF):X2}{((u >> 8) & 0xFF):X2}{((u >> 16) & 0xFF):X2}"; }
+                if (v is long lv) { var u = (uint)lv; return $"#{(u & 0xFF):X2}{((u >> 8) & 0xFF):X2}{((u >> 16) & 0xFF):X2}"; }
+                return null;
+            }
+            return FromAbgr(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\DWM", "AccentColor", null))
+                ?? FromAbgr(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent", "AccentColorMenu", null));
+        }
+        catch { return null; }
+    }
+
     public JsonObject CurrentSettings() => new()
     {
-        ["mode"] = MODE, ["confirmCommands"] = S.ConfirmCommands, ["confirmWrites"] = S.ConfirmWrites, ["autoSafe"] = S.AutoSafe, ["memory"] = S.Memory,
+        ["mode"] = _globalMode ?? MODE, ["confirmCommands"] = S.ConfirmCommands, ["confirmWrites"] = S.ConfirmWrites, ["autoSafe"] = S.AutoSafe, ["memory"] = S.Memory,
         ["approveTimeout"] = args.ApproveTimeout, ["waitSeconds"] = args.WaitSeconds, ["commandTimeout"] = S.CommandTimeout,
         ["allowAnywhere"] = args.AllowAnywhere, ["fullAccess"] = S.FullAccess, ["showThoughts"] = showThoughts, ["systemInChat"] = systemInChat,
+        ["themePreset"] = themePreset, ["useSystemAccent"] = useSystemAccent, ["uiScale"] = uiScale,
+        ["codeMode"] = _globalCodeMode ?? codeMode, ["readClaudeMd"] = readClaudeMd, ["defaultWorkspaceDir"] = defaultWorkspaceDir ?? "",
         ["denyPatterns"] = Js.StrArr(S.DenyPatterns), ["disabledSkills"] = Js.StrArr(S.DisabledSkills),
     };
 
@@ -130,7 +181,7 @@ public partial class App
     {
         int N(JsonNode v, int lo, int hi, int d) => (int)Math.Max(lo, Math.Min(Js.NumOr(v, d), hi));
         var mode = Js.StrOrNull(o["mode"]);
-        if (mode == "ask" || mode == "auto") MODE = mode;
+        if (mode == "ask" || mode == "auto") { _globalMode = mode; MODE = ActiveProject?.Mode is "ask" or "auto" ? ActiveProject.Mode : mode; }
         if (o.ContainsKey("fullAccess")) S.FullAccess = Js.Truthy(o["fullAccess"]);
         if (o.ContainsKey("confirmCommands")) S.ConfirmCommands = Js.Truthy(o["confirmCommands"]);
         if (o.ContainsKey("confirmWrites")) S.ConfirmWrites = Js.Truthy(o["confirmWrites"]);
@@ -142,6 +193,21 @@ public partial class App
         if (o.ContainsKey("allowAnywhere")) args.AllowAnywhere = Js.Truthy(o["allowAnywhere"]);
         if (o.ContainsKey("showThoughts")) showThoughts = Js.Truthy(o["showThoughts"]);
         if (o.ContainsKey("systemInChat")) systemInChat = Js.Truthy(o["systemInChat"]);
+        var tp = Js.StrOrNull(o["themePreset"])?.Trim();
+        if (!string.IsNullOrEmpty(tp) && tp.Length <= 40) themePreset = tp;
+        if (o.ContainsKey("useSystemAccent")) useSystemAccent = Js.Truthy(o["useSystemAccent"]);
+        if (o.ContainsKey("uiScale")) uiScale = Math.Round(Math.Max(0.75, Math.Min(Js.NumOr(o["uiScale"], 1.0), 1.50)), 2);
+        var cm = Js.StrOrNull(o["codeMode"])?.Trim().ToLowerInvariant();
+        if (cm is "off" or "hybrid" or "strict") { _globalCodeMode = cm; codeMode = ActiveProject?.CodeMode is "off" or "hybrid" or "strict" ? ActiveProject.CodeMode : cm; }
+        if (o.ContainsKey("readClaudeMd")) readClaudeMd = Js.Truthy(o["readClaudeMd"]);
+        if (o.ContainsKey("defaultWorkspaceDir"))
+        {
+            var dw = Js.Str(o["defaultWorkspaceDir"]).Trim();
+            defaultWorkspaceDir = dw.Length > 0 ? dw : null;
+            if (activeProjectId == null && (args.Window == true || !args.RootGiven) && !string.IsNullOrEmpty(CONFIG_DIR))
+                ApplyWorkspaceDir(DefaultWorkspaceDir());
+        }
+        if (o.ContainsKey("customCss") && o["customCss"] is not null) WriteThemeCss(Js.Str(o["customCss"]));
         if (o["disabledSkills"] is JsonArray ds) S.DisabledSkills = ds.Select(x => Js.Str(x)).Take(200).ToList();
         if (o["denyPatterns"] is JsonArray dp) S.DenyPatterns = dp.Select(x => Js.Str(x).Trim()).Where(x => x.Length > 0).Take(50).ToList();
         if (persist)
@@ -232,6 +298,9 @@ public partial class App
         MigrateLegacyData(home);
         CONFIG_DIR = Path.Combine(home, ".keyless");
         CONFIG_FILE = Path.Combine(CONFIG_DIR, "config.json");
+        THEME_FILE = Path.Combine(CONFIG_DIR, "theme.css");
+        PROJECTS_FILE = Path.Combine(CONFIG_DIR, "projects.json");
+        GLOBAL_INSTRUCTIONS_FILE = Path.Combine(CONFIG_DIR, "KEYLESS.md");
         CHATS_FILE = Path.Combine(CONFIG_DIR, "chats.json");
         MEMORY_FILE = Path.Combine(CONFIG_DIR, "memory.json");
         RUN_FILE = Path.Combine(CONFIG_DIR, "running.json");
@@ -243,7 +312,13 @@ public partial class App
         // Own window by default: the Windows app and the macOS keyless.app (started from Finder, no terminal).
         // The Linux desktop entry passes --window itself.
         args.Window ??= (SEA || (OperatingSystem.IsWindows() && !Terminal.TtyOut)) && (OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && ExecPath.Contains(".app/Contents/MacOS/")));
-        if (args.Window == true && !args.RootGiven) args.Root = AppRoot();
+        LoadProjects();
+        defaultWorkspaceDir = Js.StrOrNull(ReadConfig()["settings"]?["defaultWorkspaceDir"]) ?? Js.StrOrNull(ReadConfig()["defaultWorkspaceDir"]);
+        if (args.Window == true && !args.RootGiven)
+        {
+            if (ActiveProject != null && Directory.Exists(ActiveProject.Root)) args.Root = ActiveProject.Root;
+            else { activeProjectId = null; args.Root = DefaultWorkspaceDir(); }
+        }
         NGROK_TOKEN_GIVEN = !string.IsNullOrEmpty(args.NgrokToken);
         if (string.IsNullOrEmpty(args.NgrokToken)) args.NgrokToken = Js.StrOrNull(ReadConfig()["ngrokToken"]);
         // the tunnel for MCP: --tunnel / KEYLESS_TUNNEL first, then the one chosen in Settings; ngrok by default
@@ -271,6 +346,9 @@ public partial class App
         LoadOAuthState();
         LoadApiKeys();
         MODE = args.Mode;
+        _globalMode = MODE;
+        if (!string.IsNullOrEmpty(args.CodeMode)) codeMode = args.CodeMode;
+        _globalCodeMode = codeMode;
         PUBLIC_URL = args.PublicUrl;
         showThoughts = args.ShowThoughts;
         SHARE_DIR = Path.Combine(ROOT, ".keyless", "files");
@@ -283,19 +361,18 @@ public partial class App
         if (args.Has("--approve-timeout")) saved.Remove("approveTimeout");
         if (args.Has("--wait") || !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KEYLESS_WAIT_SECONDS"))) saved.Remove("waitSeconds");
         if (args.Has("--hide-thoughts")) saved.Remove("showThoughts");
+        if (args.Has("--code-mode")) saved.Remove("codeMode");
         ApplySettings(saved, false, true);
         if (args.FullAccess) S.FullAccess = true;
+        if (!string.IsNullOrEmpty(args.CodeMode)) codeMode = args.CodeMode;
+        MODE = EffectiveMode;
+        codeMode = EffectiveCodeMode;
 
         // The program's own files: the agent may read them but not change them
         PROTECTED_PATHS = (SEA ? new[] { ExecPath, CONFIG_DIR } : new[] { ExecPath, TrimSep(AppContext.BaseDirectory), CONFIG_DIR, Path.Combine(TrimSep(AppContext.BaseDirectory), "..", "..", "..") })
             .Select(p => TrimSep(Path.GetFullPath(p))).Append(TrimSep(Path.GetFullPath(BUILTIN_SKILLS))).Distinct().ToList();
 
-        SKILL_DIRS = new List<(string dir, string source)>
-        {
-            (BUILTIN_SKILLS, "built-in"),
-            (Path.Combine(ROOT, ".claude", "skills"), "project"),
-            (USER_SKILLS, "user"),
-        };
+        RebuildSkillDirs();
         LoadChats();
         LoadMemory();
         BuildTools();

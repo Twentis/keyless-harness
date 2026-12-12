@@ -22,6 +22,7 @@ public sealed class Args
     public bool? Window;
     public bool Auth, Lan, Remote;
     public bool Log = true, ShowThoughts = true, Guard = true;
+    public string CodeMode;
     public int ApproveTimeout = 75;
     public bool RootGiven;
     public readonly List<string> Given = new();
@@ -67,6 +68,8 @@ public sealed class Args
                 case "--no-log": a.Log = false; break;
                 case "--hide-thoughts": a.ShowThoughts = false; break;
                 case "--lang": a.Lang = V(); break;
+                case "--code-mode":
+                    { var cm = (V() ?? "").Trim().ToLowerInvariant(); if (cm is "off" or "hybrid" or "strict") a.CodeMode = cm; break; }
                 case "--no-guard": a.Guard = false; break;
                 case "--approve-timeout":
                     { var n = Js.NumOfString(V()); a.ApproveTimeout = (int)Math.Max(10, Math.Min(n == 0 || double.IsNaN(n) ? 75 : n, 90)); break; }
@@ -106,6 +109,7 @@ Usage: keyless [options]
   --no-ui             disable the web UI
   --hide-thoughts     do not show the agent's thoughts in the console (/think on to enable)
   --lang <en|ru>      interface language (default: the system language)
+  --code-mode <m>     MCP tool mode: off (default), hybrid (6 tools) or strict (2 tools)
   --no-log            do not save the session log to ~/.keyless/logs
   --no-guard          disable the protection against the agent disconnecting itself (not recommended)
   --approve-timeout <sec>  how long to wait for a confirmation (10–90, default 75)

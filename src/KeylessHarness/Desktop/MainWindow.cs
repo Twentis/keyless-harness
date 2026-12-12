@@ -43,6 +43,10 @@ public sealed class MainWindow : Window, IPanelHost
     readonly TextBox _input;
     readonly TextBlock _queue;
     readonly TextBlock _folder, _mode;
+    readonly TextBlock _projName, _cmLabel, _wProj, _wRoot, _wCm;
+    readonly Button _chatProjBtn, _chatAllBtn, _cmBtn;
+    readonly Border _acBox;
+    readonly StackPanel _acList;
     readonly Border _searchBox;
     readonly TextBox _search;
     readonly TextBlock _searchCount;
@@ -57,7 +61,9 @@ public sealed class MainWindow : Window, IPanelHost
     // state
     JsonObject _state = new();
     PanelSpec _panel;
-    double _fontSize = 14;
+    double _fontSize = 14, _uiScale = 1.0;
+    string _appliedThemeKey = "";
+    readonly ScaleTransform _zoom = new(1, 1);
     bool _showThoughts = true, _welcomeAsked;
     string _bannerKey = "";
     string _tunnelError;
@@ -70,8 +76,12 @@ public sealed class MainWindow : Window, IPanelHost
     readonly List<string> _pinned = new();
     readonly HashSet<string> _dismissed = new();
     readonly WrapPanel _skillChips;
-    readonly DispatcherTimer _skillTimer;
-    int _skillSeq;
+    readonly DispatcherTimer _skillTimer, _acTimer;
+    int _skillSeq, _acSeq, _acIdx;
+    bool _chatAll;
+    readonly Dictionary<string, (long t, List<(string name, bool dir, long size)> entries)> _filesCache = new();
+    sealed record AcItem(string Icon, string Label, string Desc, string Tag, string Insert, int Start, int Len, bool KeepOpen);
+    List<AcItem> _acItems = new();
     readonly Dictionary<string, Control> _approvalCards = new();
     readonly DispatcherTimer _tick;
     CancellationTokenSource _toastCts;
@@ -87,7 +97,7 @@ public sealed class MainWindow : Window, IPanelHost
     readonly List<JsonObject> _liveRecent = new();
     string _liveAction = "";
     int _spin;
-    static readonly string[] Spinner = { "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏" };
+    static readonly string[] Spinner = { "○", "◔", "◑", "◕", "●" };
     readonly TextBlock _liveSpin;
     readonly Border _stChip;
     readonly TextBlock _stChipText, _stQueue;
@@ -105,7 +115,7 @@ public sealed class MainWindow : Window, IPanelHost
     public MainWindow(KeylessHarness.App app)
     {
         _app = app;
-        Title = "keyless";
+        Title = Loc.T("keyless");
         Width = 1240; Height = 820; MinWidth = 820; MinHeight = 560;
         Background = Bg;
         Icon = UiKit.WindowIcon;
@@ -120,6 +130,12 @@ public sealed class MainWindow : Window, IPanelHost
             OpenFile = p => OpenPanel(Panels.Files(_app, this, p)),
             FontSize = () => _fontSize,
             AgentColor = AgentBrush,
+            UndoFile = id => SafeAsync(async () =>
+            {
+                var (ok, msg) = await Core.GetAsync(() => _app.UndoFileChange(id, false));
+                Toast(msg);
+                if (ok) CoreDo(() => _app.ScheduleState());
+            }),
         };
 
         // ── sidebar ──
@@ -141,15 +157,38 @@ public sealed class MainWindow : Window, IPanelHost
 
         var nav = new StackPanel { Spacing = 1, Margin = new Thickness(6, 0) };
         nav.Children.Add(NavBtn(Ic.Folder, "Files", () => OpenPanel(Panels.Files(_app, this, null))));
-        nav.Children.Add(NavBtn(Ic.Sparkle, "Skills", () => OpenPanel(Panels.Skills(_app, this))));
+        nav.Children.Add(NavBtn(Ic.Book, "Skills", () => OpenPanel(Panels.Skills(_app, this))));
+        nav.Children.Add(NavBtn(Ic.FileText, "Instructions", () => OpenPanel(Panels.Instructions(_app, this))));
         nav.Children.Add(NavBtn(Ic.Brain, "Memory", () => OpenPanel(Panels.Memory(_app, this))));
         nav.Children.Add(NavBtn(Ic.Link, "Connect an agent", ShowConnect));
         nav.Children.Add(NavBtn(Ic.Code, "API", () => OpenPanel(Panels.Api(_app, this))));
         nav.Children.Add(NavBtn(Ic.Gear, "Settings", ShowSettings));
 
-        var chatsHead = T("CHATS", 10.5, Text3, FontWeight.SemiBold);
-        chatsHead.FontFamily = Mono;
-        chatsHead.Margin = new Thickness(18, 14, 0, 6);
+        _projName = T("No Project", 12.5, Text, FontWeight.Medium);
+        var projPickBtn = new Button
+        {
+            Content = Row(Icon(Ic.Folder, 14, Accent), _projName, Icon(Ic.ChevronDown, 12, Text3)),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(10, 6),
+        };
+        projPickBtn.Classes.Add("nav");
+        projPickBtn.Click += (_, _) => Safe(() => ProjectMenu(projPickBtn));
+        var projRow = new DockPanel { Margin = new Thickness(10, 6, 10, 2) };
+        var projAddBtn = IconBtn(Ic.Plus, "Projects", () => OpenPanel(Panels.Projects(_app, this)), 14);
+        projAddBtn.Margin = new Thickness(4, 0, 0, 0);
+        DockPanel.SetDock(projAddBtn, Dock.Right);
+        projRow.Children.Add(projAddBtn);
+        projRow.Children.Add(projPickBtn);
+
+        _chatProjBtn = Btn("Project", () => Safe(() => SetChatFilter(false)), "link");
+        _chatAllBtn = Btn("All", () => Safe(() => SetChatFilter(true)), "link");
+        _chatProjBtn.FontSize = 11; _chatAllBtn.FontSize = 11;
+        var chatFilter = Row(_chatProjBtn, _chatAllBtn);
+        ((StackPanel)chatFilter).Spacing = 2;
+        var chatsHead = new DockPanel { Margin = new Thickness(14, 10, 10, 6) };
+        DockPanel.SetDock(chatFilter, Dock.Right);
+        chatsHead.Children.Add(chatFilter);
+        chatsHead.Children.Add(T("Chats", 12, Text3, FontWeight.Medium));
         _chatList = new StackPanel { Spacing = 1, Margin = new Thickness(6, 0, 6, 6) };
 
         _sideDot = new Ellipse { Width = 8, Height = 8, Fill = Text3 };
@@ -158,9 +197,10 @@ public sealed class MainWindow : Window, IPanelHost
         _sideName = T("Agent", 13, Text, FontWeight.Medium);
         agentInfo.Children.Add(_sideName);
         agentInfo.Children.Add(Row(_sideDot, _sideStatus));
+        var agentBadge = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(7), Background = Surface2, BorderBrush = Edge2, BorderThickness = new Thickness(1), Child = Icon(Ic.Agent, 15, Accent) };
         var agentBtn = new Button
         {
-            Content = Row(AppIcon(28), agentInfo),
+            Content = Row(agentBadge, agentInfo),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Left,
             Padding = new Thickness(10, 8),
@@ -171,7 +211,7 @@ public sealed class MainWindow : Window, IPanelHost
         agentBtn.Click += (_, _) => Safe(ShowAgent);
 
         var sideDock = new DockPanel();
-        foreach (var (c, d) in new (Control, Dock)[] { (brand, Dock.Top), (newChat, Dock.Top), (nav, Dock.Top), (chatsHead, Dock.Top), (agentBtn, Dock.Bottom) })
+        foreach (var (c, d) in new (Control, Dock)[] { (brand, Dock.Top), (newChat, Dock.Top), (nav, Dock.Top), (projRow, Dock.Top), (chatsHead, Dock.Top), (agentBtn, Dock.Bottom) })
         { DockPanel.SetDock(c, d); sideDock.Children.Add(c); }
         sideDock.Children.Add(new ScrollViewer { Content = _chatList });
         _sidebar = new Border { Width = 256, Background = Side, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 1, 0), Child = sideDock };
@@ -211,6 +251,9 @@ public sealed class MainWindow : Window, IPanelHost
         // ── banner, feed, welcome ──
         _banner = new ContentControl { Margin = new Thickness(24, 12, 24, 0), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Stretch };
         _feed = new StackPanel { Spacing = 10, Margin = new Thickness(24, 16, 24, 24), MaxWidth = 860 };
+        _wProj = T("No Project", 11.5, Text, FontWeight.Medium);
+        _wRoot = T("—", 11.5, Text3); _wRoot.FontFamily = Mono;
+        _wCm = T("off", 11.5, Text, FontWeight.Medium);
         _feedScroll = new ScrollViewer { Content = _feed, IsVisible = false };
         _welcome = BuildWelcome();
         var feedArea = new Grid();
@@ -244,9 +287,11 @@ public sealed class MainWindow : Window, IPanelHost
         _skillChips = new WrapPanel { Margin = new Thickness(12, 8, 12, 0), IsVisible = false };
         _skillTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(280) };
         _skillTimer.Tick += (_, _) => { _skillTimer.Stop(); SafeAsync(UpdateSkillPreview); };
-        _input.TextChanged += (_, _) => { _skillTimer.Stop(); _skillTimer.Start(); };
+        _acTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
+        _acTimer.Tick += (_, _) => { _acTimer.Stop(); SafeAsync(UpdateAc); };
+        _input.TextChanged += (_, _) => { _skillTimer.Stop(); _skillTimer.Start(); _acTimer.Stop(); _acTimer.Start(); };
         _queue = T("", 11.5, Text3);
-        var send = new Button { Content = Icon(Ic.Send, 16, B("#0E0E10"), 2.2), Width = 34, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(17) };
+        var send = new Button { Content = Icon(Ic.Send, 16, AccentInk, 2.2), Width = 34, Height = 34, Padding = new Thickness(0), CornerRadius = new CornerRadius(10) };
         send.Classes.Add("primary");
         ToolTip.SetTip(send, "Send (Enter)");
         send.Click += (_, _) => Safe(SendComposer);
@@ -255,17 +300,21 @@ public sealed class MainWindow : Window, IPanelHost
         _targetBtn.FontFamily = Mono;
         ToolTip.SetTip(_targetBtn, "Who gets your message. You can also write @name or @all in the text");
         _targetBtn.Click += (_, _) => Safe(TargetMenu);
-        var skillBtn = IconBtn(Ic.Sparkle, "Skills: pick one for this message (fitting skills are added by themselves)", null);
+        var skillBtn = IconBtn(Ic.Book, "Skills & workflows (/): pick one for this message", null);
         skillBtn.Click += (_, _) => SafeAsync(() => SkillsMenu(skillBtn));
+        _cmLabel = T("MCP", 11.5, Text2);
+        _cmBtn = new Button { Content = Row(Icon(Ic.Code, 13, Accent), _cmLabel), Padding = new Thickness(8, 3) };
+        _cmBtn.Classes.Add("flat");
+        ToolTip.SetTip(_cmBtn, "Code Mode status (open Settings)");
+        _cmBtn.Click += (_, _) => Safe(ShowSettings);
         var tools = new DockPanel { Margin = new Thickness(8, 2, 8, 8) };
         var right = Row(_queue, send);
         DockPanel.SetDock(right, Dock.Right);
         tools.Children.Add(right);
-        tools.Children.Add(Row(IconBtn(Ic.Attach, "Attach files (or drop them here)", () => SafeAsync(PickFiles)), skillBtn, _targetBtn, Pill("/ skills · MCP", Text3, Brushes.Transparent)));
-        var promptMark = T("❯", 15, Violet, FontWeight.Bold);
-        promptMark.FontFamily = Mono;
+        tools.Children.Add(Row(IconBtn(Ic.Attach, "Attach files (or drop them here)", () => SafeAsync(PickFiles)), skillBtn, _targetBtn, _cmBtn));
+        var promptMark = Icon(Ic.Chevron, 14, Accent);
         promptMark.VerticalAlignment = VerticalAlignment.Top;
-        promptMark.Margin = new Thickness(14, 11, 4, 0);
+        promptMark.Margin = new Thickness(14, 14, 4, 0);
         var inputRow = new DockPanel();
         DockPanel.SetDock(promptMark, Dock.Left);
         inputRow.Children.Add(promptMark);
@@ -281,12 +330,20 @@ public sealed class MainWindow : Window, IPanelHost
         modeBtn.Classes.Add("link");
         modeBtn.Click += (_, _) => Safe(ShowSettings);
 
+        _acList = new StackPanel { Spacing = 1 };
+        _acBox = new Border
+        {
+            IsVisible = false, Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4),
+            Child = new ScrollViewer { MaxHeight = 220, Content = _acList },
+        };
         var box = new Border
         {
             Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
             Child = new StackPanel { Children = { _chips, _skillChips, inputRow, tools } },
         };
         var composer = new StackPanel { Margin = new Thickness(24, 0, 24, 14), MaxWidth = 860, Spacing = 6 };
+        composer.Children.Add(_acBox);
         composer.Children.Add(box);
 
         var bottom = new StackPanel { Children = { _live, _approvals, composer } };
@@ -306,8 +363,8 @@ public sealed class MainWindow : Window, IPanelHost
         work.Children.Add(_livePane.Root);
 
         // ── status bar ──
-        _stChipText = T("OFFLINE", 10.5, B("#04141A"), FontWeight.Bold);
-        _stChipText.FontFamily = Mono;
+        _stChipText = T("Offline", 11, AccentInk, FontWeight.SemiBold);
+        _stChipText.FontFamily = Sans;
         _stChip = new Border { Background = Text3, Padding = new Thickness(10, 0), Child = _stChipText };
         _stQueue = T("", 11, Text3);
         _stQueue.FontFamily = Mono;
@@ -356,7 +413,6 @@ public sealed class MainWindow : Window, IPanelHost
         {
             Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24),
-            BoxShadow = BoxShadows.Parse("0 20 60 0 #A0000000"),
             Child = sheetDock,
         };
         var backdrop = new Border { Background = Backdrop };
@@ -378,7 +434,7 @@ public sealed class MainWindow : Window, IPanelHost
         root.Children.Add(layout);
         root.Children.Add(_overlay);
         root.Children.Add(_toast);
-        Content = root;
+        Content = new LayoutTransformControl { LayoutTransform = _zoom, Child = root };
         Opened += (_, _) => Loc.Walk(this); // the window also gets its text from UiKit.T, this catches the rest
 
         // drag & drop files
@@ -512,9 +568,38 @@ public sealed class MainWindow : Window, IPanelHost
         if (force || nearBottom) Dispatcher.UIThread.Post(() => _feedScroll.ScrollToEnd(), DispatcherPriority.Background);
     }
 
+    void SetScale(double scale, bool persist)
+    {
+        var s = Math.Round(Math.Clamp(scale, 0.75, 1.50), 2);
+        if (Math.Abs(s - _uiScale) > 0.001)
+        {
+            _uiScale = s;
+            _zoom.ScaleX = s;
+            _zoom.ScaleY = s;
+        }
+        if (persist)
+        {
+            CoreDo(() => _app.ApplySettings(new JsonObject { ["uiScale"] = s }, true));
+            Toast($"{Loc.T("Scale")} {(int)Math.Round(s * 100)}%");
+        }
+    }
+
     void ApplyState(JsonObject s)
     {
         _state = s;
+        var stSettings = s["settings"] as JsonObject;
+        var tp = Js.Str(stSettings?["themePreset"], "keyless");
+        var usa = Js.Truthy(stSettings?["useSystemAccent"]);
+        var sa = Js.Str(s["systemAccent"], "");
+        var css = Js.Str(s["customCss"], "");
+        var tk = $"{tp}\n{usa}\n{sa}\n{css}";
+        if (tk != _appliedThemeKey)
+        {
+            _appliedThemeKey = tk;
+            UiKit.ApplyTheme(tp, css, usa, sa);
+            DarkTitleBar();
+        }
+        if (stSettings?["uiScale"] is not null) SetScale(Js.NumOr(stSettings["uiScale"], 1.0), false);
         var approvals = s["approvals"] as JsonArray ?? new JsonArray();
         var oauthApprovals = s["oauthApprovals"] as JsonArray ?? new JsonArray();
         var uiApprovals = new JsonArray();
@@ -535,9 +620,19 @@ public sealed class MainWindow : Window, IPanelHost
         _dot.Fill = color; _sideDot.Fill = color;
         _status.Text = Loc.T(label); _sideStatus.Text = Loc.T(label);
         _stChip.Background = color;
-        _stChipText.Text = st switch { "listening" => "● " + Loc.T("LISTENING"), "working" => "● " + Loc.T("WORKING"), "approval" => "● " + Loc.T("CONFIRM"), _ => "○ " + Loc.T("OFFLINE") };
+        _stChipText.Text = st switch { "listening" => Loc.T("Listening"), "working" => Loc.T("Working"), "approval" => Loc.T("Confirm"), _ => Loc.T("Offline") };
         ApplyTeam(s["team"] as JsonObject);
         foreach (var p in _panes) { p.SetAgentState(label, color); p.SetApprovals(approvals); p.SetTeam(s["team"] as JsonObject); }
+
+        var activeProj = s["activeProject"] as JsonObject;
+        var pName = activeProj != null ? Js.Str(activeProj["name"]) : Loc.T("No Project");
+        _projName.Text = pName;
+        var cmVal = Js.Str(activeProj?["codeMode"], Js.Str(stSettings?["codeMode"], "off"));
+        _cmLabel.Text = cmVal == "strict" ? "MCP · Strict" : cmVal == "hybrid" ? "MCP · Hybrid" : "MCP";
+        _wProj.Text = pName;
+        _wRoot.Text = Js.Str(s["root"], "—");
+        _wCm.Text = cmVal;
+        SetChatFilter(_chatAll, false);
 
         var chats = s["chats"] as JsonArray;
         var chatId = Js.Str(s["chat"]);
@@ -560,14 +655,14 @@ public sealed class MainWindow : Window, IPanelHost
         _queue.Text = q > 0 ? Loc.F("{0} waiting", q) : "";
         _stQueue.Text = q > 0 ? Loc.F("queue {0}", q) : "";
         var root = Js.Str(s["root"]);
-        var leaf = System.IO.Path.GetFileName(root.TrimEnd('\\', '/'));
-        _folder.Text = string.IsNullOrEmpty(leaf) ? root : leaf;
+        _folder.Text = activeProj != null ? Js.Str(activeProj["name"]) : Loc.T("No Project");
+        ToolTip.SetTip(_folder, root);
         _mode.Text = Loc.T(Js.Truthy(s["fullAccess"]) ? "Full access" : Js.Str(s["mode"]) == "auto" ? "No confirmations" : "Asks before changes");
 
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
         SyncApprovals(uiApprovals);
         RenderBanner();
-        Title = uiApprovals.Count > 0 ? "Confirmation needed — keyless" : "keyless";
+        Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — keyless") : Loc.T("keyless");
 
         if (!_welcomeAsked && Js.Str(s["bearer"]).Length > 0)
         {
@@ -587,8 +682,9 @@ public sealed class MainWindow : Window, IPanelHost
     {
         var tunnel = Js.Truthy(_state["tunnel"]);
         var hasTok = Js.Truthy(_state["hasNgrokToken"]);
+        var prov = Js.Str(_state["tunnelProvider"], "ngrok");
         var online = Js.Str(_state["agentState"], "offline") != "offline";
-        var key = online ? "online" : _tunnelError != null ? "err:" + _tunnelError : tunnel ? "ready" : !hasTok ? "token" : "starting";
+        var key = online ? "online" : _tunnelError != null ? "err:" + _tunnelError : tunnel ? "ready" : (prov == "ngrok" && !hasTok) ? "token" : "starting";
         if (key == _bannerKey) return;
         _bannerKey = key;
         _banner.Content = key switch
@@ -597,7 +693,7 @@ public sealed class MainWindow : Window, IPanelHost
             "ready" => Banner(Ic.Link, Text2, Surface, Edge, "This PC is reachable. Add it to your AI agent as a custom MCP server and tell the agent to connect.",
                 Btn("Connection details", ShowConnect, "primary"), Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)))),
             "token" => TokenBanner(),
-            "starting" => Banner(Ic.Activity, Amber, AmberBg, AmberLine, "Starting the ngrok tunnel…"),
+            "starting" => Banner(Ic.Activity, Amber, AmberBg, AmberLine, prov == "ngrok" ? "Starting the ngrok tunnel…" : "Starting the tunnel…"),
             _ => Banner(Ic.Alert, Red, RedBg, RedLine, _tunnelError,
                 Btn("Retry", () => { _tunnelError = null; _bannerKey = ""; CoreDo(_app.RestartTunnel); RenderBanner(); }), Btn("Settings", ShowSettings)),
         };
@@ -646,65 +742,118 @@ public sealed class MainWindow : Window, IPanelHost
 
     Control BuildWelcome()
     {
-        var sp = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 520, Margin = new Thickness(24) };
-        var ic = AppIcon(72); ic.HorizontalAlignment = HorizontalAlignment.Center;
-        sp.Children.Add(ic);
-        var h = T("keyless", 26, Text, FontWeight.SemiBold); h.HorizontalAlignment = HorizontalAlignment.Center;
-        sp.Children.Add(h);
-        var sub = T("Give your AI agent hands on this PC: files, terminal, the web. Free, over MCP.", 13.5, Text2, wrap: true);
-        sub.TextAlignment = TextAlignment.Center;
-        sp.Children.Add(sub);
-        var steps = new StackPanel { Spacing = 8, Margin = new Thickness(0, 8, 0, 0) };
+        var sp = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 540, Margin = new Thickness(24) };
+        var wsCard = new StackPanel { Spacing = 8 };
+        var wsTop = new DockPanel();
+        var wsBadges = Row(
+            new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = _wProj },
+            new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = Row(T("Code Mode:", 11.5, Text3), _wCm) });
+        DockPanel.SetDock(wsBadges, Dock.Right);
+        wsTop.Children.Add(wsBadges);
+        wsTop.Children.Add(Row(AppIcon(28), T("keyless-harness", 18, Text, FontWeight.SemiBold)));
+        wsCard.Children.Add(wsTop);
+        wsCard.Children.Add(_wRoot);
+        wsCard.Children.Add(T("Give your AI agent hands on this PC: files, terminal, the web. Free, over MCP.", 13, Text2, wrap: true));
+        var steps = new StackPanel { Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
         string[] lines =
         {
-            "Paste a free ngrok authtoken (banner above or Settings).",
+            "Configure a tunnel (ngrok token, Cloudflare, Tailscale or Auto) in Settings.",
             "In your AI agent's settings add a custom MCP server with the details from “Connect an agent”.",
             "Paste the agent prompt into its instructions and say “Connect to keyless and listen to me”. Then write here.",
         };
         for (int i = 0; i < lines.Length; i++)
         {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("30,*") };
-            var n = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), Background = Surface2, Child = T((i + 1).ToString(), 11.5, Text, FontWeight.SemiBold) };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("26,*") };
+            var n = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(6), Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), Child = T((i + 1).ToString(), 11, Text2, FontWeight.SemiBold) };
             ((TextBlock)n.Child).HorizontalAlignment = HorizontalAlignment.Center;
             n.VerticalAlignment = VerticalAlignment.Top;
             g.Children.Add(n);
-            var tx = T(lines[i], 13, Text2, wrap: true);
+            var tx = T(lines[i], 12.5, Text2, wrap: true);
             Grid.SetColumn(tx, 1);
             g.Children.Add(tx);
             steps.Children.Add(g);
         }
-        sp.Children.Add(Card(steps, Surface, Edge, 16, 12));
-        var btns = Row(Btn("Connect an agent", ShowConnect, "primary", Ic.Link), Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy));
+        wsCard.Children.Add(steps);
+        sp.Children.Add(Card(wsCard, Surface, Edge, 16, 12));
+        var btns = Row(
+            Btn("Connect an agent", ShowConnect, "primary", Ic.Link),
+            Btn("Projects", () => OpenPanel(Panels.Projects(_app, this)), null, Ic.Folder),
+            Btn("Instructions", () => OpenPanel(Panels.Instructions(_app, this)), null, Ic.FileText),
+            Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy));
         ((StackPanel)btns).HorizontalAlignment = HorizontalAlignment.Center;
         sp.Children.Add(btns);
         return sp;
     }
 
-    // ───────────── chats & approvals ─────────────
+    // ───────────── projects, chat filter, autocomplete & approvals ─────────────
+    void SetChatFilter(bool all, bool rerender = true)
+    {
+        _chatAll = all;
+        _chatProjBtn.Foreground = !all ? Accent : Text3;
+        _chatAllBtn.Foreground = all ? Accent : Text3;
+        if (rerender) RenderChats(_state["chats"] as JsonArray, Js.Str(_state["chat"]));
+    }
+
+    void ProjectMenu(Control anchor)
+    {
+        var sp = new StackPanel { Width = 280 };
+        var fly = new Flyout { Content = sp, Placement = PlacementMode.RightEdgeAlignedTop };
+        var cur = Js.Str(_state["activeProjectId"]);
+        void AddProj(string label, string id)
+        {
+            var on = (id ?? "") == cur;
+            var b = new Button
+            {
+                Content = Row(Icon(Ic.Folder, 13, on ? Accent : Text3), T(label, 12.5, on ? Text : Text2, on ? FontWeight.SemiBold : FontWeight.Normal)),
+                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6),
+            };
+            b.Classes.Add("nav");
+            if (on) b.Classes.Add("active");
+            b.Click += (_, _) => SafeAsync(async () =>
+            {
+                fly.Hide();
+                var r = await Core.Get(() => _app.SwitchProject(id));
+                if (r.ok) Toast(id == null ? "Switched to No Project" : Loc.F("Switched to {0}", label)); else Toast(r.error);
+            });
+            sp.Children.Add(b);
+        }
+        AddProj(Loc.T("No Project"), null);
+        foreach (var p in (_state["projects"] as JsonArray ?? new JsonArray()).OfType<JsonObject>())
+            AddProj(Js.Str(p["name"]), Js.Str(p["id"]));
+        sp.Children.Add(Hr(4, 4));
+        sp.Children.Add(Btn("Manage projects…", () => { fly.Hide(); OpenPanel(Panels.Projects(_app, this)); }, "nav", Ic.Plus));
+        fly.ShowAt(anchor);
+    }
+
     string _chatsKey = "";
     void RenderChats(JsonArray chats, string active)
     {
-        var key = active + "|" + (chats == null ? "" : string.Join("|", chats.Select(c => Js.Str(Js.Get(c, "id")) + ":" + Js.Str(Js.Get(c, "title")))));
+        var ap = Js.Str(_state["activeProjectId"]);
+        var projs = (_state["projects"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToDictionary(p => Js.Str(p["id"]), p => Js.Str(p["name"]));
+        var filtered = (chats ?? new JsonArray()).OfType<JsonObject>().Where(c => _chatAll || Js.Str(c["projectId"]) == ap).ToList();
+        var key = _chatAll + "|" + ap + "|" + active + "|" + string.Join("|", filtered.Select(c => Js.Str(c["id"]) + ":" + Js.Str(c["title"])));
         if (key == _chatsKey) return;
         _chatsKey = key;
         _chatList.Children.Clear();
-        if (chats == null) return;
-        foreach (var c in chats)
+        foreach (var c in filtered)
         {
-            var id = Js.Str(Js.Get(c, "id"));
-            var title = Js.Str(Js.Get(c, "title"), "New chat");
+            var id = Js.Str(c["id"]);
+            var pid = Js.Str(c["projectId"]);
+            var title = Js.Str(c["title"], "New chat");
             var on = id == active;
             var d = new DockPanel();
+            var ptag = _chatAll ? Pill(pid.Length > 0 ? projs.GetValueOrDefault(pid, "project") : "No Project", Text3) : null;
             var acts = Row(
+                ptag,
                 IconBtn(Ic.Pencil, "Rename", () => OpenPanel(Panels.Prompt(this, "Rename chat", title, v => CoreDo(() => _app.RenameChat(id, v)))), 13),
-                IconBtn(Ic.Trash, "Delete", () => OpenPanel(Panels.Confirm(this, "Delete chat", $"Delete “{title}”? This can't be undone.", "Delete", () => CoreDo(() => _app.DeleteChat(id)))), 13));
+                IconBtn(Ic.Trash, "Delete", () => OpenPanel(Panels.Confirm(this, "Delete chat", Loc.F("Delete “{0}”? This can't be undone.", title), "Delete", () => CoreDo(() => _app.DeleteChat(id)))), 13));
             ((StackPanel)acts).Spacing = 0;
             foreach (var b in ((StackPanel)acts).Children.OfType<Button>()) { b.Width = 26; b.Height = 26; }
             acts.IsVisible = on;
             DockPanel.SetDock(acts, Dock.Right);
             d.Children.Add(acts);
             d.Children.Add(T(title, 13, on ? Text : Text2, on ? FontWeight.Medium : FontWeight.Normal));
-            var btn = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 5, 4, 5), MinHeight = 34 };
+            var btn = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 5, 4, 5), MinHeight = 32 };
             btn.Classes.Add("nav");
             if (on) btn.Classes.Add("active");
             btn.PointerEntered += (_, _) => acts.IsVisible = true;
@@ -754,7 +903,107 @@ public sealed class MainWindow : Window, IPanelHost
     // ───────────── composer ─────────────
     void OnInputKey(object sender, KeyEventArgs e)
     {
+        if (_acBox.IsVisible && _acItems.Count > 0)
+        {
+            if (e.Key == Key.Down) { _acIdx = (_acIdx + 1) % _acItems.Count; RenderAc(); e.Handled = true; return; }
+            if (e.Key == Key.Up) { _acIdx = (_acIdx - 1 + _acItems.Count) % _acItems.Count; RenderAc(); e.Handled = true; return; }
+            if (e.Key == Key.Tab || (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))) { ApplyAc(_acItems[_acIdx]); e.Handled = true; return; }
+            if (e.Key == Key.Escape) { HideAc(); e.Handled = true; return; }
+        }
         if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) { e.Handled = true; Safe(SendComposer); }
+    }
+
+    void HideAc() { _acBox.IsVisible = false; _acItems.Clear(); }
+    void RenderAc()
+    {
+        if (_acItems.Count == 0) { HideAc(); return; }
+        _acIdx = Math.Clamp(_acIdx, 0, _acItems.Count - 1);
+        _acList.Children.Clear();
+        for (int i = 0; i < _acItems.Count; i++)
+        {
+            var it = _acItems[i];
+            var on = i == _acIdx;
+            var d = new DockPanel();
+            if (it.Tag.Length > 0) { var pill = Pill(it.Tag, Text3); DockPanel.SetDock(pill, Dock.Right); d.Children.Add(pill); }
+            d.Children.Add(Row(Icon(it.Icon, 13, on ? Accent : Text3), T(it.Label, 12.5, on ? Text : Text2, on ? FontWeight.Medium : FontWeight.Normal), it.Desc.Length > 0 ? T(it.Desc, 11.5, Text3) : null));
+            var b = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 5) };
+            b.Classes.Add("nav"); if (on) b.Classes.Add("active");
+            b.Click += (_, _) => Safe(() => ApplyAc(it));
+            _acList.Children.Add(b);
+        }
+        _acBox.IsVisible = true;
+    }
+    void ApplyAc(AcItem it)
+    {
+        var t = _input.Text ?? "";
+        var s = Math.Clamp(it.Start, 0, t.Length);
+        var e = Math.Clamp(it.Start + it.Len, s, t.Length);
+        var ins = it.Insert + (it.KeepOpen ? "" : " ");
+        _input.Text = t[..s] + ins + t[e..];
+        _input.CaretIndex = s + ins.Length;
+        if (it.KeepOpen) SafeAsync(UpdateAc); else HideAc();
+        _input.Focus();
+    }
+    async Task UpdateAc()
+    {
+        var seq = ++_acSeq;
+        var text = _input.Text ?? "";
+        var caret = Math.Clamp(_input.CaretIndex, 0, text.Length);
+        var head = text[..caret];
+        var slashM = System.Text.RegularExpressions.Regex.Match(head, @"^/([^\s]*)$");
+        if (slashM.Success)
+        {
+            var q = slashM.Groups[1].Value.ToLowerInvariant();
+            var items = await Core.Get(() =>
+            {
+                var res = new List<AcItem>();
+                foreach (var node in _app.WorkflowsSnapshot().OfType<JsonObject>())
+                {
+                    var n = Js.Str(node["name"]);
+                    if (q.Length == 0 || n.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        res.Add(new AcItem(Ic.FileText, "/" + n, Js.Str(node["description"]), "workflow", "/" + n, 0, caret, false));
+                }
+                foreach (var sk in _app.LoadSkills().Values.Where(x => x.Enabled))
+                {
+                    if (q.Length == 0 || sk.Name.Contains(q, StringComparison.OrdinalIgnoreCase))
+                        res.Add(new AcItem(Ic.Book, "/" + sk.Name, sk.Description ?? "", "skill", "/" + sk.Name, 0, caret, false));
+                }
+                foreach (var cmd in new[] { "status", "compact", "reset", "new", "jobs" })
+                    if (q.Length == 0 || cmd.Contains(q)) res.Add(new AcItem(Ic.Terminal, "/" + cmd, "", "cmd", "/" + cmd, 0, caret, false));
+                return res.Take(10).ToList();
+            });
+            if (seq != _acSeq) return;
+            _acItems = items; _acIdx = 0; RenderAc(); return;
+        }
+        var atM = System.Text.RegularExpressions.Regex.Match(head, @"(?:^|\s)@([^\s]*)$");
+        if (atM.Success)
+        {
+            var tok = atM.Groups[1].Value;
+            var start = caret - tok.Length - 1;
+            var sl = tok.LastIndexOf('/');
+            var dir = sl >= 0 ? (tok[..sl] is { Length: > 0 } dd ? dd : ".") : ".";
+            var q = (sl >= 0 ? tok[(sl + 1)..] : tok);
+            var prefix = sl >= 0 ? tok[..(sl + 1)] : "";
+            var ents = await Core.Get(() =>
+            {
+                var key = (_app.ROOT ?? "") + "|" + dir;
+                if (_filesCache.TryGetValue(key, out var c) && Js.Now() - c.t < 8000) return c.entries;
+                try
+                {
+                    var j = _app.UiListDir(dir);
+                    var list = (j["entries"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()
+                        .Select(x => (name: Js.Str(x["name"]), dir: Js.Truthy(x["dir"]), size: (long)Js.NumOr(x["size"], 0))).ToList();
+                    _filesCache[key] = (Js.Now(), list);
+                    return list;
+                }
+                catch { return new List<(string name, bool dir, long size)>(); }
+            });
+            if (seq != _acSeq) return;
+            _acItems = ents.Where(e => q.Length == 0 || e.name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(10)
+                .Select(e => new AcItem(e.dir ? Ic.Folder : Ic.Code, prefix + e.name + (e.dir ? "/" : ""), e.dir ? "folder" : KeylessHarness.App.FmtSize(e.size), e.dir ? "dir" : "file", "@" + prefix + e.name + (e.dir ? "/" : ""), start, caret - start, e.dir)).ToList();
+            _acIdx = 0; RenderAc(); return;
+        }
+        HideAc();
     }
 
     void ApplyTeam(JsonObject team)
@@ -766,8 +1015,8 @@ public sealed class MainWindow : Window, IPanelHost
         _targetBtn.IsVisible = _team;
         ((TextBlock)_targetBtn.Content).Text = "→ " + (_target ?? Js.Str(team?["lead"], "lead"));
         var online = agents.Count(a => Js.Str(Js.Get(a, "state"), "offline") != "offline");
-        _sideName.Text = _team ? $"Team · {agents.Count} agents" : "Agent";
-        if (_team) _sideStatus.Text = $"{online} online · {_status.Text}";
+        _sideName.Text = _team ? Loc.F("Team · {0} agents", agents.Count) : Loc.T("Agent");
+        if (_team) _sideStatus.Text = Loc.F("{0} online · {1}", online, _status.Text);
     }
 
     void TargetMenu()
@@ -784,7 +1033,7 @@ public sealed class MainWindow : Window, IPanelHost
             sp.Children.Add(b);
         }
         var lead = Js.Str(team?["lead"], "lead");
-        Item($"{lead} (lead) — default", null, AgentBrush(lead) ?? Accent);
+        Item(Loc.F("{0} (lead) — default", lead), null, AgentBrush(lead) ?? Accent);
         foreach (var a in team?["agents"] as JsonArray ?? new JsonArray())
         {
             var n = Js.Str(Js.Get(a, "name"));
@@ -818,8 +1067,9 @@ public sealed class MainWindow : Window, IPanelHost
             {
                 var files = paths.Count > 0 ? _app.AttachedFiles(Js.StrArr(paths)) : null;
                 var skill = _app.SkillOfLine(text);
-                if (text.StartsWith("/") && skill == null) { _app.HandleCommand(text, "desktop"); return (true, (string)null); }
-                return await _app.SendUserMessage(text, "desktop", files is { Count: > 0 } ? files : null, skill, pinned, exclude);
+                var wf = skill == null ? _app.ExpandWorkflowCommand(text) : null;
+                if (text.StartsWith("/") && skill == null && wf == null) { _app.HandleCommand(text, "desktop"); return (true, (string)null); }
+                return await _app.SendUserMessage(wf ?? text, "desktop", files is { Count: > 0 } ? files : null, skill, pinned, exclude);
             });
             if (!ok && !string.IsNullOrEmpty(err)) Toast(err);
         });
@@ -836,7 +1086,7 @@ public sealed class MainWindow : Window, IPanelHost
         {
             var all = _app.LoadSkills();
             var l = text.Trim().Length == 0 && pinned.Count == 0 && files.Count == 0 ? new List<(string name, bool auto, string why)>() : _app.SkillsFor(text, files, pinned, dismissed);
-            return (l, l.ToDictionary(x => x.name, x => all.TryGetValue(x.name, out var s) ? (s.Title ?? s.Name, s.Icon ?? "✦") : (x.name, "✦")));
+            return (l, l.ToDictionary(x => x.name, x => all.TryGetValue(x.name, out var s) ? (s.Title ?? s.Name, "/") : (x.name, "/")));
         });
         if (seq != _skillSeq) return;
         _skillChips.Children.Clear();
@@ -850,7 +1100,7 @@ public sealed class MainWindow : Window, IPanelHost
                 SafeAsync(UpdateSkillPreview);
             }, 11);
             x.Width = 20; x.Height = 20;
-            var label = T($"{icon} {title}", 12, auto ? Text2 : Text, FontWeight.Medium);
+            var label = T($"{icon}{title}", 12, auto ? Text2 : Text, FontWeight.Medium);
             var row = Row(label, auto ? T("auto", 10.5, Text3) : null, x);
             ((StackPanel)row).Spacing = 5;
             var chip = new Border
@@ -858,7 +1108,7 @@ public sealed class MainWindow : Window, IPanelHost
                 Background = auto ? Surface2 : AccentBg, BorderBrush = auto ? Edge2 : AccentLine, BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 2, 3, 2), Margin = new Thickness(0, 0, 6, 4), Child = row,
             };
-            ToolTip.SetTip(chip, auto ? $"Added by itself because of: {why}" : "You added this skill");
+            ToolTip.SetTip(chip, auto ? Loc.F("Added by itself because of: {0}", why) : Loc.T("You added this skill"));
             _skillChips.Children.Add(chip);
         }
         _skillChips.IsVisible = list.Count > 0;
@@ -884,7 +1134,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (_attached.Count >= 10) { Toast("Up to 10 files per message"); break; }
             var fi = new FileInfo(p);
             if (!fi.Exists) continue;
-            if (fi.Length > 20 * 1024 * 1024) { Toast($"{fi.Name} is larger than 20 MB"); continue; }
+            if (fi.Length > 20 * 1024 * 1024) { Toast(Loc.F("{0} is larger than 20 MB", fi.Name)); continue; }
             var data = Convert.ToBase64String(await File.ReadAllBytesAsync(p));
             var r = await Core.GetAsync(() => _app.SaveUpload(new JsonObject { ["name"] = fi.Name, ["data"] = data }));
             _attached.Add((Js.Str(r["path"]), Js.Str(r["name"]), (long)Js.NumOr(r["size"], 0)));
@@ -913,16 +1163,28 @@ public sealed class MainWindow : Window, IPanelHost
 
     async Task SkillsMenu(Control anchor)
     {
-        var skills = await Core.Get(() => _app.LoadSkills().Values.Where(s => s.Enabled).Select(s => (s.Name, s.Description, s.Title, s.Icon, s.Mode)).ToList());
+        var (skills, wfs) = await Core.Get(() => (
+            _app.LoadSkills().Values.Where(s => s.Enabled).Select(s => (s.Name, s.Description, s.Title, s.Mode)).ToList(),
+            _app.WorkflowsSnapshot().OfType<JsonObject>().Select(w => (Name: Js.Str(w["name"]), Desc: Js.Str(w["description"]))).ToList()));
         var sp = new StackPanel { Width = 360 };
-        var hint = T("Skills that fit your message are added by themselves. Pick one here to add it anyway.", 11.5, Text3, wrap: true);
+        var hint = T("Skills that fit your message are added by themselves. Pick a skill or workflow here, or type / in the box.", 11.5, Text3, wrap: true);
         hint.Margin = new Thickness(10, 4, 10, 6);
         sp.Children.Add(hint);
         Flyout fly = null;
-        foreach (var (name, desc, title, icon, mode) in skills)
+        foreach (var (wname, wdesc) in wfs)
         {
             var c = new StackPanel { Spacing = 1 };
-            c.Children.Add(Row(T((icon ?? "✦") + " " + (title ?? name), 13, Text, FontWeight.Medium), mode == "auto" ? Pill("auto", Text3) : null, _pinned.Contains(name) ? Pill("added", Green) : null));
+            c.Children.Add(Row(T("/" + wname, 13, Text, FontWeight.Medium), Pill("workflow", Accent, AccentBg)));
+            if (!string.IsNullOrEmpty(wdesc)) c.Children.Add(T(wdesc, 11.5, Text3));
+            var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6) };
+            b.Classes.Add("nav");
+            b.Click += (_, _) => Safe(() => { fly?.Hide(); _input.Text = "/" + wname + " " + (_input.Text ?? ""); _input.CaretIndex = _input.Text.Length; _input.Focus(); });
+            sp.Children.Add(b);
+        }
+        foreach (var (name, desc, title, mode) in skills)
+        {
+            var c = new StackPanel { Spacing = 1 };
+            c.Children.Add(Row(T("/" + (title ?? name), 13, Text, FontWeight.Medium), mode == "auto" ? Pill("auto", Text3) : null, _pinned.Contains(name) ? Pill("added", Green) : null));
             if (!string.IsNullOrEmpty(desc)) c.Children.Add(T(desc, 11.5, Text3));
             var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6) };
             b.Classes.Add("nav");
@@ -936,7 +1198,7 @@ public sealed class MainWindow : Window, IPanelHost
             });
             sp.Children.Add(b);
         }
-        if (skills.Count == 0) sp.Children.Add(T("No skills are switched on.", 12.5, Text3));
+        if (skills.Count == 0 && wfs.Count == 0) sp.Children.Add(T("No skills are switched on.", 12.5, Text3));
         var manage = Btn("Manage skills", () => { fly?.Hide(); OpenPanel(Panels.Skills(_app, this)); }, "nav", Ic.Gear);
         manage.Margin = new Thickness(0, 4, 0, 0);
         sp.Children.Add(manage);
@@ -1003,7 +1265,7 @@ public sealed class MainWindow : Window, IPanelHost
             ctrl.IsVisible = vis;
             if (vis && q.Length > 0) hits++;
         }
-        _searchCount.Text = q.Length > 0 ? $"{hits} found" : "";
+        _searchCount.Text = q.Length > 0 ? Loc.F("{0} found", hits) : "";
     }
 
     void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; }
@@ -1016,6 +1278,9 @@ public sealed class MainWindow : Window, IPanelHost
         else if (ctrl && e.Key == Key.N) { CoreDo(() => _app.NewChat(null)); e.Handled = true; }
         else if (ctrl && e.Key == Key.OemComma) { ShowSettings(); e.Handled = true; }
         else if (ctrl && e.Key == Key.J) { SetLive(!_liveOn); e.Handled = true; }
+        else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add)) { SetScale(_uiScale + 0.1, true); e.Handled = true; }
+        else if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract)) { SetScale(_uiScale - 0.1, true); e.Handled = true; }
+        else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0)) { SetScale(1.0, true); e.Handled = true; }
     }
 
     // ───────────── panels ─────────────
@@ -1066,11 +1331,12 @@ public sealed class MainWindow : Window, IPanelHost
     {
         if (string.IsNullOrEmpty(text)) return;
         if (!Dispatcher.UIThread.CheckAccess()) { UiKit.Ui(() => Toast(text)); return; }
+        var msg = Loc.T(text);
         _toastCts?.Cancel();
         var cts = _toastCts = new CancellationTokenSource();
-        _toastText.Text = text;
+        _toastText.Text = msg;
         _toast.IsVisible = true;
-        DispatcherTimer.RunOnce(() => { if (!cts.IsCancellationRequested) _toast.IsVisible = false; }, TimeSpan.FromMilliseconds(Math.Clamp(text.Length * 60, 1800, 6000)));
+        DispatcherTimer.RunOnce(() => { if (!cts.IsCancellationRequested) _toast.IsVisible = false; }, TimeSpan.FromMilliseconds(Math.Clamp(msg.Length * 60, 1800, 6000)));
     }
 
     // ───────────── live pane ─────────────
@@ -1128,13 +1394,13 @@ public sealed class MainWindow : Window, IPanelHost
         var type = Js.Str(ev["type"]);
         var a = type switch
         {
-            "thought" => "thinking",
-            "tool" => Js.Str(ev["name"]) is { Length: > 0 } n ? n.Replace('_', ' ') : "",
+            "thought" => Loc.T("thinking"),
+            "tool" => Js.Str(ev["name"]) is { Length: > 0 } n ? Loc.T(n.Replace('_', ' ')) : "",
             "command" => "$ " + Short(Js.Str(ev["command"])),
-            "file" => Js.Str(ev["action"]) == "read" ? "reading " + Short(Js.Str(ev["path"])) : Js.Str(ev["verb"]) + " " + Short(Js.Str(ev["path"])),
-            "search" => Js.Str(ev["kind"]) == "fetch" ? "reading a web page" : "searching the web",
-            "agent" => "writing a reply",
-            "user" => "reading your message",
+            "file" => Js.Str(ev["action"]) == "read" ? Loc.F("reading {0}", Short(Js.Str(ev["path"]))) : Loc.T(Js.Str(ev["verb"])) + " " + Short(Js.Str(ev["path"])),
+            "search" => Js.Str(ev["kind"]) == "fetch" ? Loc.T("reading a web page") : Loc.T("searching the web"),
+            "agent" => Loc.T("writing a reply"),
+            "user" => Loc.T("reading your message"),
             _ => null,
         };
         if (a != null) _liveAction = a;
@@ -1158,9 +1424,9 @@ public sealed class MainWindow : Window, IPanelHost
         if (h == IntPtr.Zero) return;
         try
         {
-            int on = 1;
+            int on = IsLightTheme ? 0 : 1;
             if (DwmSetWindowAttribute(h, 20, ref on, 4) != 0) DwmSetWindowAttribute(h, 19, ref on, 4); // dark caption (Win10 2004+ / older builds)
-            int caption = 0x00000000; // COLORREF 0x00BBGGRR → #000000 (Windows 11)
+            int caption = Bg is SolidColorBrush sb ? (sb.Color.B << 16) | (sb.Color.G << 8) | sb.Color.R : 0x00000000;
             DwmSetWindowAttribute(h, 35, ref caption, 4);
         }
         catch { }

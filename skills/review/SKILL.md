@@ -1,7 +1,6 @@
 ---
 name: review
 title: Code review
-icon: 🔍
 description: Review code changes for real bugs, security problems and missing tests before they are committed or merged
 triggers: ревью, проверь код, посмотри код, посмотри изменения, проверь изменения, code review, review, pull request, merge request, перед мерж, re:\bpr\b, re:\bmr\b
 ---

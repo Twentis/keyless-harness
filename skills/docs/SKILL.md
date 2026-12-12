@@ -1,7 +1,6 @@
 ---
 name: docs
 title: Documentation
-icon: 📄
 description: Write or update a README, documentation, docstrings or a changelog that is accurate, short and useful to a newcomer
 triggers: документац, readme, ридми, задокументир, опиши проект, опиши как, инструкци по установк, changelog, docstring, комментари к код, documentation, document this, write docs, docs, jsdoc, api docs
 files: README*, CHANGELOG*, *.md

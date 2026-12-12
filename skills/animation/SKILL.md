@@ -1,7 +1,6 @@
 ---
 name: animation
 title: Animation
-icon: 🎞
 description: Make a 2D or 3D animation with Python (matplotlib, Manim or Blender) and render it to MP4 or GIF
 triggers: анимац, анимир, ролик, видео, гифк, gif, mp4, manim, matplotlib анимац, render video, animation, animate, video
 files: *.mp4, *.gif

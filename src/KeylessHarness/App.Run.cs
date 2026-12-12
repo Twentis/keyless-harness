@@ -98,6 +98,7 @@ public partial class App
             default:
                 var sk = SkillOfLine(line);
                 if (sk != null) _ = SendUserMessage(line, source, null, sk);
+                else if (ExpandWorkflowCommand(line) is { } wfText) _ = SendUserMessage(wfText, source);
                 else Sys("warn", $"Unknown command /{cmd}. /help lists the commands.");
                 break;
         }

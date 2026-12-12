@@ -350,11 +350,14 @@ public partial class App
         var lines = text.Split('\n');
         var preview = string.Join("\n", lines.Take(15)) + (lines.Length > 15 ? $"\n… (+{lines.Length - 15} lines)" : "");
         await Approve($"{(append ? "Append to file" : exists ? "Overwrite file" : "Create file")} {abs}", preview, "write");
+        var chgId = RecordFileSnapshot(abs, append ? "append" : exists ? "overwrite" : "create");
         Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
         if (append) await File.AppendAllTextAsync(abs, text, Js.Utf8); else await File.WriteAllTextAsync(abs, text, Js.Utf8);
         var bytes = Js.Utf8.GetByteCount(text);
         AutoClaim(abs);
-        Emit("file", new JsonObject { ["action"] = "write", ["verb"] = append ? "appended" : exists ? "overwritten" : "created", ["path"] = Rel(abs), ["info"] = FmtSize(bytes), ["preview"] = string.Join("\n", CodePreview(lines)), ["lines"] = lines.Length });
+        var ev = new JsonObject { ["action"] = "write", ["verb"] = append ? "appended" : exists ? "overwritten" : "created", ["path"] = Rel(abs), ["info"] = FmtSize(bytes), ["preview"] = string.Join("\n", CodePreview(lines)), ["lines"] = lines.Length };
+        if (chgId != null) ev["changeId"] = chgId;
+        Emit("file", ev);
         return new ToolResult($"OK: {abs} ({bytes} bytes)");
     }
 
@@ -373,11 +376,13 @@ public partial class App
         if (count > 1 && !replaceAll) throw new Exception($"old_string occurs {count} times. Add context to make it unique, or set replace_all: true.");
         var diff = string.Join("\n", oldS.Split('\n').Take(10).Select(l => "- " + l).Concat(newS.Split('\n').Take(10).Select(l => "+ " + l)));
         await Approve($"Edit file {abs}{(replaceAll ? $" ({count} replacements)" : "")}", diff, "write");
+        var chgId = RecordFileSnapshot(abs, "edit");
         var updated = replaceAll ? text.Replace(oldS, newS, StringComparison.Ordinal) : ReplaceFirst(text, oldS, newS);
         await File.WriteAllTextAsync(abs, updated, Js.Utf8);
         var fullDiff = string.Join("\n", DiffSide("-", oldS, 150).Concat(DiffSide("+", newS, 150)));
         AutoClaim(abs);
         var ev = new JsonObject { ["action"] = "edit", ["verb"] = "edited", ["path"] = Rel(abs), ["info"] = $"{(replaceAll ? count : 1)} replacement(s)", ["diff"] = fullDiff };
+        if (chgId != null) ev["changeId"] = chgId;
         if (!replaceAll) ev["line"] = text[..text.IndexOf(oldS, StringComparison.Ordinal)].Split('\n').Length;
         Emit("file", ev);
         return new ToolResult($"OK: {abs}, replacements: {(replaceAll ? count : 1)}");
@@ -500,9 +505,12 @@ public partial class App
             if (fullDiff.Count < 400) { fullDiff.AddRange(DiffSide("-", o, 60)); fullDiff.AddRange(DiffSide("+", n, 60)); }
         }
         await Approve($"Apply {edits.Count} edits to {abs}", string.Join("\n", diff.Take(40)), "write");
+        var chgId = RecordFileSnapshot(abs, "multi_edit");
         await File.WriteAllTextAsync(abs, text, Js.Utf8);
         AutoClaim(abs);
-        Emit("file", new JsonObject { ["action"] = "edit", ["verb"] = "edited", ["path"] = Rel(abs), ["info"] = $"{edits.Count} edits", ["diff"] = string.Join("\n", fullDiff) });
+        var mev = new JsonObject { ["action"] = "edit", ["verb"] = "edited", ["path"] = Rel(abs), ["info"] = $"{edits.Count} edits", ["diff"] = string.Join("\n", fullDiff) };
+        if (chgId != null) mev["changeId"] = chgId;
+        Emit("file", mev);
         return new ToolResult($"OK: {abs}, edits: {edits.Count}");
     }
 
@@ -514,6 +522,7 @@ public partial class App
         if (!isDir && !File.Exists(from)) throw new Exception($"Not found: {from}");
         if (File.Exists(to) || Directory.Exists(to)) throw new Exception($"Already exists: {to}");
         await Approve($"Move {from}", $"to {to}", "write");
+        if (!isDir) { RecordFileSnapshot(from, "move_from"); RecordFileSnapshot(to, "move_to"); }
         Directory.CreateDirectory(Path.GetDirectoryName(to)!);
         if (isDir) Directory.Move(from, to); else File.Move(from, to);
         Emit("file", new JsonObject { ["action"] = "write", ["verb"] = "moved", ["path"] = Rel(to), ["info"] = $"from {Rel(from)}" });
@@ -530,8 +539,11 @@ public partial class App
         if (dir && !recursive) throw new Exception("This is a directory: to delete it with its contents set recursive: true");
         CheckClaim(abs);
         await Approve($"DELETE {(dir ? "directory" : "file")} {abs}", recursive && dir ? "with all its contents, no recycle bin" : "no recycle bin", "command");
+        var chgId = !dir ? RecordFileSnapshot(abs, "delete") : null;
         if (dir) Directory.Delete(abs, true); else File.Delete(abs);
-        Emit("file", new JsonObject { ["action"] = "write", ["verb"] = "deleted", ["path"] = Rel(abs), ["info"] = dir ? "directory" : FmtSize(((FileInfo)st).Length) });
+        var dev = new JsonObject { ["action"] = "write", ["verb"] = "deleted", ["path"] = Rel(abs), ["info"] = dir ? "directory" : FmtSize(((FileInfo)st).Length) };
+        if (chgId != null) dev["changeId"] = chgId;
+        Emit("file", dev);
         return new ToolResult($"Deleted: {abs}");
     }
 

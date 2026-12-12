@@ -1,7 +1,6 @@
 ---
 name: commit
 title: Commit
-icon: ⎇
 description: Commit the current changes to git in clean, focused commits with clear messages, after checking what is being committed
 triggers: коммит, закоммит, закомить, commit, git commit, сохрани в git, сохрани изменения в гит
 ---

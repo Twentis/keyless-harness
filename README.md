@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml)
 
-**An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and tools. No provider account or model API key is required. OAuth-capable MCP clients can sign in through a browser and get access after you approve the request in keyless.
+**An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and Windows UI automation tools. No provider account or model API key is required. OAuth-capable MCP clients can sign in through a browser and get access after you approve the request in keyless.
 
 ```
 You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI agent (MCP)
@@ -10,19 +10,21 @@ You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI
 
 ## What it does
 
-- **MCP server on your PC** — the agent works with real files and a real terminal, not a sandbox.
+- **MCP server on your PC** — 46 Windows tools (59 schemas across platforms) for files, git, images, terminal commands, HTTP/web, and apps.
 - **Any provider or client** — connect through MCP; the harness itself needs no keys.
-- **Desktop, web and console** — an Avalonia window, a local web UI and a console mode.
-- **Tunnels** — ngrok, Cloudflare or Tailscale; LAN pairing with a one-time code.
-- **OAuth for MCP clients** — browser sign-in with explicit approval in keyless; no Bearer token to copy/paste. Manual Bearer links remain available.
-- **Tools and skills** — built-in tool schemas and `skills/` prompts; a bridge for Blender and Roblox Studio.
-- **Multi-agent** — several agents can share one harness; `team_*` tools coordinate claims and messages.
-- **Local data** — settings, chats and logs live in `~/.keyless`.
-- **English and Russian** — `--lang ru`, `KEYLESS_LANG` or the `lang` setting; a Russian system starts in Russian.
+- **Projects & No Project** — starts clean in `~/.keyless/workspace` (`No Project`, customizable), or switch between configured project folders with per-project confirmation/Code Mode overrides and isolated chat lists (`Project` / `All`).
+- **Global & project instructions** — edit `~/.keyless/KEYLESS.md`, workspace/project `KEYLESS.md`, optional `CLAUDE.md` / `AGENTS.md` compatibility, `.keyless/rules/*.md`, and reusable `.keyless/workflows/*.md` invoked with `/name` + `@file` autocomplete.
+- **Code Mode (`off` / `hybrid` / `strict`)** — shrink MCP tool schemas down to `search_tools` and `execute_code` (Python AST sandbox) or keep core chat tools in `hybrid` mode.
+- **File snapshots & undo** — every file edit/create/delete saves a reversible snapshot (`list_changes` / `undo_change` or one-click `Undo` in the chat & live panel).
+- **Desktop UI automation** — built-in `agent_desktop` tool (UI Automation via `@refs`, zero screenshots) plus 12 built-in `skills/` prompts (including `agent-desktop` and `unslop`).
+- **Desktop, web and console** — native Avalonia window, local web UI, and console mode. Switch presets (`keyless`, `mono`, `slate`, `light`, `hc`, `nord`, `catppuccin`), custom palette swatches, Windows system accent tint, custom CSS (`~/.keyless/theme.css`), and zoom (`Ctrl+-` / `Ctrl+=` / `Ctrl+0`).
+- **Tunnels & OAuth** — ngrok, Cloudflare Tunnel, Tailscale Funnel, or Automatic selection; OAuth 2.1 browser sign-in with explicit approval in keyless, plus LAN pairing codes and Bearer tokens.
+- **Multi-agent** — several agents can share one harness; `team_*` tools coordinate roles, task boards, claims and messages.
+- **English and Russian** — `--lang en|ru`, `KEYLESS_LANG` or the `lang` setting; Russian OS environments start in Russian.
 
 ## Localization
 
-The interface (web UI, desktop window, console, `--help`) is translated by one dictionary, `src/KeylessHarness/Resources/ru.json` (`"English": "Русский"`). Add a key there and the string is translated everywhere it is used; nothing else to wire. The language is picked from `--lang`, `KEYLESS_LANG`, the `lang` setting, or the system locale.
+The interface (web UI, desktop window, console, `--help`) is translated by one dictionary, `src/KeylessHarness/Resources/ru.json` (`"English": "Русский"`). Add a key there and the string is translated everywhere it is used. The language is picked from `--lang`, `KEYLESS_LANG`, the `lang` setting, or the system locale.
 
 ## MCP OAuth sign-in
 
@@ -33,16 +35,24 @@ Use a trusted HTTPS tunnel for remote access. The local loopback URL is also sup
 ## Requirements
 
 - [.NET 8 SDK](https://dot.net) to run from source. Release builds are self-contained.
-- Optional: `ngrok` (downloaded automatically on first use if missing) and an ngrok authtoken for a public tunnel.
+- Optional: Python 3 (`python` / `py`) if enabling Code Mode (`--code-mode hybrid|strict`).
+- Optional: `ngrok` (downloaded automatically on first use if missing), `cloudflared`, or Tailscale for public tunnels.
 
 ## Install the release build
 
-`keyless-setup.exe` installs for the current user into `%LOCALAPPDATA%\Programs\keyless` (no administrator rights). `keyless.exe` alone works too: it is one self-contained file.
+Download from [GitHub Releases](https://github.com/Twentis/keyless-harness/releases):
+- `keyless-setup.exe` installs for the current user into `%LOCALAPPDATA%\Programs\keyless` (no administrator rights).
+- `keyless.exe` works standalone as a single self-contained binary.
+- macOS / Linux bundles (`keyless-<rid>.tar.gz`, `-app.tar.gz` / `-desktop.tar.gz`) are attached to releases as well.
 
 ## Run from source
 
 ```bash
-dotnet run --project src/KeylessHarness -- --root D:\projects\my-app
+# Default clean workspace (~/.keyless/workspace, No Project)
+dotnet run --project src/KeylessHarness
+
+# Or open directly in a folder with hybrid Code Mode
+dotnet run --project src/KeylessHarness -- --root D:\projects\my-app --code-mode hybrid
 ```
 
 Common flags:
@@ -50,13 +60,16 @@ Common flags:
 | Flag | Meaning |
 |---|---|
 | `--root <dir>` | folder the agent may work in |
+| `--code-mode <m>` | MCP tool exposure: `off` (default), `hybrid` (6 tools), or `strict` (2 tools) |
 | `--no-open` | do not open the web UI |
 | `--lan` | allow devices on the same Wi-Fi (one-time code) |
+| `--tunnel <name>` | tunnel provider: `ngrok`, `cloudflare`, or `tailscale` |
 | `--no-ui` | disable the web UI |
 | `--no-tunnel` | do not publish the MCP server |
 | `--port <n>` | local port (default 8787) |
 | `--auto` | no confirmations |
 | `--allow-anywhere` | access the whole disk |
+| `--lang <en\|ru>` | interface language |
 | `--window` / `--no-window` | force desktop window / console mode |
 
 Run `--help` for the full list.
@@ -87,7 +100,7 @@ dotnet test
 | `src/KeylessHarness` | the app: MCP server, tools, web UI server, tunnels, bridge, desktop UI |
 | `src/KeylessHarness.Core` | shared JSON/text helpers |
 | `src/KeylessHarness/Web` | embedded web UI (`ui.html`) |
-| `src/KeylessHarness/Resources` | agent prompt and MCP tool schemas |
+| `src/KeylessHarness/Resources` | agent prompt, MCP tool schemas, Russian dictionary, Code Mode worker |
 | `skills/` | built-in skills, embedded into the binary |
 | `tests/KeylessHarness.Tests` | xUnit tests |
 | `tools/KeylessHarness.Build` | release builds and installers |
@@ -99,4 +112,4 @@ MIT. See [LICENSE](LICENSE).
 
 ## History
 
-Keyless Harness is a rework of the `notion-code` 1.0.1 codebase (C#/.NET 8).
+See [CHANGELOG.md](CHANGELOG.md). Keyless Harness began as a rework of the `notion-code` 1.0.1 codebase (C#/.NET 8).

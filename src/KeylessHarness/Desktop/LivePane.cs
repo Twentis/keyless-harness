@@ -33,7 +33,7 @@ public sealed class LiveHost
 public sealed class LivePane
 {
     const int STREAM = 0, TERM = 1, CODE = 2, WEB = 3, PLAN = 4, TEAM = 5, NTABS = 6;
-    static readonly string[] TabNames = { "stream", "terminal", "code", "web", "plan", "team" };
+    static readonly string[] TabNames = { "Stream", "Terminal", "Code", "Web", "Plan", "Team" };
     static readonly string[] TabIcons = { Ic.Activity, Ic.Terminal, Ic.Code, Ic.Globe, Ic.Check, Ic.Layers };
 
     public readonly Control Root;
@@ -63,7 +63,7 @@ public sealed class LivePane
         // ── header ──
         _stateDot = new Ellipse { Width = 7, Height = 7, Fill = Text3 };
         _stateText = T("idle", 11, Text3); _stateText.FontFamily = Mono;
-        var title = T("AGENT · LIVE", 11, Text2, FontWeight.SemiBold); title.FontFamily = Mono;
+        var title = T("Agent live", 12, Text2, FontWeight.SemiBold);
         var menu = IconBtn(Ic.More, "Options", null, 14);
         menu.Flyout = OptionsMenu();
         var actions = Row(
@@ -123,15 +123,15 @@ public sealed class LivePane
 
     Flyout OptionsMenu()
     {
-        var follow = new CheckBox { Content = "Follow the agent (switch tabs by itself)", IsChecked = Follow };
+        var follow = new CheckBox { Content = Loc.T("Follow the agent (switch tabs by itself)"), IsChecked = Follow };
         follow.IsCheckedChanged += (_, _) => Follow = follow.IsChecked == true;
-        var typing = new CheckBox { Content = "Typing animation", IsChecked = true };
+        var typing = new CheckBox { Content = Loc.T("Typing animation"), IsChecked = true };
         typing.IsCheckedChanged += (_, _) => Safe(() =>
         {
             var on = typing.IsChecked == true;
             foreach (var v in AllViews()) { v.Animate = on; if (!on) v.Flush(); }
         });
-        var auto = new CheckBox { Content = "Open this pane when the agent starts working", IsChecked = AutoOpen };
+        var auto = new CheckBox { Content = Loc.T("Open this pane when the agent starts working"), IsChecked = AutoOpen };
         auto.IsCheckedChanged += (_, _) => { AutoOpen = auto.IsChecked == true; AutoOpenChanged?.Invoke(AutoOpen); };
         _autoBox = auto;
         var sp = new StackPanel { Spacing = 4, Width = 320, Margin = new Thickness(6) };
@@ -182,7 +182,8 @@ public sealed class LivePane
     {
         var typing = AllViews().Any(v => v.IsTyping);
         var running = _terms.Count(t => t.Running);
-        _stateText.Text = typing ? Loc.T("typing…") : running > 0 ? $"{_agentLabel} · {running} " + Loc.T("running") : _agentLabel;
+        var lbl = Loc.T(_agentLabel);
+        _stateText.Text = typing ? Loc.T("typing…") : running > 0 ? $"{lbl} · {running} " + Loc.T("running") : lbl;
         _stateText.Foreground = typing ? Accent : _agentColor == Text3 ? Text3 : Text2;
         _stateDot.Fill = typing ? Accent : _agentColor;
     }
@@ -201,7 +202,12 @@ public sealed class LivePane
             var aid = Js.Str(Js.Get(a, "aid"));
             if (_approvalCards.ContainsKey(aid)) continue;
             var sp = new StackPanel { Spacing = 8 };
-            sp.Children.Add(Row(Icon(Ic.Shield, 14, Amber), T(Js.Str(Js.Get(a, "title")), 12.5, UiKit.Text, FontWeight.SemiBold, true)));
+            var hdr = new DockPanel();
+            var shield = Icon(Ic.Shield, 14, Amber); shield.Margin = new Thickness(0, 2, 8, 0); shield.VerticalAlignment = VerticalAlignment.Top;
+            DockPanel.SetDock(shield, Dock.Left);
+            hdr.Children.Add(shield);
+            hdr.Children.Add(T(Js.Str(Js.Get(a, "title")), 12.5, UiKit.Text, FontWeight.SemiBold, true));
+            sp.Children.Add(hdr);
             var det = Js.Str(Js.Get(a, "details"));
             if (det.Length > 0) sp.Children.Add(Card(new ScrollViewer { MaxHeight = 110, Content = Sel(det, 11.5, Text2, mono: true) }, Code, Edge, 8, 6));
             var btns = new WrapPanel();
@@ -224,7 +230,7 @@ public sealed class LivePane
         ClearQuestion();
         var sp = new StackPanel { Spacing = 8 };
         var asker = Js.Str(ev["agent"]);
-        sp.Children.Add(Row(Icon(Ic.Info, 14, Amber), T(asker.Length > 0 ? $"{asker} asks" : "The agent asks", 12, Amber, FontWeight.SemiBold)));
+        sp.Children.Add(Row(Icon(Ic.Info, 14, Amber), T(asker.Length > 0 ? Loc.F("{0} asks", asker) : "The agent asks", 12, Amber, FontWeight.SemiBold)));
         sp.Children.Add(T(Js.Str(ev["text"]), 12.5, UiKit.Text, wrap: true));
         if (ev["options"] is JsonArray opts && opts.Count > 0)
         {
@@ -347,11 +353,11 @@ public sealed class LivePane
                 { var src = Js.Str(ev["source"]); s.Line(); s.Text(src.StartsWith("api:") ? $"❯ API · {src[4..]} " : "❯ you ", Violet, bold: true); s.Text(Time(ev), Text3); }
                 s.Line(); s.Text(Js.Str(ev["text"]), UiKit.Text);
                 if (ev["files"] is JsonArray uf && uf.Count > 0) { s.Line(); s.Text("  + " + string.Join(", ", uf.Select(f => Js.Str(Js.Get(f, "name")))), Text3); }
-                if (ev["skills"] is JsonArray us && us.Count > 0) { s.Line(); s.Text("  ✦ " + string.Join(", ", us.Select(x => Js.Str(Js.Get(x, "name")) + (Js.Truthy(Js.Get(x, "auto")) ? " (auto)" : ""))), Syntax.Meta); }
+                if (ev["skills"] is JsonArray us && us.Count > 0) { s.Line(); s.Text("  / " + string.Join(", ", us.Select(x => Js.Str(Js.Get(x, "name")) + (Js.Truthy(Js.Get(x, "auto")) ? " (" + Loc.T("auto") + ")" : ""))), Syntax.Meta); }
                 break;
             case "agent":
                 Gap();
-                s.Line(); s.Text("◆ " + (who.Length > 0 ? who : "agent") + " ", who.Length > 0 ? AgentColor(who) ?? Accent : Accent, bold: true); s.Text(Time(ev), Text3);
+                s.Line(); s.Text("◆ " + (who.Length > 0 ? who : Loc.T("agent")) + " ", who.Length > 0 ? AgentColor(who) ?? Accent : Accent, bold: true); s.Text(Time(ev), Text3);
                 Markdown(Js.Str(ev["text"]));
                 break;
             case "thought":
@@ -388,32 +394,32 @@ public sealed class LivePane
             case "command_end":
                 {
                     var code = (int)Js.NumOr(ev["exit"], 0); var killed = Js.Truthy(ev["killed"]); var ok = code == 0 && !killed;
-                    s.Line(); s.Text(ok ? $"✓ exit 0 · {Js.Str(ev["secs"], "0")} s" : $"✗ exit {code}{(killed ? " · timeout" : "")} · {Js.Str(ev["secs"], "0")} s", ok ? Green : Red);
+                    s.Line(); s.Text(ok ? Loc.F("✓ exit 0 · {0} s", Js.Str(ev["secs"], "0")) : Loc.F("✗ exit {0}", code) + (killed ? " · " + Loc.T("timeout") : "") + Loc.F(" · {0} s", Js.Str(ev["secs"], "0")), ok ? Green : Red);
                     break;
                 }
             case "file":
                 {
                     var read = Js.Str(ev["action"]) == "read"; var info = Js.Str(ev["info"]);
-                    s.Line(); Tag(); s.Text(read ? "· " : "✎ ", read ? Text3 : Amber); s.Text(Js.Str(ev["verb"], "file") + " ", read ? Text3 : Text2); s.Text(Js.Str(ev["path"]), read ? Text2 : UiKit.Text, bold: !read);
+                    s.Line(); Tag(); s.Text(read ? "· " : "✎ ", read ? Text3 : Amber); s.Text(Loc.T(Js.Str(ev["verb"], "file")) + " ", read ? Text3 : Text2); s.Text(Js.Str(ev["path"]), read ? Text2 : UiKit.Text, bold: !read);
                     if (info.Length > 0) s.Text("  " + info, Text3);
                     break;
                 }
             case "search":
                 {
                     var fetch = Js.Str(ev["kind"]) == "fetch";
-                    s.Line(); Tag(); s.Text("⌕ ", Blue); s.Text(fetch ? "opened " : "web search ", Text2); s.Text(Js.Str(ev["query"]), Syntax.Str);
-                    if (!fetch && ev["results"] is JsonArray res) s.Text($"  {res.Count} sources", Text3);
+                    s.Line(); Tag(); s.Text("⌕ ", Blue); s.Text(Loc.T(fetch ? "opened" : "web search") + " ", Text2); s.Text(Js.Str(ev["query"]), Syntax.Str);
+                    if (!fetch && ev["results"] is JsonArray res) s.Text("  " + Loc.F("{0} sources", res.Count), Text3);
                     break;
                 }
             case "job":
                 {
                     var st = Js.Str(ev["status"]);
-                    s.Line(); s.Text($"⧉ job #{Js.Str(ev["jid"])} ", Blue);
-                    s.Text(st == "started" ? Js.Str(ev["command"]) : st == "killed" ? "stopped" : $"finished, exit {Js.Str(ev["exitCode"])}", Text2);
+                    s.Line(); s.Text("⧉ " + Loc.F("job #{0}", Js.Str(ev["jid"])) + " ", Blue);
+                    s.Text(st == "started" ? Js.Str(ev["command"]) : st == "killed" ? Loc.T("stopped") : Loc.F("finished, exit {0}", Js.Str(ev["exitCode"])), Text2);
                     break;
                 }
             case "memory":
-                s.Line(); s.Text(Js.Str(ev["action"]) == "add" ? "+ remembered: " : "− forgot: ", Syntax.Meta); s.Text(Js.Slice(Js.Str(ev["text"]), 0, 200), Text2);
+                s.Line(); s.Text((Js.Str(ev["action"]) == "add" ? "+ " + Loc.T("Remembered") : "− " + Loc.T("Forgot")) + ": ", Syntax.Meta); s.Text(Js.Slice(Js.Str(ev["text"]), 0, 200), Text2);
                 break;
             case "question":
                 Gap();
@@ -421,19 +427,19 @@ public sealed class LivePane
                 if (ev["options"] is JsonArray opts && opts.Count > 0) { s.Line(); s.Text("  " + string.Join("  ", opts.Select(o => $"[{Js.Str(o)}]")), Amber); }
                 break;
             case "attachment":
-                s.Line(); s.Text("⇩ shared ", Blue); s.Text(Js.Str(ev["name"]), UiKit.Text);
+                s.Line(); s.Text("⇩ " + Loc.T("shared") + " ", Blue); s.Text(Js.Str(ev["name"]), UiKit.Text);
                 break;
             case "preview":
-                s.Line(); s.Text("▣ page ready ", Blue); s.Text(Js.Str(ev["path"]), UiKit.Text);
+                s.Line(); s.Text("▣ " + Loc.T("page ready") + " ", Blue); s.Text(Js.Str(ev["path"]), UiKit.Text);
                 break;
             case "approval":
-                s.Line(); s.Text("⚑ needs your confirmation: ", Amber); s.Text(Js.Str(ev["title"]), UiKit.Text);
+                s.Line(); s.Text("⚑ " + Loc.T("needs your confirmation") + ": ", Amber); s.Text(Js.Str(ev["title"]), UiKit.Text);
                 break;
             case "approval_done":
                 {
                     if (Js.Truthy(ev["silent"])) break;
                     var r = Js.Str(ev["result"]);
-                    s.Line(); s.Text(r is "y" or "a" ? "✓ allowed" : r == "timeout" ? "✗ not confirmed in time" : "✗ denied", r is "y" or "a" ? Green : Red);
+                    s.Line(); s.Text(r is "y" or "a" ? "✓ " + Loc.T("allowed") : r == "timeout" ? "✗ " + Loc.T("not confirmed in time") : "✗ " + Loc.T("denied"), r is "y" or "a" ? Green : Red);
                     break;
                 }
             case "error":
@@ -471,7 +477,7 @@ public sealed class LivePane
                 foreach (Match m in InlineRe.Matches(raw))
                 {
                     if (m.Index > p) s.Text(raw[p..m.Index], UiKit.Text);
-                    if (m.Value.StartsWith('`')) s.Text(m.Value[1..^1], B("#F0C987"));
+                    if (m.Value.StartsWith('`')) s.Text(m.Value[1..^1], Syntax.InlineCode);
                     else s.Text(m.Value[2..^2], UiKit.Text, bold: true);
                     p = m.Index + m.Length;
                 }
@@ -593,7 +599,7 @@ public sealed class LivePane
     {
         var t = _activeTerm;
         _termEmpty.IsVisible = t == null;
-        if (t == null) { _termTitle.Text = "terminal"; _termTitle.Foreground = Text3; _termStatus.Text = ""; _termStop.IsVisible = false; return; }
+        if (t == null) { _termTitle.Text = Loc.T("terminal"); _termTitle.Foreground = Text3; _termStatus.Text = ""; _termStop.IsVisible = false; return; }
         _termTitle.Text = t.Command.Length > 60 ? t.Command[..59] + "…" : t.Command;
         _termTitle.Foreground = UiKit.Text;
         _termStatus.Text = t.Running ? Loc.T("running") + $" · {Math.Max(0, (Js.Now() - t.Started) / 1000)} s" : t.Status;
@@ -649,7 +655,7 @@ public sealed class LivePane
         var t = Find("c" + Js.Str(ev["cid"]));
         if (t == null) return;
         var code = (int)Js.NumOr(ev["exit"], 0); var killed = Js.Truthy(ev["killed"]); var ok = code == 0 && !killed;
-        Finish(t, ok ? $"exit 0 · {Js.Str(ev["secs"], "0")} s" : $"exit {code}{(killed ? " · timeout" : "")} · {Js.Str(ev["secs"], "0")} s", ok ? Green : Red, ok);
+        Finish(t, ok ? Loc.F("exit 0 · {0} s", Js.Str(ev["secs"], "0")) : Loc.F("exit {0}", code) + (killed ? " · " + Loc.T("timeout") : "") + Loc.F(" · {0} s", Js.Str(ev["secs"], "0")), ok ? Green : Red, ok);
     }
 
     void TermJob(JsonObject ev)
@@ -665,11 +671,11 @@ public sealed class LivePane
         }
         var job = Find("j" + jid);
         if (job == null) return;
-        if (st == "killed") Finish(job, "stopped", Amber, false);
+        if (st == "killed") Finish(job, Loc.T("stopped"), Amber, false);
         else
         {
             var code = (int)Js.NumOr(ev["exitCode"], 0);
-            PollOnce(job, jid, () => Finish(job, $"exit {code}", code == 0 ? Green : Red, code == 0));
+            PollOnce(job, jid, () => Finish(job, Loc.F("exit {0}", code), code == 0 ? Green : Red, code == 0));
         }
     }
 
@@ -693,11 +699,11 @@ public sealed class LivePane
             try
             {
                 var (output, running, exit, found) = await Host.JobOutput(jid);
-                if (!found) { t.Poll?.Stop(); if (_loading || then == null) Finish(t, "finished", Text3, true); then?.Invoke(); return; }
+                if (!found) { t.Poll?.Stop(); if (_loading || then == null) Finish(t, Loc.T("finished"), Text3, true); then?.Invoke(); return; }
                 output ??= "";
                 if (output.Length > t.JobLen) Out(t, output[t.JobLen..]);
                 t.JobLen = output.Length;
-                if (!running && then == null) Finish(t, $"exit {exit ?? 0}", (exit ?? 0) == 0 ? Green : Red, (exit ?? 0) == 0);
+                if (!running && then == null) Finish(t, Loc.F("exit {0}", exit ?? 0), (exit ?? 0) == 0 ? Green : Red, (exit ?? 0) == 0);
                 then?.Invoke();
             }
             finally { t.Polling = false; }
@@ -736,7 +742,7 @@ public sealed class LivePane
 
     void ShowFileHeader(JsonObject ev, string stat = null)
     {
-        if (ev == null) { _fileTitle.Text = "no file yet"; _fileTitle.Foreground = Text3; _fileLang.Text = ""; _fileStat.Text = ""; _codeEmpty.IsVisible = true; return; }
+        if (ev == null) { _fileTitle.Text = Loc.T("no file yet"); _fileTitle.Foreground = Text3; _fileLang.Text = ""; _fileStat.Text = ""; _codeEmpty.IsVisible = true; return; }
         var path = Js.Str(ev["path"]);
         _shownPath = path;
         _fileTitle.Text = path; _fileTitle.Foreground = UiKit.Text;
@@ -748,9 +754,9 @@ public sealed class LivePane
             {
                 int a = 0, d = 0;
                 foreach (var l in diff.Split('\n')) { if (Regex.IsMatch(l, @"^\+( |$)")) a++; else if (Regex.IsMatch(l, @"^-( |$)")) d++; }
-                stat = $"{Js.Str(ev["verb"])} · +{a} −{d}";
+                stat = $"{Loc.T(Js.Str(ev["verb"]))} · +{a} −{d}";
             }
-            else stat = $"{Js.Str(ev["verb"])} · {Js.Str(ev["info"])}";
+            else stat = $"{Loc.T(Js.Str(ev["verb"]))} · {Js.Str(ev["info"])}";
         }
         _fileStat.Text = stat;
         _codeEmpty.IsVisible = false;
@@ -826,7 +832,7 @@ public sealed class LivePane
             var (g, _) = Syntax.LangOf(path);
             var lines = Syntax.Lines(text, g);
             _code.Clear();
-            ShowFileHeader(ev, "read · " + info);
+            ShowFileHeader(ev, Loc.T("read") + " · " + info);
             _code.Instant(() =>
             {
                 for (int i = 0; i < Math.Min(lines.Count, 5000); i++)
@@ -836,7 +842,7 @@ public sealed class LivePane
                     _code.Line(n.ToString(), inRange ? Text2 : Text3, inRange ? Surface : null, inRange ? Accent : null);
                     _code.Tokens(lines[i], inRange ? UiKit.Text : Text2);
                 }
-                if (lines.Count > 5000) { _code.Line(); _code.Text($"… {lines.Count - 5000} more line(s)", Text3, italic: true); }
+                if (lines.Count > 5000) { _code.Line(); _code.Text(Loc.F("… {0} more line(s)", lines.Count - 5000), Text3, italic: true); }
             });
             _code.ScrollToLine(from);
         });
@@ -885,7 +891,7 @@ public sealed class LivePane
                 var lines = Syntax.Lines(preview, g);
                 for (int i = 0; i < lines.Count; i++) { c.Line(appended ? "+" : (i + 1).ToString(), appended ? DiffAdd : Text3); c.Tokens(lines[i]); }
                 var total = (int)Js.NumOr(ev["lines"], 0);
-                if (total > lines.Count) { c.Line(); c.Text($"… {total - lines.Count} more line(s)", Text3, italic: true); }
+                if (total > lines.Count) { c.Line(); c.Text(Loc.F("… {0} more line(s)", total - lines.Count), Text3, italic: true); }
             }
         }
         if (fromAgent && !_loading) Fill(); else c.Instant(Fill);
@@ -949,7 +955,7 @@ public sealed class LivePane
         var list = new StackPanel { Spacing = 10 };
         foreach (var r in res.Take(12)) list.Children.Add(Result(Js.Str(Js.Get(r, "title")), Js.Str(Js.Get(r, "url")), Js.Str(Js.Get(r, "snippet"))));
         if (res.Count == 0) list.Children.Add(T(fetch ? "Page opened." : "No sources were logged.", 11.5, Text3));
-        AddWeb(WebBox(fetch ? Ic.Globe : Ic.Search, (fetch ? "" : "search: ") + Js.Str(ev["query"]), Time(ev), list));
+        AddWeb(WebBox(fetch ? Ic.Globe : Ic.Search, (fetch ? "" : Loc.T("search") + ": ") + Js.Str(ev["query"]), Time(ev), list));
         Activity(WEB, true);
     }
 
@@ -1032,7 +1038,7 @@ public sealed class LivePane
         if (text.Length > 0)
         {
             var c = new StackPanel { Spacing = 2 };
-            var meta = T(Time(ev) + (Js.Str(ev["tool"]).Length > 0 ? " · before " + Js.Str(ev["tool"]) : ""), 10.5, Text3); meta.FontFamily = Mono;
+            var meta = T(Time(ev) + (Js.Str(ev["tool"]).Length > 0 ? " · " + Loc.F("before {0}", Js.Str(ev["tool"])) : ""), 10.5, Text3); meta.FontFamily = Mono;
             c.Children.Add(meta);
             var t = T(text, 12, Text2, wrap: true); t.FontStyle = FontStyle.Italic;
             c.Children.Add(t);
@@ -1091,7 +1097,7 @@ public sealed class LivePane
             var col = AgentColor(name) ?? Accent;
             var stColor = st == "working" ? Accent : st == "listening" ? Green : Text3;
             var top = new DockPanel();
-            var stT = T(st + (Js.NumOr(Js.Get(a, "queue"), 0) > 0 ? $" · {Js.Str(Js.Get(a, "queue"))} waiting" : ""), 11, stColor); stT.FontFamily = Mono;
+            var stT = T(Loc.T(st) + (Js.NumOr(Js.Get(a, "queue"), 0) > 0 ? " · " + Loc.F("{0} waiting", Js.Str(Js.Get(a, "queue"))) : ""), 11, stColor); stT.FontFamily = Mono;
             DockPanel.SetDock(stT, Dock.Right); top.Children.Add(stT);
             var nm = T(name, 12.5, col, FontWeight.SemiBold); nm.FontFamily = Mono;
             top.Children.Add(Row(new Ellipse { Width = 8, Height = 8, Fill = stColor }, nm,
@@ -1129,7 +1135,7 @@ public sealed class LivePane
         {
             var who = Js.Str(Js.Get(c, "agent"));
             var p = T(Js.Str(Js.Get(c, "path")), 11.5, Text2); p.FontFamily = Mono;
-            var w = T(who + (Js.Truthy(Js.Get(c, "auto")) ? " (recent write)" : ""), 11, AgentColor(who) ?? Text2); w.FontFamily = Mono;
+            var w = T(who + (Js.Truthy(Js.Get(c, "auto")) ? " (" + Loc.T("recent write") + ")" : ""), 11, AgentColor(who) ?? Text2); w.FontFamily = Mono;
             _teamClaims.Children.Add(Row(Icon(Ic.Shield, 11, Amber), p, w));
         }
         if (_teamClaims.Children.Count == 0) _teamClaims.Children.Add(T("None.", 11.5, Text3));

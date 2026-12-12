@@ -1,7 +1,6 @@
 ---
 name: debug
 title: Debug
-icon: 🐞
 description: Find the root cause of a bug, an error or a failing command step by step, then fix exactly that
 triggers: ошибк, баг, не работает, не запуска, падает, упал, вылета, крашит, сломал, почини, исправь ошибку, traceback, exception, stack trace, bug, error, crash, fails, failing, broken, doesn't work, not working, fix the bug, segfault, re:\b(500|404|exit code [1-9])\b
 ---

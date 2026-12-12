@@ -1,7 +1,6 @@
 ---
 name: web
 title: Web pages
-icon: 🌐
 description: Build a beautiful, responsive web page, landing page or interactive 3D scene with HTML, CSS, JavaScript and Three.js
 triggers: сайт, лендинг, веб-страниц, веб страниц, страничк, сверста, верстк, html, css, three.js, threejs, webgl, 3d-сцен, 3d сцен, фронтенд, landing page, landing, website, web page, webpage, frontend, front-end
 files: *.html, *.htm, *.css, *.scss

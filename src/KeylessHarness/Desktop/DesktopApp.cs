@@ -11,7 +11,11 @@ public sealed class DesktopApp : Application
 {
     public static KeylessHarness.App CoreApp;
 
-    public override void Initialize() => UiKit.ApplyStyles(this);
+    public override void Initialize()
+    {
+        UiKit.ApplyStyles(this);
+        if (CoreApp != null) UiKit.ApplyTheme(CoreApp.themePreset, CoreApp.ReadThemeCss(), CoreApp.useSystemAccent, KeylessHarness.App.ReadWindowsAccent());
+    }
 
     public override void OnFrameworkInitializationCompleted()
     {
@@ -43,7 +47,8 @@ public static class DesktopHost
     public static int Run(KeylessHarness.App app)
     {
         // One copy only: a second start brings the running window to the front and quits
-        _mutex = new Mutex(true, "Local\\keyless-desktop", out var first);
+        var inst = Environment.GetEnvironmentVariable("KEYLESS_INSTANCE");
+        _mutex = new Mutex(true, string.IsNullOrWhiteSpace(inst) ? "Local\\keyless-desktop" : "Local\\keyless-desktop-" + inst.Trim(), out var first);
         if (!first)
         {
             FocusRunning(app);

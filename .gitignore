@@ -1,6 +1,7 @@
 bin/
 obj/
 dist/
+graphify-out/
 .vs/
 .idea/
 *.user

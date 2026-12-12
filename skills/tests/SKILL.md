@@ -1,7 +1,6 @@
 ---
 name: tests
 title: Tests
-icon: 🧪
 description: Write or run tests for code, using the project's own test framework, and make sure they really test the behaviour
 triggers: тест, покрыти, юнит, unit test, test, tests, pytest, jest, vitest, mocha, xunit, nunit, junit, coverage, tdd, spec
 files: *_test.go, *.test.js, *.test.ts, *.spec.ts, *.spec.js, test_*.py, *_test.py, *Tests.cs

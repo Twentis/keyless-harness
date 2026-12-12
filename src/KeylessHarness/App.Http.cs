@@ -401,13 +401,24 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
 
     public async Task<(bool ok, string error)> UpdateSettingsFromUi(JsonObject body, bool allowNetworkChanges = true)
     {
-        var root = Js.StrOrNull(body["root"]);
-        if (root != null && root.Trim().Length > 0 && Path.GetFullPath(root.Trim()) != ROOT)
+        var dw = Js.StrOrNull(body["defaultWorkspaceDir"]);
+        if (dw != null)
         {
-            var dir = TrimSep(Path.GetFullPath(root.Trim()));
+            var raw = dw.Trim();
+            if (raw.Length > 0)
+            {
+                var fullDw = TrimSep(Path.GetFullPath(ExpandHome(raw)));
+                try { Directory.CreateDirectory(fullDw); } catch (Exception e) { return (false, $"Cannot create default folder: {e.Message}"); }
+            }
+            WriteConfig(new JsonObject { ["defaultWorkspaceDir"] = raw.Length > 0 ? raw : null });
+        }
+        var root = Js.StrOrNull(body["root"]);
+        if (root != null && root.Trim().Length > 0 && TrimSep(Path.GetFullPath(ExpandHome(root.Trim()))) != ROOT)
+        {
+            var dir = TrimSep(Path.GetFullPath(ExpandHome(root.Trim())));
             if (!Directory.Exists(dir)) return (false, $"Folder not found: {dir}");
-            WriteConfig(new JsonObject { ["root"] = dir });
-            Sys("warn", $"Working folder set to {dir}. Restart keyless to use it.");
+            if (ActiveProject != null) UpdateProject(ActiveProject.Id, new JsonObject { ["root"] = dir });
+            else { WriteConfig(new JsonObject { ["root"] = dir, ["defaultWorkspaceDir"] = dir }); ApplyWorkspaceDir(dir); }
         }
         var tunnelChanged = false;
         var ng = Js.StrOrNull(body["ngrokToken"]);
@@ -528,6 +539,26 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             return;
         }
         if (method == "GET" && sub == "/api/dl") { await ServeShared(ctx, Q("id")); return; }
+        if (method == "GET" && sub == "/api/theme.css")
+        {
+            await Text(ctx, 200, ReadThemeCss(), "text/css; charset=utf-8", Hd(("Cache-Control", "no-store")));
+            return;
+        }
+        if (method == "GET" && sub == "/api/projects")
+        {
+            await SendJson(ctx, 200, new JsonObject { ["activeProjectId"] = activeProjectId, ["defaultWorkspaceDir"] = DefaultWorkspaceDir(), ["projects"] = ProjectsSnapshot() });
+            return;
+        }
+        if (method == "GET" && sub == "/api/instructions")
+        {
+            await SendJson(ctx, 200, InstructionsPayload());
+            return;
+        }
+        if (method == "GET" && sub == "/api/changes")
+        {
+            await SendJson(ctx, 200, new JsonObject { ["changes"] = Js.Arr(fileChanges.AsEnumerable().Reverse().Take(50).Select(c => { var o = c.ToJson(); o["rel"] = Rel(c.Path); return (JsonNode)o; })) });
+            return;
+        }
         if (method == "GET" && sub == "/api/chat/export")
         {
             var x = ExportChat(Q("id"));
@@ -552,10 +583,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                     var files = AttachedFiles(body["files"]);
                     if (text.Length == 0 && files.Count == 0) { await SendJson(ctx, 400, new JsonObject { ["ok"] = false }); return; }
                     var skill = SkillOfLine(text);
-                    if (text.StartsWith("/") && skill == null) HandleCommand(text, "web");
+                    var wfText = skill == null ? ExpandWorkflowCommand(text) : null;
+                    if (text.StartsWith("/") && skill == null && wfText == null) HandleCommand(text, "web");
                     else
                     {
-                        var q = await SendUserMessage(text, "web", files.Count > 0 ? files : null, skill);
+                        var q = await SendUserMessage(wfText ?? text, "web", files.Count > 0 ? files : null, skill);
                         if (!q.ok) { await SendJson(ctx, 429, Bad(q.error)); return; }
                     }
                     await SendJson(ctx, 200, Ok());
@@ -599,6 +631,17 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                     await SendJson(ctx, 200, Ok());
                     return;
                 }
+            case "/api/theme":
+                {
+                    var patch = new JsonObject();
+                    if (body.ContainsKey("themePreset")) patch["themePreset"] = body["themePreset"]?.DeepClone();
+                    if (body.ContainsKey("useSystemAccent")) patch["useSystemAccent"] = body["useSystemAccent"]?.DeepClone();
+                    if (body.ContainsKey("uiScale")) patch["uiScale"] = body["uiScale"]?.DeepClone();
+                    if (body.ContainsKey("customCss")) patch["customCss"] = body["customCss"]?.DeepClone();
+                    ApplySettings(patch, true);
+                    await SendJson(ctx, 200, Ok());
+                    return;
+                }
             case "/api/focus":
                 if (!lan) RequestFocusWindow();
                 await SendJson(ctx, 200, Ok());
@@ -638,6 +681,59 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             case "/api/skill/save":
                 try { SaveSkill(body); await SendJson(ctx, 200, Ok()); } catch (Exception e) { await SendJson(ctx, 400, Bad(e.Message)); }
                 return;
+            case "/api/projects/create":
+                {
+                    var r = CreateProject(Js.Str(body["name"]), Js.Str(body["root"]), Js.Str(body["instructions"]), Js.StrOrNull(body["mode"]), Js.StrOrNull(body["codeMode"]), body["switchTo"] is null || Js.Truthy(body["switchTo"]));
+                    if (!r.ok) { await SendJson(ctx, 400, Bad(r.error)); return; }
+                    await SendJson(ctx, 200, Ok(("project", r.project.ToJson())));
+                    return;
+                }
+            case "/api/projects/update":
+                {
+                    var r = UpdateProject(Js.Str(body["id"]), body);
+                    if (!r.ok) { await SendJson(ctx, 400, Bad(r.error)); return; }
+                    await SendJson(ctx, 200, Ok());
+                    return;
+                }
+            case "/api/projects/delete":
+                await SendJson(ctx, 200, new JsonObject { ["ok"] = DeleteProject(Js.Str(body["id"])) });
+                return;
+            case "/api/projects/switch":
+                {
+                    var r = SwitchProject(Js.StrOrNull(body["id"]));
+                    if (!r.ok) { await SendJson(ctx, 400, Bad(r.error)); return; }
+                    await SendJson(ctx, 200, Ok());
+                    return;
+                }
+            case "/api/instructions":
+                {
+                    if (body.ContainsKey("globalText")) WriteGlobalInstructionsRaw(Js.Str(body["globalText"]));
+                    if (body.ContainsKey("projectText"))
+                    {
+                        var pt = Js.Str(body["projectText"]);
+                        if (ActiveProject != null) UpdateProject(ActiveProject.Id, new JsonObject { ["instructions"] = pt });
+                        else
+                        {
+                            var fp = ProjectInstructionsFilePath();
+                            if (!string.IsNullOrEmpty(fp))
+                            {
+                                if (string.IsNullOrWhiteSpace(pt)) { if (File.Exists(fp)) File.Delete(fp); }
+                                else Js.WriteAllTextPrivateSync(fp, pt);
+                            }
+                        }
+                    }
+                    if (body.ContainsKey("readClaudeMd")) ApplySettings(new JsonObject { ["readClaudeMd"] = Js.Truthy(body["readClaudeMd"]) }, true);
+                    ScheduleState();
+                    await SendJson(ctx, 200, Ok(("instructions", InstructionsPayload())));
+                    return;
+                }
+            case "/api/undo":
+                {
+                    var (ok, msg) = await UndoFileChange(Js.StrOrNull(body["id"]), false);
+                    if (ok) ScheduleState();
+                    await SendJson(ctx, ok ? 200 : 400, new JsonObject { ["ok"] = ok, ["message"] = msg });
+                    return;
+                }
             case "/api/skill/delete":
                 try { DeleteSkill(Js.Str(body["name"])); await SendJson(ctx, 200, Ok()); } catch (Exception e) { await SendJson(ctx, 400, Bad(e.Message)); }
                 return;

@@ -185,7 +185,7 @@ public static class Syntax
         return lines;
     }
 
-    // ── Colours (the same palette as the web UI) ──
+    // ── Colours (mutable SolidColorBrush so dark/light themes keep syntax contrast legible) ──
     public static readonly IBrush Comment = B("#7D8590");
     public static readonly IBrush Str = B("#A5D6FF");
     public static readonly IBrush Num = B("#79C0FF");
@@ -194,6 +194,21 @@ public static class Syntax
     public static readonly IBrush Type = B("#FFA657");
     public static readonly IBrush Prop = B("#7EE787");
     public static readonly IBrush Meta = B("#F2CC60");
+    public static readonly IBrush InlineCode = B("#F0C987");
+
+    public static void ApplyPalette(bool light)
+    {
+        static void Set(IBrush b, string hex) { if (b is SolidColorBrush sb) sb.Color = Avalonia.Media.Color.Parse(hex); }
+        Set(Comment,    light ? "#6E7781" : "#7D8590");
+        Set(Str,        light ? "#0A3069" : "#A5D6FF");
+        Set(Num,        light ? "#0550AE" : "#79C0FF");
+        Set(Keyword,    light ? "#CF222E" : "#FF7B72");
+        Set(Func,       light ? "#8250DF" : "#D2A8FF");
+        Set(Type,       light ? "#953800" : "#FFA657");
+        Set(Prop,       light ? "#116329" : "#7EE787");
+        Set(Meta,       light ? "#7C5800" : "#F2CC60");
+        Set(InlineCode, light ? "#7C4A03" : "#F0C987");
+    }
 
     public static IBrush BrushOf(string cls, IBrush plain = null) => cls switch
     {

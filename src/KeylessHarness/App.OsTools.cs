@@ -81,6 +81,72 @@ public partial class App
 
     string ShotFile(JsonObject a) => ResolveSafe(Arg(a, "path") is { Length: > 0 } p ? p : $"screenshot-{Js.Now()}.png");
 
+    static readonly HashSet<string> AD_READ_ONLY = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "list-apps", "list-windows", "list-displays", "list-surfaces",
+        "snapshot", "find", "get", "is", "screenshot", "status", "permissions",
+        "version", "--version", "-v", "--help", "-h", "skills", "clipboard-get", "trace", "wait",
+    };
+
+    static string ResolveAgentDesktop()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        if (!string.IsNullOrEmpty(appData))
+        {
+            var native = Path.Combine(appData, "npm", "node_modules", "agent-desktop", "bin", "agent-desktop-win32-x64.exe");
+            if (File.Exists(native)) return native;
+            var npmCmd = Path.Combine(appData, "npm", "agent-desktop.cmd");
+            if (File.Exists(npmCmd)) return npmCmd;
+        }
+        if (HasBin("agent-desktop")) return "agent-desktop";
+        var agyCmd = Path.Combine(Home, ".gemini", "antigravity", "bin", "agent-desktop.cmd");
+        if (File.Exists(agyCmd)) return agyCmd;
+        return null;
+    }
+
+    static List<string> SplitArgv(string raw)
+    {
+        var args = new List<string>();
+        var cur = new System.Text.StringBuilder();
+        char quote = '\0';
+        bool inToken = false;
+        for (int i = 0; i < raw.Length; i++)
+        {
+            var ch = raw[i];
+            if (quote != '\0')
+            {
+                if (ch == '\\' && i + 1 < raw.Length && raw[i + 1] == quote) { cur.Append(quote); i++; }
+                else if (ch == quote) quote = '\0';
+                else cur.Append(ch);
+                inToken = true;
+            }
+            else if (ch is '"' or '\'') { quote = ch; inToken = true; }
+            else if (char.IsWhiteSpace(ch)) { if (inToken) { args.Add(cur.ToString()); cur.Clear(); inToken = false; } }
+            else { cur.Append(ch); inToken = true; }
+        }
+        if (inToken) args.Add(cur.ToString());
+        return args;
+    }
+
+    async Task<ToolResult> WinAgentDesktop(JsonObject a, ToolCtx _)
+    {
+        var raw = Need(a, "command").Trim();
+        if (raw.StartsWith("agent-desktop ", StringComparison.OrdinalIgnoreCase)) raw = raw[14..].TrimStart();
+        else if (raw.Equals("agent-desktop", StringComparison.OrdinalIgnoreCase)) raw = "--help";
+        var argv = SplitArgv(raw);
+        if (argv.Count == 0) throw new Exception("Empty command");
+        var bin = ResolveAgentDesktop();
+        if (bin == null) return new ToolResult("agent-desktop CLI is not installed on this PC. Install via: npm install -g agent-desktop", true);
+
+        var sub = argv.FirstOrDefault(x => !x.StartsWith('-')) ?? argv[0];
+        var headed = argv.Any(x => x.Equals("--headed", StringComparison.OrdinalIgnoreCase));
+        if (headed || !AD_READ_ONLY.Contains(sub))
+            await Approve("Desktop UI: agent-desktop", raw, "command");
+
+        var timeout = (int)Math.Clamp(Js.NumOr(a["timeout"], 30), 1, 95);
+        return ArgvRes(await RunArgv(bin, argv, null, timeout));
+    }
+
     static readonly (string bin, Func<string, string[]> argv)[] LINUX_SHOT =
     {
         ("gnome-screenshot", f => new[] { "-f", f }),
@@ -326,5 +392,6 @@ public partial class App
             "$q = $env:NC_NAME",
             "Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and (-not $q -or $_.DisplayName -like \"*$q*\") } | Sort-Object DisplayName -Unique | Select-Object -First 150 DisplayName, DisplayVersion, Publisher | Format-Table -AutoSize | Out-String -Width 220",
         }, new Dictionary<string, string> { ["NC_NAME"] = Arg(a, "name", "") })),
+        ["agent_desktop"] = WinAgentDesktop,
     };
 }

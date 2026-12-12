@@ -1307,6 +1307,145 @@
           }
         }
       }
+    },
+    {
+      "name": "agent_desktop",
+      "platform": "win32",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Windows: control desktop apps through UI Automation (@refs) without screenshots. Pass subcommand & args in command (e.g. 'list-windows', 'snapshot --app \"Notepad.exe\" -i --compact', 'click @s1:e2'). Load the agent-desktop skill for full commands.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "agent-desktop subcommand and arguments (without 'agent-desktop')"
+          },
+          "timeout": {
+            "type": "number",
+            "description": "Timeout in seconds (1-95, default 30)"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "search_tools",
+      "quiet": true,
+      "noThought": false,
+      "noReminder": true,
+      "description": "Code Mode: discover enabled keyless.<tool>(...) functions by keyword or category. Empty query lists all tools. Set detail='full' for complete schemas.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Space or comma separated search keywords"
+          },
+          "category": {
+            "type": "string",
+            "description": "Filter by category: files, terminal, web, desktop, memory, team, chat, git, skills"
+          },
+          "detail": {
+            "type": "string",
+            "enum": ["summary", "full"],
+            "description": "summary (default) or full (includes inputSchema)"
+          }
+        }
+      }
+    },
+    {
+      "name": "execute_code",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Code Mode: run a synchronous Python snippet in an isolated sandbox where all enabled tools are methods on `keyless` (e.g. `res = keyless.list_dir('.')`). Do not use async/await. Return only the distilled result.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Python snippet to run inside the sandbox"
+          },
+          "timeout_sec": {
+            "type": "number",
+            "description": "Timeout in seconds (1-300, default 60)"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    },
+    {
+      "name": "list_changes",
+      "quiet": true,
+      "noThought": false,
+      "noReminder": false,
+      "description": "List recent file edits/writes/deletes made in this session so they can be inspected or reverted with undo_change.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "number",
+            "description": "Max entries to return (1-100, default 20)"
+          }
+        }
+      }
+    },
+    {
+      "name": "undo_change",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Revert a file change recorded by list_changes (restores previous content or removes a newly created file).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Change id from list_changes (omit to undo the latest change)"
+          }
+        }
+      }
+    },
+    {
+      "name": "view_image",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Read a local image (png, jpg, gif, webp) and attach it to the tool response so you can inspect it visually.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path to the image file"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "get_git_status",
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Run `git status --short --branch` and show the latest commit in the project or given folder.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repository folder (default: active workspace root)"
+          }
+        }
+      }
     }
   ]
 }

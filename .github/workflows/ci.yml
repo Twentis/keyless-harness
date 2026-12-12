@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 
@@ -28,7 +29,7 @@ jobs:
         run: dotnet test KeylessHarness.sln -c Release --no-build
 
   windows-exe:
-    name: keyless.exe (win-x64)
+    name: keyless.exe & installer (win-x64)
     runs-on: windows-latest
     needs: test
     steps:
@@ -36,13 +37,17 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      # NSIS is only needed for the installer: without makensis the build tool still makes the exe
-      - uses: crazy-max/ghaction-chocolatey@v3
-        continue-on-error: true
+      - name: Install NSIS
+        uses: crazy-max/ghaction-chocolatey@v3
         with:
           args: install nsis -y
-      - name: Build
+      - name: Build Windows binaries
         run: dotnet run --project tools/KeylessHarness.Build -c Release -- exe
+      - name: Verify installer and binary
+        shell: pwsh
+        run: |
+          if (!(Test-Path dist/keyless.exe)) { throw "Missing dist/keyless.exe" }
+          if (!(Test-Path dist/keyless-setup.exe)) { throw "Missing dist/keyless-setup.exe" }
       - uses: actions/upload-artifact@v4
         with:
           name: keyless-windows
@@ -50,3 +55,62 @@ jobs:
             dist/keyless.exe
             dist/keyless-setup.exe
           if-no-files-found: error
+
+  unix-bundles:
+    name: ${{ matrix.name }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux bundles
+            os: ubuntu-latest
+            targets: linux-x64,linux-arm64
+          - name: macos bundles
+            os: macos-latest
+            targets: osx-arm64,osx-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build unix bundles
+        run: dotnet run --project tools/KeylessHarness.Build -c Release -- unix --targets=${{ matrix.targets }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keyless-${{ matrix.os }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: GitHub Release (${{ github.ref_name }})
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [test, windows-exe, unix-bundles]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd artifacts
+          sha256sum * > SHA256SUMS.txt
+          VER="${GITHUB_REF_NAME#v}"
+          NOTES_FILE="../release-notes.md"
+          awk -v ver="$VER" '
+            $0 ~ "^## \\[" ver "\\]" { inside=1; next }
+            inside && /^## \[/ { exit }
+            inside { print }
+          ' ../CHANGELOG.md > "$NOTES_FILE"
+          if [ -s "$NOTES_FILE" ]; then
+            gh release create "$GITHUB_REF_NAME" --title "Keyless Harness $GITHUB_REF_NAME" --notes-file "$NOTES_FILE" *
+          else
+            gh release create "$GITHUB_REF_NAME" --title "Keyless Harness $GITHUB_REF_NAME" --generate-notes *
+          fi

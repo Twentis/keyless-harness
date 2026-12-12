@@ -9,7 +9,7 @@ public partial class App
     // ─────────────────────────── Chats and long-term memory ───────────────────────────
     public sealed class Chat
     {
-        public string Id, Title; public long Created, Updated; public List<JsonObject> Events = new();
+        public string Id, Title, ProjectId; public long Created, Updated; public List<JsonObject> Events = new();
     }
     public sealed class MemEntry
     {
@@ -28,7 +28,7 @@ public partial class App
     CancellationTokenSource chatSaveTimer;
     public List<MemEntry> memory = new();
 
-    static Chat MkChat(string title = "New chat") => new() { Id = Js.ShortId(), Title = title, Created = Js.Now(), Updated = Js.Now() };
+    Chat MkChat(string title = "New chat", string projectId = null) => new() { Id = Js.ShortId(), Title = title, ProjectId = projectId ?? activeProjectId, Created = Js.Now(), Updated = Js.Now() };
     public Chat ChatCur() => chats.FirstOrDefault(x => x.Id == curChat);
 
     void LoadChats()
@@ -39,7 +39,7 @@ public partial class App
             if (d?["chats"] is JsonArray arr)
                 chats = arr.OfType<JsonObject>().Select(x => new Chat
                 {
-                    Id = Js.Str(x["id"]), Title = Js.Str(x["title"]), Created = (long)Js.NumOr(x["created"], 0), Updated = (long)Js.NumOr(x["updated"], 0),
+                    Id = Js.Str(x["id"]), Title = Js.Str(x["title"]), ProjectId = Js.StrOrNull(x["projectId"]), Created = (long)Js.NumOr(x["created"], 0), Updated = (long)Js.NumOr(x["updated"], 0),
                     Events = ((x["events"] as JsonArray) ?? new JsonArray()).OfType<JsonObject>().Select(e => (JsonObject)e.DeepClone()).ToList(),
                 }).ToList();
             curChat = Js.StrOrNull(d?["current"]);
@@ -61,7 +61,7 @@ public partial class App
             {
                 var evs = (x.Id == curChat ? history : x.Events);
                 var tail = evs.Skip(Math.Max(0, evs.Count - 1000));
-                return "{" + $"\"id\":{Js.Stringify(JsonValue.Create(x.Id))},\"title\":{Js.Stringify(JsonValue.Create(x.Title))},\"created\":{x.Created},\"updated\":{x.Updated},\"events\":{Js.ArrayJson(tail)}" + "}";
+                return "{" + $"\"id\":{Js.Stringify(JsonValue.Create(x.Id))},\"title\":{Js.Stringify(JsonValue.Create(x.Title))},\"projectId\":{Js.Stringify(JsonValue.Create(x.ProjectId))},\"created\":{x.Created},\"updated\":{x.Updated},\"events\":{Js.ArrayJson(tail)}" + "}";
             });
             var text = "{\"current\":" + Js.Stringify(JsonValue.Create(curChat)) + ",\"chats\":[" + string.Join(",", parts) + "]}";
             Js.WriteAllTextPrivateSync(CHATS_FILE, text);
@@ -71,7 +71,7 @@ public partial class App
 
     void SaveChatsSoon() { if (chatSaveTimer == null && CHATS_FILE != null) chatSaveTimer = Loop.SetTimeout(1500, SaveChats); }
 
-    public JsonArray ChatList() => Js.Arr(chats.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["title"] = x.Title, ["updated"] = x.Updated }));
+    public JsonArray ChatList() => Js.Arr(chats.Select(x => (JsonNode)new JsonObject { ["id"] = x.Id, ["title"] = x.Title, ["projectId"] = x.ProjectId, ["updated"] = x.Updated }));
 
     void QueueNotice(string text)
     {
@@ -125,7 +125,12 @@ public partial class App
     /// <summary>The current chat as data (JSON): title, saved memory and the recent messages of the keyless window.</summary>
     public virtual string AgentContext()
     {
-        var o = new JsonObject { ["chat"] = Js.Slice(ChatCur()?.Title ?? "", 0, 60) };
+        var o = new JsonObject
+        {
+            ["chat"] = Js.Slice(ChatCur()?.Title ?? "", 0, 60),
+            ["project"] = ActiveProject?.Name ?? "No Project",
+            ["root"] = ROOT,
+        };
         if (S.Memory)
         {
             var entries = Js.Slice(RedactContext(string.Join("\n", VisibleMem().TakeLast(60).Select(MemLine))), -16000);
@@ -154,6 +159,8 @@ public partial class App
     {
         var t = chats.FirstOrDefault(x => x.Id == id);
         if (t == null || t.Id == curChat) return;
+        if (t.ProjectId != activeProjectId && (t.ProjectId == null || projects.Any(p => p.Id == t.ProjectId)))
+            SwitchProject(t.ProjectId, switchChat: false);
         OpenChat(t);
         Emit("divider", new JsonObject { ["text"] = $"Chat \"{t.Title}\": the agent received the latest messages" });
         var context = AgentContext();

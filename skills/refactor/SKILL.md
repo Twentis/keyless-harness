@@ -1,7 +1,6 @@
 ---
 name: refactor
 title: Refactor
-icon: ♻
 description: Restructure code to make it simpler or clearer without changing what it does, in small safe steps backed by tests
 triggers: рефактор, отрефактор, перепиши код, почисти код, упрости код, разбей на, дублирован, повторяющ код, технический долг, refactor, clean up the code, cleanup, simplify, extract, deduplicate, tech debt
 ---

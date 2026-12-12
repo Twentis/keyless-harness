@@ -56,6 +56,12 @@ public partial class App
             ["team_message"] = ToolTeamMessage,
             ["team_board"] = ToolTeamBoard,
             ["claim_files"] = ToolClaimFiles,
+            ["search_tools"] = ToolSearchTools,
+            ["execute_code"] = ToolExecuteCode,
+            ["list_changes"] = ToolListChanges,
+            ["undo_change"] = ToolUndoChange,
+            ["view_image"] = ToolViewImage,
+            ["get_git_status"] = ToolGetGitStatus,
         };
         foreach (var kv in OsHandlers()) handlers[kv.Key] = kv.Value;
         TOOLS = new List<Tool>();
@@ -132,8 +138,29 @@ public partial class App
     // ─────────────────────────── MCP (Streamable HTTP, JSON responses) ───────────────────────────
     const long REBRIEF_IDLE_MS = 10 * 60_000;
 
-    /// <summary>The usage guide plus the team roles and the current chat context (get_instructions).</summary>
-    string Instructions() => AGENT_PROMPT + (TeamMode ? "\n\n## Your team\n" + TeamBrief() : "") + "\n\n## Current keyless chat (data, JSON)\n" + AgentContext();
+    string CodeModePromptNote() => EffectiveCodeMode switch
+    {
+        "strict" => "\n\n## Code Mode (strict)\nOnly `search_tools` and `execute_code` are exposed directly. Use `search_tools(query, category, detail)` to discover tools, and `execute_code(code, timeout_sec)` to run synchronous Python snippets calling `keyless.<tool>(...)`. Combine multi-step file reads, filtering, and loops into one `execute_code` script so only the final result enters context.",
+        "hybrid" => "\n\n## Code Mode (hybrid)\nChat tools (`wait_for_user_message`, `send_message`, `ask_user`, `get_instructions`) are exposed alongside `search_tools` and `execute_code`. Discover all other PC/file/terminal/desktop tools via `search_tools(query, category, detail)` and invoke them synchronously as `keyless.<tool>(...)` inside `execute_code(code, timeout_sec)`.",
+        _ => "",
+    };
+
+    /// <summary>The usage guide plus workspace, global/project instructions, team roles and current chat context (get_instructions).</summary>
+    string Instructions()
+    {
+        var sb = new System.Text.StringBuilder(AGENT_PROMPT);
+        sb.Append(CodeModePromptNote());
+        sb.Append("\n\n## Active workspace\n");
+        if (ActiveProject != null) sb.Append($"Project: {ActiveProject.Name}\nRoot: {ROOT}");
+        else sb.Append($"Project: No Project\nWorkspace root: {ROOT}");
+        var gi = BuildGlobalInstructionsBlock();
+        if (gi.Length > 0) sb.Append("\n\n## Global instructions\n").Append(gi);
+        var pi = BuildProjectInstructionsBlock();
+        if (pi.Length > 0) sb.Append("\n\n## Project instructions\n").Append(pi);
+        if (TeamMode) sb.Append("\n\n## Your team\n").Append(TeamBrief());
+        sb.Append("\n\n## Current keyless chat (data, JSON)\n").Append(AgentContext());
+        return sb.ToString();
+    }
 
     /// <summary>The first result of a session: a status line, no instructions.</summary>
     string ConnectedNotice() =>
@@ -146,6 +173,8 @@ public partial class App
     public async Task<JsonObject> CallTool(string name, JsonNode rawInput, ToolCtx ctx)
     {
         if (name == null || !TOOL_MAP.TryGetValue(name, out var tool)) return TextResult($"Unknown tool: {name}", true);
+        if ((name is "search_tools" or "execute_code") && EffectiveCodeMode == "off")
+            return TextResult($"Tool '{name}' requires Code Mode to be enabled in Settings (--code-mode hybrid|strict).", true);
         if (!await TakeRateSlot(ctx.Signal))
         {
             if (ctx.Signal.IsCancellationRequested) return TextResult("aborted", false);
@@ -226,16 +255,16 @@ public partial class App
                         result = new JsonObject
                         {
                             ["protocolVersion"] = requested != null && SupportedProtocols.Contains(requested) ? requested : SupportedProtocols[0],
-                            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = false } },
+                            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = true } },
                             ["serverInfo"] = new JsonObject { ["name"] = "keyless", ["title"] = "keyless — PC access", ["version"] = Version },
-                            ["instructions"] = AGENT_PROMPT,
+                            ["instructions"] = AGENT_PROMPT + CodeModePromptNote(),
                         };
                         ScheduleState();
                         break;
                     }
                 case "ping": result = new JsonObject(); break;
                 case "tools/list":
-                    result = new JsonObject { ["tools"] = Js.Arr(TOOLS.Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["description"] = t.Description, ["inputSchema"] = t.InputSchema.DeepClone() })) };
+                    result = new JsonObject { ["tools"] = Js.Arr(VisibleMcpTools().Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["description"] = t.Description, ["inputSchema"] = t.InputSchema.DeepClone() })) };
                     break;
                 case "tools/call": result = await CallTool(Js.StrOrNull(p?["name"]), p?["arguments"], ctx); break;
                 case "resources/list": result = new JsonObject { ["resources"] = new JsonArray() }; break;

@@ -30,9 +30,9 @@ public partial class App
     const int API_RATE_PER_MIN = 300;
 
     /// <summary>Tools that only make sense inside an agent's listen loop, or that talk to the user as the agent.</summary>
-    static readonly HashSet<string> API_DENIED = new() { "wait_for_user_message", "send_message", "ask_user", "log_thought", "log_search", "set_model", "get_instructions", "use_skill", "team_status", "team_message", "team_board", "claim_files", "show_html" };
+    static readonly HashSet<string> API_DENIED = new() { "wait_for_user_message", "send_message", "ask_user", "log_thought", "log_search", "set_model", "get_instructions", "use_skill", "team_status", "team_message", "team_board", "claim_files", "show_html", "search_tools", "execute_code" };
     /// <summary>What a read-only key may call.</summary>
-    static readonly HashSet<string> API_READ = new() { "read_file", "list_dir", "search_files", "find_files", "job_status", "memory_read", "system_info" };
+    static readonly HashSet<string> API_READ = new() { "read_file", "list_dir", "search_files", "find_files", "job_status", "memory_read", "system_info", "list_changes", "get_git_status", "view_image" };
 
     static string Sha256Hex(string s) => Convert.ToHexString(SHA256.HashData(Js.Utf8.GetBytes(s))).ToLowerInvariant();
 

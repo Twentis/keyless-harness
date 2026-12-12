@@ -1,7 +1,6 @@
 ---
 name: connect
 title: Blender & Roblox Studio
-icon: 🔌
 description: Connect to a running Blender or Roblox Studio on the user's PC and control it with code (Python in Blender, Luau in Roblox Studio)
 triggers: blender, блендер, bpy, roblox, роблокс, roblox studio, luau, place в роблокс
 files: *.blend, *.rbxl, *.rbxlx, *.luau

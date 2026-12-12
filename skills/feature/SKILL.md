@@ -1,7 +1,6 @@
 ---
 name: feature
 title: Build a feature
-icon: ✦
 description: Implement a new feature end to end in an existing project — understand the code, plan, build in small verified steps, test and report
 triggers: фич, новую функци, добавь функци, добавь возможност, реализуй, внедри, сделай так чтобы, нужна возможность, feature, implement, add support for, add the ability, new endpoint, новый эндпоинт, новую страницу, новый экран
 ---
