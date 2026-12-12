@@ -52,7 +52,7 @@ public class TeamTests
     }
 
     [Fact]
-    public void Each_agent_waits_on_its_own_queue()
+    public async Task Each_agent_waits_on_its_own_queue()
     {
         using var app = Team();
         var lead = app.Lead; var backend = app.agents[1];
@@ -64,7 +64,7 @@ public class TeamTests
         });
         Assert.False(wl.IsCompleted); Assert.False(wb.IsCompleted); // the second wait did not replace the first one
         T.Run(async () => app.PushUserMessage("@backend ping"));
-        var got = wb.Wait(2000) ? wb.Result : null;
+        var got = await wb.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.NotNull(got);
         Assert.Equal("@backend ping", got.Single().Text);
         Assert.False(wl.IsCompleted);

@@ -2,10 +2,10 @@
 
 [![CI](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml/badge.svg)](https://github.com/Twentis/keyless-harness/actions/workflows/ci.yml)
 
-**An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and Windows UI automation tools. No provider account or model API key is required. OAuth-capable MCP clients can sign in through a browser and get access after you approve the request in keyless.
+**An MCP harness for your PC.** It runs on your machine, starts an MCP server and gives any MCP client — a desktop agent, a web chat, a CLI — access to your files, terminal, browser and Windows UI automation tools. No provider account or model API key is required. OAuth-capable MCP clients can sign in through a browser and get access after you approve the request in Keyless Harness.
 
 ```
-You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI agent (MCP)
+You (desktop window / browser / console) ⇄ Keyless Harness (your PC) ⇄ tunnel ⇄ AI agent (MCP)
 ```
 
 ## What it does
@@ -18,7 +18,7 @@ You (desktop window / browser / console) ⇄ keyless (your PC) ⇄ tunnel ⇄ AI
 - **File snapshots & undo** — every file edit/create/delete saves a reversible snapshot (`list_changes` / `undo_change` or one-click `Undo` in the chat & live panel).
 - **Desktop UI automation** — built-in `agent_desktop` tool (UI Automation via `@refs`, zero screenshots) plus 12 built-in `skills/` prompts (including `agent-desktop` and `unslop`).
 - **Desktop, web and console** — native Avalonia window, local web UI, and console mode. Switch presets (`keyless`, `mono`, `slate`, `light`, `hc`, `nord`, `catppuccin`), custom palette swatches, Windows system accent tint, custom CSS (`~/.keyless/theme.css`), and zoom (`Ctrl+-` / `Ctrl+=` / `Ctrl+0`).
-- **Tunnels & OAuth** — ngrok, Cloudflare Tunnel, Tailscale Funnel, or Automatic selection; OAuth 2.1 browser sign-in with explicit approval in keyless, plus LAN pairing codes and Bearer tokens.
+- **Tunnels & OAuth** — ngrok, Cloudflare Tunnel, Tailscale Funnel, or Automatic selection; OAuth 2.1 browser sign-in with explicit approval in Keyless Harness, plus LAN pairing codes and Bearer tokens.
 - **Multi-agent** — several agents can share one harness; `team_*` tools coordinate roles, task boards, claims and messages.
 - **English and Russian** — `--lang en|ru`, `KEYLESS_LANG` or the `lang` setting; Russian OS environments start in Russian.
 
@@ -28,7 +28,7 @@ The interface (web UI, desktop window, console, `--help`) is translated by one d
 
 ## MCP OAuth sign-in
 
-OAuth-capable MCP clients connect to the server URL ending in `/mcp` without a manually supplied Bearer token. Keyless publishes OAuth 2.1 discovery and dynamic client registration, requires Authorization Code + PKCE (S256), and pauses on a sign-in page until the user approves the request in the keyless desktop, local web UI, or a paired remote device. An unpaired LAN client cannot approve OAuth requests. The public browser page cannot approve its own request. Access is attached to the lead agent and grants the enabled MCP tools; active clients can be revoked in the web UI. The existing per-agent and shared Bearer links continue to work for clients without OAuth support.
+OAuth-capable MCP clients connect to the server URL ending in `/mcp` without a manually supplied Bearer token. Keyless publishes OAuth 2.1 discovery and dynamic client registration, requires Authorization Code + PKCE (S256), and pauses on a sign-in page until the user approves the request in the Keyless Harness desktop, local web UI, or a paired remote device. An unpaired LAN client cannot approve OAuth requests. The public browser page cannot approve its own request. Access is attached to the lead agent and grants the enabled MCP tools; active clients can be revoked in the web UI. The existing per-agent and shared Bearer links continue to work for clients without OAuth support.
 
 Use a trusted HTTPS tunnel for remote access. The local loopback URL is also supported for clients on the same PC. OAuth over a direct `--lan` connection uses plain HTTP, so only use it on a trusted network.
 

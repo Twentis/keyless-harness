@@ -125,7 +125,7 @@ public static class Panels
         }
 
         var body = new StackPanel { Spacing = 14 };
-        body.Children.Add(T("For OAuth-capable MCP clients, use the server URL without a token and confirm in keyless. Other clients use the server URL with the Bearer token, or just the single link.", 12.5, Text2, wrap: true));
+        body.Children.Add(T("For OAuth-capable MCP clients, use the server URL without a token and confirm in Keyless Harness. Other clients use the server URL with the Bearer token, or just the single link.", 12.5, Text2, wrap: true));
         body.Children.Add(banner);
         body.Children.Add(CopyRow("Server URL", baseV, () => Js.Str(snap?["mcpBase"])));
         body.Children.Add(CopyRow("Bearer token", tokV, () => Js.Str(snap?["bearer"]), eye));
@@ -1286,7 +1286,7 @@ public static class Panels
             await Reload();
         }), "primary", Ic.Plus);
 
-        body.Children.Add(T("Your own programs, scripts and services can work with keyless over HTTP: send the agent messages, read the chat and the events as they happen, " +
+        body.Children.Add(T("Your own programs, scripts and services can work with Keyless Harness over HTTP: send the agent messages, read the chat and the events as they happen, " +
             "call the same tools the agent has (files, commands, the web) and answer confirmations. Every call needs a key. Confirmations still apply: a command sent through the API asks you first unless confirmations are off.", 12.5, Text2, wrap: true));
         body.Children.Add(Section("Address"));
         body.Children.Add(urls);

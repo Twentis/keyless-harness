@@ -352,7 +352,7 @@ public class ReleaseFeaturesTests
 
         var ru = JsonNode.Parse(Loc.Json) as JsonObject;
         Assert.NotNull(ru);
-        foreach (var k in new[] { "Pure Monochrome", "Agent · live — keyless", "Searching tools", "Desktop UI automation", "Dismiss", "{0} rules", "Delete the skill /{0}?" })
+        foreach (var k in new[] { "Pure Monochrome", "Agent · live — Keyless Harness", "Searching tools", "Desktop UI automation", "Dismiss", "{0} rules", "Delete the skill /{0}?" })
             Assert.True(ru.ContainsKey(k), $"Missing key in ru.json: {k}");
         Assert.Contains("switched_project", App.AGENT_PROMPT);
     }

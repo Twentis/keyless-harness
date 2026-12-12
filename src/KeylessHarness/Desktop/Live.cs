@@ -239,7 +239,7 @@ public sealed class LiveWindow : Window
     public LiveWindow(LivePane pane)
     {
         Pane = pane;
-        Title = Loc.T("Agent · live — keyless");
+        Title = Loc.T("Agent · live — Keyless Harness");
         Width = 640; Height = 760; MinWidth = 360; MinHeight = 300;
         Background = Side;
         Icon = UiKit.WindowIcon;

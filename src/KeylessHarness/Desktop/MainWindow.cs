@@ -115,7 +115,7 @@ public sealed class MainWindow : Window, IPanelHost
     public MainWindow(KeylessHarness.App app)
     {
         _app = app;
-        Title = Loc.T("keyless");
+        Title = Loc.T("Keyless Harness");
         Width = 1240; Height = 820; MinWidth = 820; MinHeight = 560;
         Background = Bg;
         Icon = UiKit.WindowIcon;
@@ -144,9 +144,8 @@ public sealed class MainWindow : Window, IPanelHost
         DockPanel.SetDock(hide, Dock.Right);
         brand.Children.Add(hide);
         var brandName = new TextBlock { FontFamily = Mono, FontSize = 14, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        brandName.Inlines!.Add(new Avalonia.Controls.Documents.Run("~/") { Foreground = Text3 });
-        brandName.Inlines!.Add(new Avalonia.Controls.Documents.Run("keyless") { Foreground = Text });
-        brandName.Inlines!.Add(new Avalonia.Controls.Documents.Run("-harness") { Foreground = Accent });
+        brandName.Inlines!.Add(new Avalonia.Controls.Documents.Run("Keyless") { Foreground = Text });
+        brandName.Inlines!.Add(new Avalonia.Controls.Documents.Run(" Harness") { Foreground = Accent });
         brand.Children.Add(Row(AppIcon(26), brandName));
 
         var newChat = Btn("New chat", () => CoreDo(() => _app.NewChat(null)), null, Ic.Plus);
@@ -373,7 +372,7 @@ public sealed class MainWindow : Window, IPanelHost
         liveSt.Classes.Add("link");
         liveSt.Click += (_, _) => Safe(() => SetLive(!_liveOn));
         ToolTip.SetTip(liveSt, "Agent · live pane (Ctrl+J)");
-        var ver = T("keyless " + KeylessHarness.App.Version, 11, Text3);
+        var ver = T("Keyless Harness " + KeylessHarness.App.Version, 11, Text3);
         ver.FontFamily = Mono;
         ver.Margin = new Thickness(8, 0, 12, 0);
         var stRight = Row(_stQueue, liveSt, ver);
@@ -662,7 +661,7 @@ public sealed class MainWindow : Window, IPanelHost
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
         SyncApprovals(uiApprovals);
         RenderBanner();
-        Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — keyless") : Loc.T("keyless");
+        Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — Keyless Harness") : Loc.T("Keyless Harness");
 
         if (!_welcomeAsked && Js.Str(s["bearer"]).Length > 0)
         {
@@ -750,7 +749,7 @@ public sealed class MainWindow : Window, IPanelHost
             new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = Row(T("Code Mode:", 11.5, Text3), _wCm) });
         DockPanel.SetDock(wsBadges, Dock.Right);
         wsTop.Children.Add(wsBadges);
-        wsTop.Children.Add(Row(AppIcon(28), T("keyless-harness", 18, Text, FontWeight.SemiBold)));
+        wsTop.Children.Add(Row(AppIcon(28), T("Keyless Harness", 18, Text, FontWeight.SemiBold)));
         wsCard.Children.Add(wsTop);
         wsCard.Children.Add(_wRoot);
         wsCard.Children.Add(T("Give your AI agent hands on this PC: files, terminal, the web. Free, over MCP.", 13, Text2, wrap: true));
