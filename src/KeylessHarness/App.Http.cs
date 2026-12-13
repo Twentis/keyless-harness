@@ -584,6 +584,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await HandleTeamApi(ctx, method, sub, null, lan);
             return;
         }
+        if ((method == "GET" || method == "DELETE") && (sub == "/api/hosted" || sub.StartsWith("/api/hosted/", StringComparison.Ordinal)))
+        {
+            await HandleHostedApi(ctx, method, sub, null, lan);
+            return;
+        }
         if (method == "GET" && sub == "/api/chat/export")
         {
             var x = ExportChat(Q("id"));
@@ -603,6 +608,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         if (sub == "/api/team" || sub.StartsWith("/api/team/", StringComparison.Ordinal))
         {
             await HandleTeamApi(ctx, method, sub, body, lan);
+            return;
+        }
+        if (sub == "/api/hosted" || sub.StartsWith("/api/hosted/", StringComparison.Ordinal))
+        {
+            await HandleHostedApi(ctx, method, sub, body, lan);
             return;
         }
 

@@ -148,6 +148,7 @@ public partial class App
         SaveChats();
         if (shuttingDown) return;
         shuttingDown = true;
+        StopAllHostedAgents(saveUsage: true);
         Terminal.Write("\n" + gray("Shutting down…") + "\n");
         foreach (var j in jobs.Values) if (j.Running) j.Child?.KillTree();
         tunnelProc?.Kill();
@@ -265,6 +266,7 @@ public partial class App
         }
         if (args.Lan) _ = Task.Run(async () => { await RefreshPrimaryIp(); Loop.Post(async () => { await SyncLanServers(); if (args.Ui) await ShowPairing(); ScheduleState(); }); });
         StartConnection();
+        StartEnabledHostedAgents();
         UpdatePrompt();
 
         Loop.Every(15_000, async () => { if (args.Lan || lanServers.Count > 0) { await RefreshPrimaryIp(); await SyncLanServers(); } });

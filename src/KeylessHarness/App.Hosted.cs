@@ -1,0 +1,1001 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http;
+using KeylessHarness.Core;
+using KeylessHarness.Llm;
+
+namespace KeylessHarness;
+
+public partial class App
+{
+    // ─────────────────────────── Hosted agents (P-14, docs/hosted-agents.md) ───────────────────────────
+    // A hosted agent lives inside keyless, talks to an HTTP LLM API (cloud or local) and drives its own
+    // AgentSlot as an in-process MCP client (initialize once, then CallTool for wait_for_user_message,
+    // tools, and send_message). Confirmations, rate limits, file claims, Stop, B12 and team news all
+    // work identically to an external MCP agent.
+
+    public sealed class HostedAgentConfig
+    {
+        public string Name = "";
+        public string Role = "";
+        public string Provider = "openai";      // "openai" | "anthropic"
+        public string BaseUrl = LlmProviders.DefaultOpenAiBaseUrl;
+        public string Model = "";
+        public string Effort;                   // null | "low" | "medium" | "high"
+        public int ContextWindow = 32768;
+        public int MaxOutputTokens = 4096;
+        public int MaxSteps = 40;
+        public bool Enabled = true;
+        /// <summary>DPAPI-sealed API key ("dpapi:<base64>"), or null for keyless local models. Never exposed via API/Snapshot.</summary>
+        public string SealedKey;
+    }
+
+    public sealed class HostedUsage
+    {
+        public long InputTokens;
+        public long OutputTokens;
+        public long CachedInputTokens;
+        public long Requests;
+    }
+
+    public sealed class HostedRuntime
+    {
+        public HostedAgentConfig Config = new();
+        public AgentSlot Slot;
+        public readonly HostedUsage Usage = new();
+        public long LastInputTokens;
+        public string State = "stopped";        // stopped | starting | listening | thinking | working | error
+        public string LastError;
+        public readonly List<LlmMsg> Messages = new();
+        public readonly List<int> TurnStarts = new();
+        public CancellationTokenSource Cts;
+        public Task LoopTask;
+        public long LastUsageSavedAt;
+        public bool UsageDirty;
+        public ILlmProvider Provider;
+        public HttpMessageHandler Handler;
+        public string HandlerProxy;
+    }
+
+    public readonly List<HostedRuntime> hostedAgents = new();
+
+    /// <summary>Test hook: override provider creation (null uses LlmProviders.Create with proxy-aware SimpleHandler).</summary>
+    internal Func<HostedAgentConfig, string, ILlmProvider> HostedProviderFactory;
+
+    /// <summary>Test hook: wall-clock limit for a single hosted agent turn (default 15 min).</summary>
+    internal TimeSpan HostedTurnWallCap = TimeSpan.FromMinutes(15);
+
+    /// <summary>Test hook: delay function used for network-error backoff (5 s .. 60 s).</summary>
+    internal Func<TimeSpan, CancellationToken, Task> HostedDelay = static (d, c) => Task.Delay(d, c);
+
+    /// <summary>Wait timeout per wait_for_user_message poll inside the hosted loop (seconds).</summary>
+    internal int HostedWaitTimeoutSec = 30;
+
+    const double HOSTED_TRIM_RATIO = 0.85;
+    const int HOSTED_TOOL_TRIM_CHARS = 2048;
+    const int HOSTED_KEEP_RECENT_TURNS = 3;
+    const long HOSTED_USAGE_SAVE_MS = 60_000;
+
+    static string DefaultBaseUrlFor(string provider) =>
+        provider == "anthropic" ? LlmProviders.DefaultAnthropicBaseUrl : LlmProviders.DefaultOpenAiBaseUrl;
+
+    static bool IsLoopbackBaseUrl(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return false;
+        var h = u.Host.ToLowerInvariant();
+        return h == "localhost" || h == "127.0.0.1" || h == "::1" || (IPAddress.TryParse(h, out var ip) && IPAddress.IsLoopback(ip));
+    }
+
+    static string NormalizeEffort(string raw, out string error)
+    {
+        error = null;
+        var e = (raw ?? "").Trim().ToLowerInvariant();
+        if (e.Length == 0 || e == "none" || e == "default") return null;
+        if (e is "low" or "medium" or "high") return e;
+        error = "effort must be empty, low, medium or high";
+        return null;
+    }
+
+    static string NormalizeHostedProvider(string raw, out string error)
+    {
+        error = null;
+        var p = (raw ?? "").Trim().ToLowerInvariant();
+        if (p is "openai" or "anthropic") return p;
+        error = "provider must be \"openai\" or \"anthropic\"";
+        return null;
+    }
+
+    static string NormalizeHostedBaseUrl(string raw, string provider, out string error)
+    {
+        error = null;
+        var s = (raw ?? "").Trim().TrimEnd('/');
+        if (s.Length == 0) return DefaultBaseUrlFor(provider);
+        if (!Uri.TryCreate(s, UriKind.Absolute, out var u) || (u.Scheme != "http" && u.Scheme != "https") || string.IsNullOrEmpty(u.Host))
+        {
+            error = "baseUrl must be an http:// or https:// URL";
+            return null;
+        }
+        return s;
+    }
+
+    internal static JsonObject HostedUsageJson(HostedUsage u) => new()
+    {
+        ["inputTokens"] = u.InputTokens,
+        ["outputTokens"] = u.OutputTokens,
+        ["cachedInputTokens"] = u.CachedInputTokens,
+        ["requests"] = u.Requests,
+    };
+
+    /// <summary>Public JSON view of one hosted agent. Never includes the API key (only hasKey).</summary>
+    public JsonObject HostedAgentJson(HostedRuntime rt) => new()
+    {
+        ["name"] = rt.Config.Name,
+        ["role"] = rt.Config.Role ?? "",
+        ["provider"] = rt.Config.Provider,
+        ["baseUrl"] = rt.Config.BaseUrl,
+        ["model"] = rt.Config.Model,
+        ["effort"] = rt.Config.Effort,
+        ["contextWindow"] = rt.Config.ContextWindow,
+        ["maxOutputTokens"] = rt.Config.MaxOutputTokens,
+        ["maxSteps"] = rt.Config.MaxSteps,
+        ["enabled"] = rt.Config.Enabled,
+        ["hasKey"] = !string.IsNullOrEmpty(rt.Config.SealedKey),
+        ["state"] = rt.State,
+        ["context"] = new JsonObject
+        {
+            ["used"] = rt.LastInputTokens,
+            ["window"] = rt.Config.ContextWindow,
+        },
+        ["usage"] = HostedUsageJson(rt.Usage),
+        ["lastError"] = rt.LastError,
+    };
+
+    public JsonArray HostedSnapshot() => Js.Arr(hostedAgents.Select(rt => (JsonNode)HostedAgentJson(rt)));
+
+    // ─────────────────────────── Config load / save ───────────────────────────
+    void LoadHostedAgents()
+    {
+        hostedAgents.Clear();
+        if (ReadConfig()["hostedAgents"] is not JsonArray list || list.Count == 0) return;
+        foreach (var item in list.OfType<JsonObject>())
+        {
+            var name = Js.Str(item["name"]).Trim().ToLowerInvariant();
+            if (!AgentNameRe.IsMatch(name) || hostedAgents.Any(x => x.Config.Name == name)) continue;
+            var provider = NormalizeHostedProvider(Js.Str(item["provider"], "openai"), out _);
+            if (provider == null) continue;
+            var baseUrl = NormalizeHostedBaseUrl(Js.Str(item["baseUrl"]), provider, out _);
+            if (baseUrl == null) baseUrl = DefaultBaseUrlFor(provider);
+            var model = Js.Str(item["model"]).Trim();
+            if (model.Length == 0) continue;
+            var effort = NormalizeEffort(Js.Str(item["effort"]), out _);
+            var sealedKey = Js.StrOrNull(item["key"]);
+            if (sealedKey != null && !sealedKey.StartsWith(Secrets.PREFIX, StringComparison.Ordinal)) sealedKey = null;
+
+            var cfg = new HostedAgentConfig
+            {
+                Name = name,
+                Role = Js.Str(item["role"]).Trim(),
+                Provider = provider,
+                BaseUrl = baseUrl,
+                Model = model,
+                Effort = effort,
+                ContextWindow = Math.Clamp((int)Js.NumOr(item["contextWindow"], 32768), 1024, 2_000_000),
+                MaxOutputTokens = Math.Clamp((int)Js.NumOr(item["maxOutputTokens"], 4096), 64, 128_000),
+                MaxSteps = Math.Clamp((int)Js.NumOr(item["maxSteps"], 40), 1, 200),
+                Enabled = item["enabled"] is null || Js.Truthy(item["enabled"]),
+                SealedKey = sealedKey,
+            };
+
+            var rt = new HostedRuntime { Config = cfg };
+            if (item["usage"] is JsonObject u)
+            {
+                rt.Usage.InputTokens = Math.Max(0, (long)Js.NumOr(u["inputTokens"], 0));
+                rt.Usage.OutputTokens = Math.Max(0, (long)Js.NumOr(u["outputTokens"], 0));
+                rt.Usage.CachedInputTokens = Math.Max(0, (long)Js.NumOr(u["cachedInputTokens"], 0));
+                rt.Usage.Requests = Math.Max(0, (long)Js.NumOr(u["requests"], 0));
+            }
+            AttachHostedSlot(rt);
+            hostedAgents.Add(rt);
+        }
+    }
+
+    AgentSlot AttachHostedSlot(HostedRuntime rt)
+    {
+        var name = rt.Config.Name;
+        var slot = agents.FirstOrDefault(a => a.Name == name && !a.IsApi);
+        if (slot == null)
+        {
+            removedAgents.Remove(name);
+            slot = new AgentSlot
+            {
+                Name = name,
+                Role = string.IsNullOrEmpty(rt.Config.Role) ? null : rt.Config.Role,
+                Key = NewAgentKey(),
+                Color = AgentColors[agents.Count % AgentColors.Length],
+            };
+            agents.Add(slot);
+        }
+        else if (!string.IsNullOrEmpty(rt.Config.Role))
+        {
+            slot.Role = rt.Config.Role;
+        }
+        slot.Hosted = rt;
+        rt.Slot = slot;
+        return slot;
+    }
+
+    readonly object _hostedCfgLock = new();
+
+    void SaveHostedConfig()
+    {
+        lock (_hostedCfgLock)
+        {
+            SaveHostedConfigLocked();
+        }
+    }
+
+    void SaveHostedConfigLocked()
+    {
+        var arr = new JsonArray();
+        foreach (var rt in hostedAgents)
+        {
+            var c = rt.Config;
+            var o = new JsonObject
+            {
+                ["name"] = c.Name,
+                ["role"] = c.Role ?? "",
+                ["provider"] = c.Provider,
+                ["baseUrl"] = c.BaseUrl,
+                ["model"] = c.Model,
+                ["effort"] = c.Effort,
+                ["contextWindow"] = c.ContextWindow,
+                ["maxOutputTokens"] = c.MaxOutputTokens,
+                ["maxSteps"] = c.MaxSteps,
+                ["enabled"] = c.Enabled,
+                ["usage"] = HostedUsageJson(rt.Usage),
+            };
+            if (!string.IsNullOrEmpty(c.SealedKey)) o["key"] = c.SealedKey;
+            arr.Add(o);
+        }
+        WriteConfig(new JsonObject { ["hostedAgents"] = arr });
+    }
+
+    void SaveHostedUsageIfDue(HostedRuntime rt, bool force = false)
+    {
+        if (!rt.UsageDirty) return;
+        var now = Js.Now();
+        if (!force && rt.LastUsageSavedAt > 0 && now - rt.LastUsageSavedAt < HOSTED_USAGE_SAVE_MS) return;
+        rt.LastUsageSavedAt = now;
+        rt.UsageDirty = false;
+        SaveHostedConfig();
+    }
+
+    // ─────────────────────────── CRUD & lifecycle ───────────────────────────
+    public (bool ok, string error, HostedRuntime runtime) SaveHostedAgent(JsonObject body, bool autoStart = true)
+    {
+        body ??= new JsonObject();
+        var name = Js.Str(body["name"]).Trim().ToLowerInvariant();
+        if (!AgentNameRe.IsMatch(name)) return (false, $"\"{name}\": a name is 1-24 letters (a-z), digits, - or _", null);
+
+        var existing = hostedAgents.FirstOrDefault(x => x.Config.Name == name);
+        var provider = NormalizeHostedProvider(Js.Str(body["provider"], existing?.Config.Provider ?? "openai"), out var pErr);
+        if (pErr != null) return (false, pErr, null);
+
+        var rawBase = body.ContainsKey("baseUrl") ? Js.Str(body["baseUrl"]) : (existing != null && existing.Config.Provider == provider ? existing.Config.BaseUrl : "");
+        var baseUrl = NormalizeHostedBaseUrl(rawBase, provider, out var bErr);
+        if (bErr != null) return (false, bErr, null);
+
+        var model = (body.ContainsKey("model") ? Js.Str(body["model"]) : existing?.Config.Model ?? "").Trim();
+        if (model.Length == 0) return (false, "model is required", null);
+
+        string eErr = null;
+        var effort = body.ContainsKey("effort")
+            ? NormalizeEffort(Js.Str(body["effort"]), out eErr)
+            : existing?.Config.Effort;
+        if (eErr != null) return (false, eErr, null);
+
+        var role = body.ContainsKey("role") ? Js.Str(body["role"]).Trim() : (existing?.Config.Role ?? "");
+        var ctxWin = Math.Clamp((int)Js.NumOr(body["contextWindow"], existing?.Config.ContextWindow ?? 32768), 1024, 2_000_000);
+        var maxOut = Math.Clamp((int)Js.NumOr(body["maxOutputTokens"], existing?.Config.MaxOutputTokens ?? 4096), 64, 128_000);
+        var maxSteps = Math.Clamp((int)Js.NumOr(body["maxSteps"], existing?.Config.MaxSteps ?? 40), 1, 200);
+        var enabled = body.ContainsKey("enabled") ? Js.Truthy(body["enabled"]) : (existing?.Config.Enabled ?? true);
+
+        // key: missing -> keep old; "" -> remove; non-empty string -> DPAPI protect
+        string sealedKey = existing?.Config.SealedKey;
+        if (body.ContainsKey("key") && body["key"] is not null)
+        {
+            var rawKey = Js.Str(body["key"]).Trim();
+            if (rawKey.Length == 0)
+            {
+                sealedKey = null;
+            }
+            else
+            {
+                try { sealedKey = Secrets.Protect(rawKey); }
+                catch (Exception ex) { return (false, ex.Message, null); }
+            }
+        }
+
+        // Reject colliding with a non-hosted agent only if the user explicitly created another non-hosted slot?
+        // Per docs/hosted-agents.md: "A hosted agent is an ordinary AgentSlot with Hosted set" — upgrading an existing slot is fine.
+        var rt = existing ?? new HostedRuntime();
+        var wasRunning = rt.Cts != null && !rt.Cts.IsCancellationRequested;
+        if (wasRunning) StopHostedRuntime(rt, saveUsage: false);
+
+        rt.Config = new HostedAgentConfig
+        {
+            Name = name,
+            Role = role,
+            Provider = provider,
+            BaseUrl = baseUrl,
+            Model = model,
+            Effort = effort,
+            ContextWindow = ctxWin,
+            MaxOutputTokens = maxOut,
+            MaxSteps = maxSteps,
+            Enabled = enabled,
+            SealedKey = sealedKey,
+        };
+        rt.LastError = null;
+        DisposeHostedClient(rt);
+
+        var slot = AttachHostedSlot(rt);
+        slot.Role = role.Length > 0 ? role : null;
+        if (existing == null) hostedAgents.Add(rt);
+
+        SaveTeamConfig();
+        SaveHostedConfig();
+        foreach (var a in agents) a.Session.TeamNews = true;
+
+        if (autoStart && rt.Config.Enabled) StartHostedAgent(rt);
+        else { rt.State = "stopped"; slot.State = "offline"; }
+
+        ScheduleState();
+        return (true, null, rt);
+    }
+
+    public (bool ok, string error) DeleteHostedAgent(string name)
+    {
+        var n = (name ?? "").Trim().ToLowerInvariant();
+        var rt = hostedAgents.FirstOrDefault(x => x.Config.Name == n);
+        if (rt == null) return (false, $"No hosted agent \"{name}\"");
+
+        StopHostedRuntime(rt, saveUsage: false);
+        hostedAgents.Remove(rt);
+        if (rt.Slot != null)
+        {
+            rt.Slot.Hosted = null;
+            RemoveAgent(rt.Slot.Name);
+        }
+        SaveHostedConfig();
+        ScheduleState();
+        return (true, null);
+    }
+
+    public (bool ok, string error, HostedRuntime runtime) StartHostedAgentByName(string name)
+    {
+        var n = (name ?? "").Trim().ToLowerInvariant();
+        var rt = hostedAgents.FirstOrDefault(x => x.Config.Name == n);
+        if (rt == null) return (false, $"No hosted agent \"{name}\"", null);
+        rt.Config.Enabled = true;
+        rt.LastError = null;
+        SaveHostedConfig();
+        StartHostedAgent(rt);
+        ScheduleState();
+        return (true, null, rt);
+    }
+
+    public (bool ok, string error, HostedRuntime runtime) StopHostedAgentByName(string name)
+    {
+        var n = (name ?? "").Trim().ToLowerInvariant();
+        var rt = hostedAgents.FirstOrDefault(x => x.Config.Name == n);
+        if (rt == null) return (false, $"No hosted agent \"{name}\"", null);
+        rt.Config.Enabled = false;
+        StopHostedRuntime(rt, saveUsage: true);
+        SaveHostedConfig();
+        ScheduleState();
+        return (true, null, rt);
+    }
+
+    public void StartEnabledHostedAgents()
+    {
+        foreach (var rt in hostedAgents.ToList())
+            if (rt.Config.Enabled) StartHostedAgent(rt);
+    }
+
+    public void StopAllHostedAgents(bool saveUsage = true)
+    {
+        foreach (var rt in hostedAgents.ToList())
+            StopHostedRuntime(rt, saveUsage: saveUsage);
+    }
+
+    public void StartHostedAgent(HostedRuntime rt)
+    {
+        if (rt == null) return;
+        StopHostedRuntime(rt, saveUsage: false);
+        if (rt.Slot == null) AttachHostedSlot(rt);
+        var cts = new CancellationTokenSource();
+        rt.Cts = cts;
+        rt.LastError = null;
+        rt.State = "starting";
+        rt.LoopTask = RunHostedLoop(rt, cts.Token);
+    }
+
+    internal void StopHostedRuntime(HostedRuntime rt, bool saveUsage)
+    {
+        if (rt == null) return;
+        var cts = rt.Cts;
+        rt.Cts = null;
+        if (cts != null)
+        {
+            try { cts.Cancel(); } catch { }
+            try { cts.Dispose(); } catch { }
+        }
+        if (rt.Slot != null)
+        {
+            rt.Slot.Waiter?.Resolve(new List<InMsg>());
+            rt.Slot.State = "offline";
+            rt.Slot.Session.Active = false;
+        }
+        DisposeHostedClient(rt);
+        rt.State = "stopped";
+        if (saveUsage) SaveHostedUsageIfDue(rt, force: true);
+    }
+
+    static void DisposeHostedClient(HostedRuntime rt)
+    {
+        rt.Provider = null;
+        if (rt.Handler != null)
+        {
+            try { rt.Handler.Dispose(); } catch { }
+            rt.Handler = null;
+        }
+        rt.HandlerProxy = null;
+    }
+
+    ILlmProvider EnsureHostedProvider(HostedRuntime rt)
+    {
+        var effectiveProxy = IsLoopbackBaseUrl(rt.Config.BaseUrl) ? "" : (proxy ?? "");
+        if (rt.Provider != null && rt.HandlerProxy == effectiveProxy) return rt.Provider;
+
+        DisposeHostedClient(rt);
+        var plainKey = Secrets.Unprotect(rt.Config.SealedKey);
+        if (HostedProviderFactory != null)
+        {
+            rt.Provider = HostedProviderFactory(rt.Config, plainKey);
+            rt.HandlerProxy = effectiveProxy;
+            return rt.Provider;
+        }
+
+        var handler = SimpleHandler(effectiveProxy);
+        rt.Handler = handler;
+        rt.HandlerProxy = effectiveProxy;
+        rt.Provider = LlmProviders.Create(rt.Config.Provider, new LlmEndpoint
+        {
+            BaseUrl = rt.Config.BaseUrl,
+            Key = plainKey,
+            Handler = handler,
+            Timeout = TimeSpan.FromSeconds(300),
+            MaxRetries = 3,
+        });
+        return rt.Provider;
+    }
+
+    // ─────────────────────────── In-process MCP client loop ───────────────────────────
+    List<LlmTool> HostedTools() =>
+        TOOLS
+            .Where(t => t.Name != "search_tools" && t.Name != "execute_code")
+            .Select(t => new LlmTool(t.Name, t.Description, (JsonObject)t.InputSchema.DeepClone()))
+            .ToList();
+
+    static (string text, List<LlmImage> images, bool isError) ParseMcpToolResult(JsonObject res)
+    {
+        var parts = new List<string>();
+        var images = new List<LlmImage>();
+        if (res?["content"] is JsonArray arr)
+        {
+            foreach (var c in arr.OfType<JsonObject>())
+            {
+                var kind = Js.Str(c["type"]);
+                if (kind == "text") parts.Add(Js.Str(c["text"]));
+                else if (kind == "image")
+                {
+                    var data = Js.Str(c["data"]);
+                    var mime = Js.Str(c["mimeType"], "image/png");
+                    if (data.Length > 0) images.Add(new LlmImage { Data = data, MimeType = mime });
+                }
+            }
+        }
+        return (string.Join("\n", parts), images, Js.Truthy(res?["isError"]));
+    }
+
+    async Task HostedInitialize(HostedRuntime rt, CancellationToken ct)
+    {
+        SetCurrentAgent(rt.Slot);
+        var initMsg = new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["id"] = 1,
+            ["method"] = "initialize",
+            ["params"] = new JsonObject
+            {
+                ["protocolVersion"] = SupportedProtocols[0],
+                ["clientInfo"] = new JsonObject
+                {
+                    ["name"] = $"hosted:{rt.Config.Provider}",
+                    ["version"] = rt.Config.Model,
+                },
+            },
+        };
+        await HandleRpc(initMsg, new ToolCtx { Signal = ct });
+    }
+
+    async Task RunHostedLoop(HostedRuntime rt, CancellationToken ct)
+    {
+        try
+        {
+            await HostedInitialize(rt, ct);
+            int backoffSec = 5;
+
+            while (!ct.IsCancellationRequested && !shuttingDown)
+            {
+                rt.State = "listening";
+                ScheduleState();
+
+                SetCurrentAgent(rt.Slot);
+                var waitRes = await CallTool(
+                    "wait_for_user_message",
+                    new JsonObject { ["timeout_seconds"] = HostedWaitTimeoutSec },
+                    new ToolCtx { Signal = ct });
+                if (ct.IsCancellationRequested || shuttingDown) break;
+
+                var (waitText, waitImages, _) = ParseMcpToolResult(waitRes);
+                if (string.IsNullOrWhiteSpace(waitText) || waitText.StartsWith(NO_MESSAGES, StringComparison.Ordinal) || waitText == "aborted")
+                    continue;
+
+                // User sent /stop: reset conversation and re-initialize so the hosted agent stays available for next turn
+                if (waitText.Contains("/stop", StringComparison.Ordinal) && !rt.Slot.Session.Active)
+                {
+                    ResetHostedConversation(rt);
+                    await HostedInitialize(rt, ct);
+                    continue;
+                }
+
+                // Check for program-only events (e.g. /new, /reset)
+                if (TryExtractWaitJson(waitText, out var waitObj))
+                {
+                    if (HasResetEvent(waitObj["events"] as JsonArray))
+                        ResetHostedConversation(rt);
+                    if (Js.Str(waitObj["status"]) == "events")
+                        continue;
+                }
+
+                var turnOutcome = await RunHostedTurn(rt, waitText, waitImages, ct);
+                if (turnOutcome == HostedTurnOutcome.AuthError)
+                {
+                    // 401/403: pause the loop in error state until settings change or manual start
+                    rt.Slot.State = "offline";
+                    ScheduleState();
+                    return;
+                }
+                if (turnOutcome == HostedTurnOutcome.NetworkError)
+                {
+                    var delay = TimeSpan.FromSeconds(backoffSec);
+                    backoffSec = Math.Min(60, backoffSec * 2);
+                    try { await HostedDelay(delay, ct); }
+                    catch (OperationCanceledException) { break; }
+                }
+                else
+                {
+                    backoffSec = 5;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // clean stop
+        }
+        catch (Exception ex)
+        {
+            rt.State = "error";
+            rt.LastError = ex.Message;
+            if (rt.Slot != null) rt.Slot.State = "offline";
+            Sys("error", $"Hosted agent \"{rt.Config.Name}\" crashed: {ex.Message}");
+            ScheduleState();
+        }
+        finally
+        {
+            if (rt.State != "error")
+            {
+                rt.State = "stopped";
+                if (rt.Slot != null) rt.Slot.State = "offline";
+            }
+            SaveHostedUsageIfDue(rt, force: true);
+            ScheduleState();
+        }
+    }
+
+    enum HostedTurnOutcome { Ok, Stopped, NetworkError, AuthError }
+
+    static bool TryExtractWaitJson(string text, out JsonObject obj)
+    {
+        obj = null;
+        if (string.IsNullOrEmpty(text)) return false;
+        var idx = text.IndexOf('{');
+        if (idx < 0) return false;
+        obj = Js.Parse(text[idx..]) as JsonObject;
+        return obj != null;
+    }
+
+    static bool HasResetEvent(JsonArray events)
+    {
+        if (events == null) return false;
+        foreach (var ev in events)
+        {
+            var s = ev is JsonObject o ? Js.Str(o["event"], Js.Str(o["type"])) : Js.Str(ev);
+            if (s.Contains("reset", StringComparison.OrdinalIgnoreCase) || s.Contains("new_chat", StringComparison.OrdinalIgnoreCase) || s.Contains("clear", StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    static void ResetHostedConversation(HostedRuntime rt)
+    {
+        rt.Messages.Clear();
+        rt.TurnStarts.Clear();
+        rt.LastInputTokens = 0;
+    }
+
+    /// <summary>
+    /// Runs one complete turn (user message -> 0..maxSteps tool calls -> reply).
+    /// Publicly callable as internal helper for deterministic testing too.
+    /// </summary>
+    async Task<HostedTurnOutcome> RunHostedTurn(HostedRuntime rt, string userText, List<LlmImage> userImages, CancellationToken ct)
+    {
+        SetCurrentAgent(rt.Slot);
+        var systemPrompt = Instructions();
+        var tools = HostedTools();
+
+        rt.TurnStarts.Add(rt.Messages.Count);
+        rt.Messages.Add(new LlmMsg
+        {
+            Role = "user",
+            Text = userText ?? "",
+            Images = userImages ?? new List<LlmImage>(),
+        });
+
+        int steps = 0;
+        bool sentMessage = false;
+        var wall = Stopwatch.StartNew();
+
+        while (!ct.IsCancellationRequested && !shuttingDown)
+        {
+            if (rt.Slot.StopRequested)
+                return HostedTurnOutcome.Stopped;
+
+            if (wall.Elapsed >= HostedTurnWallCap)
+            {
+                if (!sentMessage)
+                    await SendHostedNotice(rt, "Stopped at the turn time limit.", ct);
+                return HostedTurnOutcome.Ok;
+            }
+
+            if (steps >= rt.Config.MaxSteps)
+            {
+                if (!sentMessage)
+                    await SendHostedNotice(rt, $"Stopped at the step limit ({rt.Config.MaxSteps} tool calls).", ct);
+                return HostedTurnOutcome.Ok;
+            }
+
+            TrimHostedContextIfNeeded(rt);
+
+            var provider = EnsureHostedProvider(rt);
+            var req = new LlmRequest
+            {
+                Model = rt.Config.Model,
+                System = systemPrompt,
+                Messages = rt.Messages.ToList(),
+                Tools = tools,
+                Effort = rt.Config.Effort,
+                MaxOutputTokens = rt.Config.MaxOutputTokens,
+            };
+
+            rt.State = "thinking";
+            ScheduleState();
+
+            LlmReply reply;
+            try
+            {
+                // Run the HTTP call off the single-threaded EventLoop so UI, SSE and other agents never block.
+                reply = await Task.Run(() => provider.Complete(req, ct), ct);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return HostedTurnOutcome.Stopped;
+            }
+            catch (LlmException ex) when (ex.Auth)
+            {
+                rt.State = "error";
+                rt.LastError = ex.Message;
+                Sys("error", $"Hosted agent \"{rt.Config.Name}\" authentication error ({ex.Status}): {ex.Message}. Paused until settings change.");
+                ScheduleState();
+                return HostedTurnOutcome.AuthError;
+            }
+            catch (LlmException ex) when (ex.Status == 0)
+            {
+                rt.State = "error";
+                rt.LastError = ex.Message;
+                Sys("warn", $"Hosted agent \"{rt.Config.Name}\" network error: {ex.Message} (retrying with backoff)");
+                ScheduleState();
+                return HostedTurnOutcome.NetworkError;
+            }
+            catch (Exception ex)
+            {
+                rt.State = "error";
+                rt.LastError = ex.Message;
+                Sys("error", $"Hosted agent \"{rt.Config.Name}\" error: {ex.Message}");
+                ScheduleState();
+                return HostedTurnOutcome.Ok;
+            }
+
+            rt.LastError = null;
+            if (reply.Usage != null)
+            {
+                if (reply.Usage.InputTokens > 0) rt.LastInputTokens = reply.Usage.InputTokens;
+                rt.Usage.InputTokens += reply.Usage.InputTokens;
+                rt.Usage.OutputTokens += reply.Usage.OutputTokens;
+                rt.Usage.CachedInputTokens += reply.Usage.CachedInputTokens;
+                rt.Usage.Requests++;
+                rt.UsageDirty = true;
+                SaveHostedUsageIfDue(rt);
+            }
+            ScheduleState();
+
+            rt.Messages.Add(reply.ToMessage(provider.Id));
+
+            if (reply.ToolCalls == null || reply.ToolCalls.Count == 0)
+            {
+                if (!sentMessage && !string.IsNullOrWhiteSpace(reply.Text) && !rt.Slot.StopRequested)
+                {
+                    SetCurrentAgent(rt.Slot);
+                    await CallTool("send_message", new JsonObject { ["text"] = reply.Text }, new ToolCtx { Signal = ct });
+                }
+                return HostedTurnOutcome.Ok;
+            }
+
+            rt.State = "working";
+            ScheduleState();
+
+            foreach (var tc in reply.ToolCalls)
+            {
+                if (ct.IsCancellationRequested || shuttingDown || rt.Slot.StopRequested)
+                    return HostedTurnOutcome.Stopped;
+
+                if (steps >= rt.Config.MaxSteps)
+                {
+                    rt.Messages.Add(new LlmMsg { Role = "tool", ToolCallId = tc.Id, Text = "Step limit reached.", IsError = true });
+                    if (!sentMessage)
+                        await SendHostedNotice(rt, $"Stopped at the step limit ({rt.Config.MaxSteps} tool calls).", ct);
+                    return HostedTurnOutcome.Ok;
+                }
+
+                // Do not nest wait_for_user_message inside a turn: end the turn so the outer loop listens.
+                if (tc.Name == "wait_for_user_message")
+                {
+                    rt.Messages.Add(new LlmMsg { Role = "tool", ToolCallId = tc.Id, Text = "Listening for the next message." });
+                    return HostedTurnOutcome.Ok;
+                }
+
+                steps++;
+                SetCurrentAgent(rt.Slot);
+                var toolRes = await CallTool(tc.Name, tc.Args ?? new JsonObject(), new ToolCtx { Signal = ct });
+                var (text, images, isError) = ParseMcpToolResult(toolRes);
+
+                rt.Messages.Add(new LlmMsg
+                {
+                    Role = "tool",
+                    ToolCallId = tc.Id,
+                    Text = text,
+                    Images = images,
+                    IsError = isError,
+                });
+
+                if (tc.Name == "send_message" && !isError)
+                    sentMessage = true;
+
+                // Stop button pressed: CallTool returns STOP_TEXT and sets StopRequested -> end turn now.
+                if (rt.Slot.StopRequested || text.Contains(STOP_TEXT, StringComparison.Ordinal))
+                    return HostedTurnOutcome.Stopped;
+            }
+        }
+
+        return HostedTurnOutcome.Stopped;
+    }
+
+    async Task SendHostedNotice(HostedRuntime rt, string message, CancellationToken ct)
+    {
+        SetCurrentAgent(rt.Slot);
+        await CallTool("send_message", new JsonObject { ["text"] = message }, new ToolCtx { Signal = ct });
+    }
+
+    // ─────────────────────────── Context trimming (docs/hosted-agents.md) ───────────────────────────
+    /// <summary>
+    /// Trims conversation history when the last reported input tokens passed 85% of contextWindow:
+    /// 1) Cut tool results older than the last 3 turns to 2 KB.
+    /// 2) Drop the oldest whole turns, always keeping the current turn.
+    /// 3) Post one system line to the chat saying the context was trimmed.
+    /// </summary>
+    internal bool TrimHostedContextIfNeeded(HostedRuntime rt)
+    {
+        var win = rt.Config.ContextWindow;
+        if (win <= 0 || rt.LastInputTokens < (long)Math.Ceiling(win * HOSTED_TRIM_RATIO))
+            return false;
+
+        bool changed = false;
+
+        // 1. Cut tool results older than the last 3 turns to 2 KB (2048 chars).
+        if (rt.TurnStarts.Count > HOSTED_KEEP_RECENT_TURNS)
+        {
+            int cutoff = rt.TurnStarts[rt.TurnStarts.Count - HOSTED_KEEP_RECENT_TURNS];
+            for (int i = 0; i < cutoff && i < rt.Messages.Count; i++)
+            {
+                var m = rt.Messages[i];
+                if (m.Role == "tool" && m.Text != null && m.Text.Length > HOSTED_TOOL_TRIM_CHARS)
+                {
+                    m.Text = m.Text[..HOSTED_TOOL_TRIM_CHARS] + "\n… (trimmed)";
+                    changed = true;
+                }
+            }
+        }
+
+        // 2. Drop the oldest whole turns while always keeping the current (last) turn.
+        if (rt.TurnStarts.Count > 1)
+        {
+            // Drop up to half of the older turns (at least 1), keeping the current turn intact.
+            int olderTurns = rt.TurnStarts.Count - 1;
+            int dropTurns = Math.Max(1, (olderTurns + 1) / 2);
+            int dropUntil = rt.TurnStarts[dropTurns];
+            if (dropUntil > 0 && dropUntil <= rt.Messages.Count)
+            {
+                rt.Messages.RemoveRange(0, dropUntil);
+                rt.TurnStarts.RemoveRange(0, dropTurns);
+                for (int i = 0; i < rt.TurnStarts.Count; i++)
+                    rt.TurnStarts[i] -= dropUntil;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            var prev = rt.LastInputTokens;
+            // Reset until the next reply reports the fresh exact input token count, so we don't double-trim on the same step.
+            rt.LastInputTokens = 0;
+            Sys("info", $"[{rt.Config.Name}] Context trimmed ({prev} / {win} tokens): dropped oldest turns and shortened older tool outputs.");
+        }
+        return changed;
+    }
+
+    // ─────────────────────────── HTTP routes (/api/hosted, this PC only) ───────────────────────────
+    internal async Task HandleHostedApi(HttpContext ctx, string method, string sub, JsonObject body, bool lan)
+    {
+        if (lan)
+        {
+            await SendJson(ctx, 403, new JsonObject { ["ok"] = false, ["error"] = "Hosted agents are only available on the computer running Keyless Harness" });
+            return;
+        }
+
+        method = (method ?? "").ToUpperInvariant();
+        var route = (sub ?? "").Trim();
+        if (route.StartsWith("/api/hosted", StringComparison.Ordinal)) route = route["/api/hosted".Length..];
+        route = route.Trim('/');
+
+        if (method == "GET" && route.Length == 0)
+        {
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["agents"] = HostedSnapshot() });
+            return;
+        }
+
+        if (!OriginOk(ctx))
+        {
+            await SendJson(ctx, 403, new JsonObject { ["ok"] = false, ["error"] = "Forbidden origin" });
+            return;
+        }
+
+        if (method == "POST" && route.Length == 0)
+        {
+            var (ok, err, rt) = SaveHostedAgent(body ?? new JsonObject());
+            if (!ok) { await SendJson(ctx, 400, new JsonObject { ["ok"] = false, ["error"] = err }); return; }
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["agent"] = HostedAgentJson(rt), ["agents"] = HostedSnapshot() });
+            return;
+        }
+
+        if (method == "POST" && route == "test")
+        {
+            await HandleHostedTest(ctx, body ?? new JsonObject());
+            return;
+        }
+
+        var parts = route.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (method == "DELETE" && parts.Length == 1)
+        {
+            var name = Uri.UnescapeDataString(parts[0]);
+            var (ok, err) = DeleteHostedAgent(name);
+            if (!ok) { await SendJson(ctx, 404, new JsonObject { ["ok"] = false, ["error"] = err }); return; }
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["agents"] = HostedSnapshot() });
+            return;
+        }
+
+        if (method == "POST" && parts.Length == 2 && (parts[1] == "start" || parts[1] == "stop"))
+        {
+            var name = Uri.UnescapeDataString(parts[0]);
+            var (ok, err, rt) = parts[1] == "start" ? StartHostedAgentByName(name) : StopHostedAgentByName(name);
+            if (!ok) { await SendJson(ctx, 404, new JsonObject { ["ok"] = false, ["error"] = err }); return; }
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["agent"] = HostedAgentJson(rt), ["agents"] = HostedSnapshot() });
+            return;
+        }
+
+        await SendJson(ctx, 404, new JsonObject { ["ok"] = false, ["error"] = "Not found" });
+    }
+
+    async Task HandleHostedTest(HttpContext ctx, JsonObject body)
+    {
+        var name = Js.Str(body["name"]).Trim().ToLowerInvariant();
+        var saved = name.Length > 0 ? hostedAgents.FirstOrDefault(x => x.Config.Name == name) : null;
+
+        var providerId = NormalizeHostedProvider(Js.Str(body["provider"], saved?.Config.Provider ?? "openai"), out var pErr);
+        if (pErr != null) { await SendJson(ctx, 400, new JsonObject { ["ok"] = false, ["models"] = new JsonArray(), ["error"] = pErr }); return; }
+
+        var rawBase = body.ContainsKey("baseUrl") ? Js.Str(body["baseUrl"]) : (saved?.Config.BaseUrl ?? "");
+        var baseUrl = NormalizeHostedBaseUrl(rawBase, providerId, out var bErr);
+        if (bErr != null) { await SendJson(ctx, 400, new JsonObject { ["ok"] = false, ["models"] = new JsonArray(), ["error"] = bErr }); return; }
+
+        string key = null;
+        if (body.ContainsKey("key") && body["key"] is not null)
+        {
+            var k = Js.Str(body["key"]).Trim();
+            key = k.Length > 0 ? k : null;
+        }
+        else if (saved != null)
+        {
+            key = Secrets.Unprotect(saved.Config.SealedKey);
+        }
+
+        var tmpCfg = new HostedAgentConfig { Name = name, Provider = providerId, BaseUrl = baseUrl, Model = saved?.Config.Model ?? "" };
+        HttpMessageHandler handler = null;
+        try
+        {
+            ILlmProvider provider;
+            if (HostedProviderFactory != null)
+            {
+                provider = HostedProviderFactory(tmpCfg, key);
+            }
+            else
+            {
+                var effProxy = IsLoopbackBaseUrl(baseUrl) ? "" : (proxy ?? "");
+                handler = SimpleHandler(effProxy);
+                provider = LlmProviders.Create(providerId, new LlmEndpoint
+                {
+                    BaseUrl = baseUrl,
+                    Key = key,
+                    Handler = handler,
+                    Timeout = TimeSpan.FromSeconds(30),
+                    MaxRetries = 1,
+                });
+            }
+
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+            cts.CancelAfter(TimeSpan.FromSeconds(30));
+            var models = await Task.Run(() => provider.ListModels(cts.Token), cts.Token);
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["models"] = Js.StrArr(models) });
+        }
+        catch (Exception ex)
+        {
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = false, ["models"] = new JsonArray(), ["error"] = ex.Message });
+        }
+        finally
+        {
+            try { handler?.Dispose(); } catch { }
+        }
+    }
+}

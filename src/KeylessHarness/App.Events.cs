@@ -192,6 +192,7 @@ public partial class App
         ["modelGroups"] = new JsonArray(),
         ["update"] = UpdateSnapshot(),
         ["context"] = ContextSnapshot(),
+        ["hostedAgents"] = HostedSnapshot(),
     };
 
     // ─────────────────────────── Session log ───────────────────────────

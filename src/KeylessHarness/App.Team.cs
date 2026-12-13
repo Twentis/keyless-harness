@@ -14,6 +14,7 @@ public sealed class AgentSlot
     public string Name, Role, Color;
     public bool Joined; // came in through a link with an unknown name (not set up in the team)
     public bool IsApi;  // a program calling tools through the REST API (App.Api.cs), not an agent of the team
+    public App.HostedRuntime Hosted; // P-14: in-process API/local LLM runtime attached to this slot
     public string ClientName;
     /// <summary>This agent's own MCP key (nca_…): /mcp/&lt;key&gt; or Authorization: Bearer &lt;key&gt; is always this agent and nobody else.</summary>
     public string Key;
@@ -177,7 +178,14 @@ public partial class App
         foreach (var (a, to) in renames) if (agents.Contains(a) && a.Name != to) map[a.Name] = to;
         if (map.Count == 0) return;
         string M(string s) => s != null && map.TryGetValue(s, out var v) ? v : s;
-        foreach (var (a, to) in renames) if (agents.Contains(a)) a.Name = to;
+        bool hostedRenamed = false;
+        foreach (var (a, to) in renames)
+        {
+            if (!agents.Contains(a)) continue;
+            a.Name = to;
+            if (a.Hosted != null) { a.Hosted.Config.Name = to; hostedRenamed = true; }
+        }
+        if (hostedRenamed) SaveHostedConfig();
         foreach (var t in board) { t.Assignee = M(t.Assignee); t.By = M(t.By); }
         foreach (var c in claims.Values) c.Agent = M(c.Agent);
         RenameOAuthAgents(M);
@@ -212,6 +220,13 @@ public partial class App
     /// <summary>Cuts an agent off: no key, the waiting call ends the session, claims and unfinished tasks go back to the team.</summary>
     void Kick(AgentSlot a)
     {
+        if (a.Hosted != null)
+        {
+            var rt = a.Hosted;
+            a.Hosted = null;
+            StopHostedRuntime(rt, saveUsage: false);
+            if (hostedAgents.Remove(rt)) SaveHostedConfig();
+        }
         a.Key = null; a.McpSessions.Clear(); a.State = "offline";
         a.Inbox.Clear();
         a.Waiter?.Resolve(new List<InMsg> { new InMsg { Text = STOP, At = Js.IsoNow() } });
@@ -363,11 +378,25 @@ public partial class App
         {
             ["on"] = TeamMode,
             ["lead"] = Lead.Name,
-            ["agents"] = Js.Arr(agents.Select((a, i) => (JsonNode)new JsonObject
+            ["agents"] = Js.Arr(agents.Select((a, i) =>
             {
-                ["name"] = a.Name, ["role"] = a.Role, ["color"] = a.Color, ["lead"] = i == 0, ["joined"] = a.Joined,
-                ["state"] = a.State, ["client"] = a.ClientName, ["lastSeen"] = a.LastSeen, ["queue"] = a.Inbox.Count(m => !m.Reset && m.Text != STOP),
-                ["task"] = board.LastOrDefault(t => t.Assignee == a.Name && t.Status == "doing")?.Title,
+                var o = new JsonObject
+                {
+                    ["name"] = a.Name, ["role"] = a.Role, ["color"] = a.Color, ["lead"] = i == 0, ["joined"] = a.Joined,
+                    ["hosted"] = a.Hosted != null,
+                    ["state"] = a.State, ["client"] = a.ClientName, ["lastSeen"] = a.LastSeen, ["queue"] = a.Inbox.Count(m => !m.Reset && m.Text != STOP),
+                    ["task"] = board.LastOrDefault(t => t.Assignee == a.Name && t.Status == "doing")?.Title,
+                };
+                if (a.Hosted != null)
+                {
+                    o["provider"] = a.Hosted.Config.Provider;
+                    o["model"] = a.Hosted.Config.Model;
+                    o["hostedState"] = a.Hosted.State;
+                    o["context"] = new JsonObject { ["used"] = a.Hosted.LastInputTokens, ["window"] = a.Hosted.Config.ContextWindow };
+                    o["usage"] = HostedUsageJson(a.Hosted.Usage);
+                    o["lastError"] = a.Hosted.LastError;
+                }
+                return (JsonNode)o;
             })),
             ["board"] = Js.Arr(board.Select(t => (JsonNode)new JsonObject { ["id"] = t.Id, ["title"] = t.Title, ["assignee"] = t.Assignee, ["status"] = t.Status, ["note"] = t.Note, ["by"] = t.By, ["updated"] = t.Updated })),
             ["claims"] = Js.Arr(claims.Select(kv => (JsonNode)new JsonObject { ["path"] = Rel(kv.Key), ["agent"] = kv.Value.Agent, ["auto"] = kv.Value.Auto })),
