@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -338,6 +339,63 @@ public static class UiKit
         ToastSink?.Invoke("Could not copy");
     }
 
+    /// <summary>
+    /// P-20: ControlTemplate turning a native <see cref="CheckBox"/> into a 36x20 toggle switch
+    /// with a sliding circular thumb and a wrapping label column (<c>Auto,*</c>).
+    /// </summary>
+    internal static IControlTemplate SwitchTemplate() => new FuncControlTemplate<CheckBox>((cb, scope) =>
+    {
+        var thumb = new Border
+        {
+            Name = "SwitchThumb",
+            Width = 14,
+            Height = 14,
+            CornerRadius = new CornerRadius(7),
+            Background = Text,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 0, 0),
+            IsHitTestVisible = false,
+        };
+        var track = new Border
+        {
+            Name = "SwitchTrack",
+            Width = 36,
+            Height = 20,
+            CornerRadius = new CornerRadius(10),
+            Background = Surface2,
+            BorderBrush = Edge2,
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = thumb,
+        };
+        var content = new ContentPresenter
+        {
+            Name = "PART_ContentPresenter",
+            VerticalAlignment = VerticalAlignment.Center,
+            RecognizesAccessKey = true,
+            [!ContentPresenter.ContentProperty] = cb[!ContentControl.ContentProperty],
+            [!ContentPresenter.ContentTemplateProperty] = cb[!ContentControl.ContentTemplateProperty],
+            [!ContentPresenter.MarginProperty] = cb[!TemplatedControl.PaddingProperty],
+            [!ContentPresenter.ForegroundProperty] = cb[!TemplatedControl.ForegroundProperty],
+        };
+        content.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
+        var root = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            Background = Brushes.Transparent,
+        };
+        Grid.SetColumn(track, 0);
+        Grid.SetColumn(content, 1);
+        root.Children.Add(track);
+        root.Children.Add(content);
+        scope.Register("SwitchTrack", track);
+        scope.Register("SwitchThumb", thumb);
+        scope.Register("PART_ContentPresenter", content);
+        return root;
+    });
+
     // ── Global styles ──
     public static void ApplyStyles(Application app)
     {
@@ -418,7 +476,35 @@ public static class UiKit
         Add(x => x.OfType<Button>().Class("link"), (TemplatedControl.PaddingProperty, new Thickness(4, 2)), (TemplatedControl.FontSizeProperty, 12.0));
         Add(x => x.OfType<Button>().Class("flat"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)));
 
-        Add(x => x.OfType<CheckBox>(), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0));
+        // P-20: render CheckBox controls as 36x20 switches while preserving native IsChecked / IsCheckedChanged
+        // and keyboard semantics. Direct palette brush references repaint live on every theme preset switch.
+        Add(x => x.OfType<CheckBox>(),
+            (TemplatedControl.TemplateProperty, SwitchTemplate()),
+            (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0),
+            (TemplatedControl.PaddingProperty, new Thickness(10, 0, 0, 0)),
+            (TemplatedControl.MinHeightProperty, 30.0),
+            (InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)));
+        Add(x => x.OfType<CheckBox>().Class(":pointerover").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BorderBrushProperty, Text3));
+        Add(x => x.OfType<CheckBox>().Class(":pressed").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BackgroundProperty, Hover), (Border.BorderBrushProperty, Text2));
+        Add(x => x.OfType<CheckBox>().Class(":checked").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BackgroundProperty, Accent), (Border.BorderBrushProperty, Accent));
+        Add(x => x.OfType<CheckBox>().Class(":checked").Template().OfType<Border>().Name("SwitchThumb"),
+            (Layoutable.MarginProperty, new Thickness(18, 0, 0, 0)), (Border.BackgroundProperty, AccentInk));
+        Add(x => x.OfType<CheckBox>().Class(":checked").Class(":pointerover").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BackgroundProperty, AccentHi), (Border.BorderBrushProperty, AccentHi));
+        Add(x => x.OfType<CheckBox>().Class(":checked").Class(":pressed").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BackgroundProperty, AccentBg), (Border.BorderBrushProperty, Accent));
+        Add(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BackgroundProperty, AccentBg), (Border.BorderBrushProperty, Accent));
+        Add(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("SwitchThumb"),
+            (Layoutable.MarginProperty, new Thickness(10, 0, 0, 0)), (Border.BackgroundProperty, Accent));
+        Add(x => x.OfType<CheckBox>().Class(":focus-visible").Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BorderBrushProperty, AccentLine));
+        Add(x => x.OfType<CheckBox>().Class(":disabled"),
+            (TemplatedControl.ForegroundProperty, Text3), (Visual.OpacityProperty, 0.55),
+            (InputElement.CursorProperty, new Cursor(StandardCursorType.Arrow)));
         Add(x => x.OfType<ComboBox>(), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0),
             (TemplatedControl.BackgroundProperty, Code), (TemplatedControl.BorderBrushProperty, Edge2), (TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
 
