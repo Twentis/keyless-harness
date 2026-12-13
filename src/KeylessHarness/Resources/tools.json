@@ -419,7 +419,7 @@
       "quiet": false,
       "noThought": false,
       "noReminder": false,
-      "description": "Delete a file or folder (a folder only with recursive: true). No recycle bin; always requires confirmation in \"Ask\" mode.",
+      "description": "Delete a file or folder (a folder only with recursive: true). With trash: true it goes to the Recycle Bin and can be restored (Windows); without it the delete is final. Always requires confirmation in \"Ask\" mode.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -428,6 +428,10 @@
           },
           "recursive": {
             "type": "boolean"
+          },
+          "trash": {
+            "type": "boolean",
+            "description": "Move to the Recycle Bin instead of deleting for good (Windows). Restorable by the user."
           }
         },
         "required": [
