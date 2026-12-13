@@ -387,7 +387,56 @@ public static class UiKit
         Add(x => x.OfType<Button>().Class("flat"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)));
 
         Add(x => x.OfType<CheckBox>(), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0));
-        Add(x => x.OfType<ComboBox>(), (TemplatedControl.BackgroundProperty, Code), (TemplatedControl.BorderBrushProperty, Edge2), (TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
+        Add(x => x.OfType<ComboBox>(), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0),
+            (TemplatedControl.BackgroundProperty, Code), (TemplatedControl.BorderBrushProperty, Edge2), (TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
+
+        // P-19: drop-downs follow the palette instead of Fluent's fixed greys. The closed box comes from
+        // the setters above; these resources cover the popup, its items and the arrow, so switching a
+        // theme preset repaints the lists too (the brushes are the shared mutable palette ones).
+        app.Resources["ComboBoxForeground"] = Text;
+        app.Resources["ComboBoxForegroundFocused"] = Text;
+        app.Resources["ComboBoxForegroundFocusedPressed"] = Text;
+        app.Resources["ComboBoxForegroundDisabled"] = Text3;
+        app.Resources["ComboBoxBackground"] = Code;
+        app.Resources["ComboBoxBackgroundPointerOver"] = Surface;
+        app.Resources["ComboBoxBackgroundPressed"] = Surface2;
+        app.Resources["ComboBoxBackgroundDisabled"] = Surface;
+        app.Resources["ComboBoxBorderBrush"] = Edge2;
+        app.Resources["ComboBoxBorderBrushPointerOver"] = Edge2;
+        app.Resources["ComboBoxBorderBrushPressed"] = Text3;
+        app.Resources["ComboBoxBorderBrushDisabled"] = Edge;
+        app.Resources["ComboBoxBackgroundBorderBrushFocused"] = AccentLine;
+        app.Resources["ComboBoxPlaceHolderForeground"] = Text3;
+        app.Resources["ComboBoxPlaceHolderForegroundFocusedPressed"] = Text3;
+        app.Resources["ComboBoxDropDownGlyphForeground"] = Text3;
+        app.Resources["ComboBoxDropDownGlyphForegroundFocused"] = Text2;
+        app.Resources["ComboBoxDropDownGlyphForegroundFocusedPressed"] = Text2;
+        app.Resources["ComboBoxDropDownGlyphForegroundDisabled"] = Edge2;
+        app.Resources["ComboBoxDropDownBackground"] = Surface;
+        app.Resources["ComboBoxDropDownBorderBrush"] = Edge2;
+        app.Resources["ComboBoxDropdownBorderThickness"] = new Thickness(1);
+        app.Resources["ComboBoxDropdownBorderPadding"] = new Thickness(4);
+        app.Resources["ComboBoxDropdownContentMargin"] = new Thickness(0);
+        app.Resources["ComboBoxItemForeground"] = Text;
+        app.Resources["ComboBoxItemBackground"] = Brushes.Transparent;
+        app.Resources["ComboBoxItemForegroundPointerOver"] = Text;
+        app.Resources["ComboBoxItemBackgroundPointerOver"] = Hover;
+        app.Resources["ComboBoxItemForegroundPressed"] = Text;
+        app.Resources["ComboBoxItemBackgroundPressed"] = Hover;
+        app.Resources["ComboBoxItemForegroundDisabled"] = Text3;
+        app.Resources["ComboBoxItemBackgroundDisabled"] = Brushes.Transparent;
+        app.Resources["ComboBoxItemForegroundSelected"] = Text;
+        app.Resources["ComboBoxItemBackgroundSelected"] = AccentBg;
+        app.Resources["ComboBoxItemForegroundSelectedPointerOver"] = Text;
+        app.Resources["ComboBoxItemBackgroundSelectedPointerOver"] = AccentBg;
+        app.Resources["ComboBoxItemForegroundSelectedPressed"] = Text;
+        app.Resources["ComboBoxItemBackgroundSelectedPressed"] = AccentBg;
+        app.Resources["ComboBoxItemForegroundSelectedDisabled"] = Text3;
+        app.Resources["ComboBoxItemBackgroundSelectedDisabled"] = AccentBg;
+        app.Resources["ComboBoxItemThemePadding"] = new Thickness(10, 6);
+        app.Resources["ComboBoxMinHeight"] = 34.0;
+        app.Resources["OverlayCornerRadius"] = new CornerRadius(10);
+        Add(x => x.OfType<ComboBoxItem>(), (TemplatedControl.CornerRadiusProperty, new CornerRadius(6)));
 
         // P-17: own thin scrollbars. AllowAutoHide=false keeps the bar in its own 7 px gutter, so it never
         // covers text; the palette brushes are shared, so a theme preset repaints the bar as well.
