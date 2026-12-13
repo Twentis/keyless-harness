@@ -154,6 +154,7 @@ public partial class App
     }
 
     /// <summary>What a device on the network does not get: the keys for connecting an agent to this PC.</summary>
+    internal static JsonNode ForClientSnapshot(JsonNode data, bool lan, bool trustedRemote = false) => ForClient("state", data, lan, trustedRemote);
     static JsonNode ForClient(string ev, JsonNode data, bool lan, bool trustedRemote = false)
     {
         if (!lan) return data;
@@ -163,6 +164,11 @@ public partial class App
             c["bearer"] = ""; c["mcpUrl"] = ""; c["agentLinks"] = new JsonArray(); c["remote"] = true;
             // the proxy is a setting of this PC: a phone or a LAN view never gets its login (or its address)
             if (c["settings"] is JsonObject cs) cs["proxy"] = "";
+            // P-21: never expose per-model MCP key URLs to LAN/remote devices
+            if (c["modelGroups"] is JsonArray mg)
+                foreach (var g in mg.OfType<JsonObject>())
+                    if (g["models"] is JsonArray gms)
+                        foreach (var m in gms.OfType<JsonObject>()) m["url"] = null;
             if (!trustedRemote)
             {
                 c["oauthApprovals"] = new JsonArray(); // never expose approval buttons to unpaired LAN clients
@@ -598,6 +604,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await HandleHostedApi(ctx, method, sub, null, lan);
             return;
         }
+        if ((method == "GET" || method == "DELETE") && (sub == "/api/models" || sub.StartsWith("/api/models/", StringComparison.Ordinal)))
+        {
+            await HandleModelsApi(ctx, method, sub, null, lan);
+            return;
+        }
         if (method == "GET" && sub == "/api/chat/export")
         {
             var x = ExportChat(Q("id"));
@@ -622,6 +633,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         if (sub == "/api/hosted" || sub.StartsWith("/api/hosted/", StringComparison.Ordinal))
         {
             await HandleHostedApi(ctx, method, sub, body, lan);
+            return;
+        }
+        if (sub == "/api/models" || sub.StartsWith("/api/models/", StringComparison.Ordinal))
+        {
+            await HandleModelsApi(ctx, method, sub, body, lan);
             return;
         }
 
@@ -864,11 +880,21 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         var bearerMatch = Regex.Match(authHeader, @"^Bearer\s+(\S+)$", RegexOptions.IgnoreCase);
         var bearer = bearerMatch.Success ? bearerMatch.Groups[1].Value : "";
         var seg = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        string agentName = null; var authorized = false; AgentSlot keySlot = null;
+        string agentName = null, requestedModel = null; var authorized = false; AgentSlot keySlot = null;
         if (seg.Length >= 1 && seg[0] == "mcp")
         {
-            if (seg.Length == 2 && AgentByKey(seg[1]) is { } byPath) keySlot = byPath;
-            else if (seg.Length <= 2 && AgentByKey(bearer) is { } byBearer && (seg.Length == 1 || seg[1].ToLowerInvariant() == byBearer.Name)) keySlot = byBearer;
+            if (seg.Length is 2 or 3 && AgentByKey(seg[1]) is { } byPath)
+            {
+                keySlot = byPath;
+                if (seg.Length == 3) requestedModel = seg[2];
+            }
+            else if (seg.Length <= 3 && AgentByKey(bearer) is { } byBearer)
+            {
+                if (seg.Length == 1) keySlot = byBearer;
+                else if (seg.Length == 2 && seg[1].ToLowerInvariant() == byBearer.Name) keySlot = byBearer;
+                else if (seg.Length == 2 && (byBearer.MultiModel || FindModelSlot(byBearer.Name, seg[1].ToLowerInvariant()) != null)) { keySlot = byBearer; requestedModel = seg[1]; }
+                else if (seg.Length == 3 && seg[1].ToLowerInvariant() == byBearer.Name) { keySlot = byBearer; requestedModel = seg[2]; }
+            }
             else if (seg.Length == 1 && OAuthAgent(bearer, ctx) is { } byOAuth) keySlot = byOAuth;
             if (keySlot != null) authorized = true;
             else if (!string.IsNullOrEmpty(TOKEN) && seg.Length >= 2 && Js.SafeEqual(seg[1], TOKEN)) { authorized = seg.Length <= 3; if (seg.Length == 3) agentName = seg[2]; }
@@ -880,13 +906,25 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             else await NotFound(ctx);
             return;
         }
+        if (string.IsNullOrEmpty(requestedModel) && ctx.Request.Query.TryGetValue("model", out var qm) && qm.ToString().Length > 0)
+            requestedModel = qm.ToString();
+        if (string.IsNullOrEmpty(requestedModel))
+            requestedModel = H(ctx, "x-keyless-model") ?? H(ctx, "x-model");
+        var incomingSid = H(ctx, "mcp-session-id");
+
         AgentSlot slot = keySlot;
         if (slot == null)
         {
             if (ctx.Request.Query.TryGetValue("agent", out var qa) && qa.ToString().Length > 0) agentName = qa.ToString();
             slot = AgentFor(agentName);
         }
-        if (slot == null) { await SendJson(ctx, 200, RpcError(null, -32602, "This link does not lead to an agent: the name is invalid (1-24 letters, digits, - or _) or the agent was removed in Connect an agent → Team")); return; }
+        if (slot == null) { await SendJson(ctx, 200, RpcError(null, -32602, "This link does not lead to an agent: the name is invalid (1-24 letters, digits, - or _) or the agent was removed in Connect an agent -> Team")); return; }
+        if (!string.IsNullOrEmpty(requestedModel) || (!string.IsNullOrEmpty(incomingSid) && slot.SessionModelMap.ContainsKey(incomingSid)))
+        {
+            var (resolved, modelErr) = ResolveModelSlot(slot, requestedModel, incomingSid);
+            if (modelErr != null) { await SendJson(ctx, 200, RpcError(null, -32602, modelErr)); return; }
+            slot = resolved;
+        }
         SetCurrentAgent(slot); // everything below, including every await, is done as this agent
 
         slot.IdleMs = slot.LastSeen > 0 ? Js.Now() - slot.LastSeen : long.MaxValue;
@@ -904,7 +942,8 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         var tctx = new ToolCtx { Signal = ctx.RequestAborted };
         var batch = msg is JsonArray;
         var list = batch ? ((JsonArray)msg).ToList() : new List<JsonNode> { msg };
-        var newSid = NoteMcpSession(slot, list.Any(m => Js.Str(Js.Get(m, "method")) == "initialize"), H(ctx, "mcp-session-id"));
+        var newSid = NoteMcpSession(slot, list.Any(m => Js.Str(Js.Get(m, "method")) == "initialize"), incomingSid);
+        SetCurrentMcpSession(newSid ?? incomingSid);
         var t0 = Js.Now();
         inFlight++;
         List<JsonObject> results;

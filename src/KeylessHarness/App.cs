@@ -348,6 +348,7 @@ public partial class App
         ROOT = TrimSep(Path.GetFullPath(args.Root));
         LoadTeam();
         EnsureAgentKeys(); // every agent has its own MCP key
+        LoadModelGroups(); // P-21: restore multi-model MCP routes under agent keys
         LoadHostedAgents(); // P-14: attach saved hosted LLM agents to their slots
         LoadOAuthState();
         LoadApiKeys();

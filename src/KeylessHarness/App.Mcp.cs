@@ -49,7 +49,7 @@ public partial class App
             ["show_html"] = ToolShowHtml,
             ["use_skill"] = ToolUseSkill,
             ["find_files"] = ToolFindFiles,
-            ["set_model"] = (a, c) => Task.FromResult(new ToolResult($"Mode is {SetModel(Js.Str(a["model"]), true)}; the model is chosen in your agent platform.")),
+            ["set_model"] = (a, c) => Task.FromResult(new ToolResult(HandleMcpSetModel(Js.Str(a["model"])))),
             ["get_instructions"] = (a, c) => Task.FromResult(new ToolResult(Instructions())),
             ["system_info"] = ToolSystemInfo,
             ["system_stats"] = ToolSystemStats,

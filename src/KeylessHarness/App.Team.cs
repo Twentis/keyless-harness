@@ -15,6 +15,10 @@ public sealed class AgentSlot
     public bool Joined; // came in through a link with an unknown name (not set up in the team)
     public bool IsApi;  // a program calling tools through the REST API (App.Api.cs), not an agent of the team
     public App.HostedRuntime Hosted; // P-14: in-process API/local LLM runtime attached to this slot
+    public string ParentAgent, ModelTag; // P-21: non-null for a model sub-slot sharing ParentAgent's MCP key
+    public bool MultiModel; // P-21: when true, this agent's MCP key distributes connections by model
+    public string ActiveModel; // P-21: active model sub-slot receiving @<agent> messages
+    public readonly Dictionary<string, string> SessionModelMap = new(); // P-21: Mcp-Session-Id -> modelTag
     public string ClientName;
     /// <summary>This agent's own MCP key (nca_…): /mcp/&lt;key&gt; or Authorization: Bearer &lt;key&gt; is always this agent and nobody else.</summary>
     public string Key;
@@ -138,8 +142,8 @@ public partial class App
             a.Key ??= NewAgentKey(); // a new agent gets its own key; existing and renamed agents keep theirs
             next.Add(a);
         }
-        // programs on the REST API are not team members: they stay
-        foreach (var a in agents) if (!next.Contains(a) && a.IsApi) next.Add(a);
+        // programs on the REST API and model sub-slots of kept parents stay
+        foreach (var a in agents) if (!next.Contains(a) && (a.IsApi || (a.ParentAgent != null && next.Any(p => p.Name == a.ParentAgent)))) next.Add(a);
         for (int i = 0; i < next.Count; i++) next[i].Color = AgentColors[i % AgentColors.Length];
         // agents left out of the list are removed for real, even while they are online
         foreach (var a in agents.Where(a => !next.Contains(a)).ToList()) Kick(a);
@@ -178,14 +182,27 @@ public partial class App
         foreach (var (a, to) in renames) if (agents.Contains(a) && a.Name != to) map[a.Name] = to;
         if (map.Count == 0) return;
         string M(string s) => s != null && map.TryGetValue(s, out var v) ? v : s;
-        bool hostedRenamed = false;
+        bool hostedRenamed = false, modelsRenamed = false;
         foreach (var (a, to) in renames)
         {
             if (!agents.Contains(a)) continue;
+            var old = a.Name;
             a.Name = to;
             if (a.Hosted != null) { a.Hosted.Config.Name = to; hostedRenamed = true; }
+            if (old != to)
+            {
+                foreach (var child in agents.Where(c => c.ParentAgent == old).ToList())
+                {
+                    var oldChild = child.Name;
+                    child.ParentAgent = to;
+                    child.Name = FormatModelSlotName(to, child.ModelTag);
+                    map[oldChild] = child.Name;
+                    modelsRenamed = true;
+                }
+            }
         }
         if (hostedRenamed) SaveHostedConfig();
+        if (modelsRenamed) SaveModelGroupsConfig();
         foreach (var t in board) { t.Assignee = M(t.Assignee); t.By = M(t.By); }
         foreach (var c in claims.Values) c.Agent = M(c.Agent);
         RenameOAuthAgents(M);
@@ -207,8 +224,8 @@ public partial class App
         agents.Remove(a);
         Kick(a);
         // never an empty team: the last agent is replaced by a fresh one with a new link
-        if (!agents.Any(x => !x.IsApi)) { removedAgents.Remove("agent"); agents.Insert(0, new AgentSlot { Name = "agent", Key = NewAgentKey() }); }
-        else if (agents[0].IsApi) { var first = agents.First(x => !x.IsApi); agents.Remove(first); agents.Insert(0, first); }
+        if (!agents.Any(x => !x.IsApi && x.ParentAgent == null)) { removedAgents.Remove("agent"); agents.Insert(0, new AgentSlot { Name = "agent", Key = NewAgentKey() }); }
+        else if (agents[0].IsApi || agents[0].ParentAgent != null) { var first = agents.First(x => !x.IsApi && x.ParentAgent == null); agents.Remove(first); agents.Insert(0, first); }
         for (int i = 0; i < agents.Count; i++) agents[i].Color = AgentColors[i % AgentColors.Length];
         foreach (var x in agents) x.Session.TeamNews = true;
         SaveTeamConfig();
@@ -226,6 +243,16 @@ public partial class App
             a.Hosted = null;
             StopHostedRuntime(rt, saveUsage: false);
             if (hostedAgents.Remove(rt)) SaveHostedConfig();
+        }
+        if (a.ParentAgent == null)
+        {
+            var kids = agents.Where(c => c.ParentAgent == a.Name).ToList();
+            if (kids.Count > 0)
+            {
+                foreach (var c in kids) { agents.Remove(c); Kick(c); }
+                SaveModelGroupsConfig();
+            }
+            a.SessionModelMap.Clear();
         }
         a.Key = null; a.McpSessions.Clear(); a.State = "offline";
         a.Inbox.Clear();
@@ -259,14 +286,14 @@ public partial class App
     void EnsureAgentKeys()
     {
         var changed = false;
-        foreach (var a in agents.Where(a => string.IsNullOrEmpty(a.Key))) { a.Key = NewAgentKey(); changed = true; }
+        foreach (var a in agents.Where(a => string.IsNullOrEmpty(a.Key) && a.ParentAgent == null && !a.IsApi)) { a.Key = NewAgentKey(); changed = true; }
         if (changed) SaveTeamConfig();
     }
 
     void SaveTeamConfig() => WriteConfig(new JsonObject
     {
         // Joined agents are saved as well: a restart keeps their link and their OAuth sign-ins.
-        ["team"] = Js.Arr(agents.Where(a => !a.IsApi).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["role"] = a.Role ?? "", ["key"] = a.Key, ["joined"] = a.Joined })),
+        ["team"] = Js.Arr(agents.Where(a => !a.IsApi && a.ParentAgent == null).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["role"] = a.Role ?? "", ["key"] = a.Key, ["joined"] = a.Joined })),
         ["removedAgents"] = Js.StrArr(removedAgents.Where(n => !agents.Any(a => a.Name == n)).Take(200)),
     });
 
@@ -278,6 +305,8 @@ public partial class App
         if (a == null) return (false, $"No agent \"{name}\"");
         a.Key = NewAgentKey();
         a.McpSessions.Clear();
+        a.SessionModelMap.Clear();
+        foreach (var c in ModelChildrenOf(a.Name)) c.McpSessions.Clear();
         SaveTeamConfig();
         Sys("success", $"Agent \"{a.Name}\" has a new key. Its old link no longer works: paste the new one into that agent's MCP settings.");
         ScheduleState();
@@ -310,16 +339,29 @@ public partial class App
         return initialize ? sid : null;
     }
 
-    static readonly Regex MentionRe = new(@"(?<![\w@])@([A-Za-z0-9_-]{1,24})\b");
+    static readonly Regex MentionRe = new(@"(?<![\w@])@([A-Za-z0-9_-]{1,24}(?::[A-Za-z0-9._-]{1,48})?)\b");
 
-    /// <summary>Who gets a user message: the agents it @mentions, everyone for @all, otherwise the lead.</summary>
+    /// <summary>Who gets a user message: the agents/models it @mentions, everyone for @all, otherwise the lead (or its active model).</summary>
     public List<AgentSlot> RouteUserMessage(string text)
     {
-        if (!TeamMode) return new List<AgentSlot> { Lead };
+        if (!TeamMode) return new List<AgentSlot> { ResolveGroupTarget(Lead) };
         var names = MentionRe.Matches(text ?? "").Select(m => m.Groups[1].Value.ToLowerInvariant()).ToList();
-        if (names.Any(n => n is "all" or "everyone" or "team")) return agents.ToList();
-        var hit = agents.Where(a => names.Contains(a.Name)).ToList();
-        return hit.Count > 0 ? hit : new List<AgentSlot> { Lead };
+        if (names.Any(n => n is "all" or "everyone" or "team")) return agents.Where(a => !a.IsApi).ToList();
+        var hit = new List<AgentSlot>();
+        foreach (var n in names)
+        {
+            var exact = agents.FirstOrDefault(a => a.Name == n);
+            if (exact != null)
+            {
+                var target = exact.ParentAgent == null ? ResolveGroupTarget(exact) : exact;
+                if (!hit.Contains(target)) hit.Add(target);
+                continue;
+            }
+            // Unambiguous bare @<model> mention routes to that model sub-slot.
+            var byModel = agents.Where(a => a.ModelTag == n).ToList();
+            if (byModel.Count == 1 && !hit.Contains(byModel[0])) hit.Add(byModel[0]);
+        }
+        return hit.Count > 0 ? hit : new List<AgentSlot> { ResolveGroupTarget(Lead) };
     }
 
     // ─────────────────────────── Board, file claims, team chat ───────────────────────────
@@ -384,6 +426,7 @@ public partial class App
                 {
                     ["name"] = a.Name, ["role"] = a.Role, ["color"] = a.Color, ["lead"] = i == 0, ["joined"] = a.Joined,
                     ["hosted"] = a.Hosted != null,
+                    ["parent"] = a.ParentAgent, ["modelTag"] = a.ModelTag, ["multiModel"] = a.MultiModel, ["activeModel"] = a.ActiveModel,
                     ["state"] = a.State, ["client"] = a.ClientName, ["lastSeen"] = a.LastSeen, ["queue"] = a.Inbox.Count(m => !m.Reset && m.Text != STOP),
                     ["task"] = board.LastOrDefault(t => t.Assignee == a.Name && t.Status == "doing")?.Title,
                 };

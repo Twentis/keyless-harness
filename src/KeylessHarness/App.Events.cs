@@ -189,7 +189,7 @@ public partial class App
         ["remoteAccess"] = args.Remote,
         ["remoteUrl"] = args.Remote && PUBLIC_URL != null ? PUBLIC_URL.TrimEnd('/') : "",
         ["devices"] = RemoteDevices().Count,
-        ["modelGroups"] = new JsonArray(),
+        ["modelGroups"] = ModelGroupsSnapshot(),
         ["update"] = UpdateSnapshot(),
         ["context"] = ContextSnapshot(),
         ["hostedAgents"] = HostedSnapshot(),
