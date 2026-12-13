@@ -37,9 +37,8 @@
 
 | # | Приоритет | Что не так | Где | Статус |
 |---|-----------|-----------|-----|--------|
-| B21 | P2 | Утечка фокуса из-под модалок в `_input`, `Esc` в под-экранах закрывает весь лист вместо возврата; нет `DragOverEvent` для drag-and-drop файлов | `Desktop/MainWindow.cs`, `Panels.cs`, `Web/ui.html` | в работе (claude-sonnet) |
 | B23 | P2 | Нестилизованные `MenuFlyoutPresenter`/`ContextMenu`/`MenuItem`, `:pressed`/`:disabled` у `Button`, `CaretBrush`/`SelectionBrush`, `GridSplitter` в Desktop; в Web нет `color-scheme` и битые `--code`/`--red`/`.s-h` в блоке обновлений | `Desktop/UiKit.cs`, `Web/ui.html` | новая |
-| B24 | P2 | Пробелы локализации: `" · {0} s"`, `"→ lead"`, `cmVal`, регистр глаголов (`created`/`Created`), случайный перевод имён проектов/путей через `UiKit.T`; в Web `Loc.Json` всегда отдаёт `ru.json` и не переведены `#lanPair`/`"Remote access is on: {0}"` | `Desktop/MainWindow.cs`, `Feed.cs`, `Panels.cs`, `LivePane.cs`, `Loc.cs`, `Web/ui.html` | новая |
+| B24 | P2 | Пробелы локализации: `" · {0} s"`, `"→ lead"`, `cmVal`, регистр глаголов (`created`/`Created`), случайный перевод имён проектов/путей через `UiKit.T`; в Web `Loc.Json` всегда отдаёт `ru.json` и не переведены `#lanPair`/`"Remote access is on: {0}"` | `Desktop/MainWindow.cs`, `Feed.cs`, `Panels.cs`, `LivePane.cs`, `Loc.cs`, `Web/ui.html` | в работе (claude-sonnet) |
 
 
 ## Планы (решено делать)
