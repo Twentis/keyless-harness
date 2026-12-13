@@ -2,6 +2,30 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
+## [0.6.0] - 2026-12-13
+
+### Added
+- **Hosted API & local agents (P-14, P-25):** Built-in OpenAI-compatible (OpenAI, DeepSeek, Groq, OpenRouter, Ollama, LM Studio) and Anthropic providers with DPAPI key sealing, runtime loop, `/api/hosted` routes, Desktop & Web configuration panels, SSE token streaming, live thinking/tool phases, TTFT & tokens/sec telemetry (including Ollama/LM Studio timings), mid-stream SSE error handling, and `call_{index}` fallback tool IDs.
+- **Multi-model MCP routing (P-21):** Route multiple models under one agent MCP key via `/mcp/<key>/<model>`, `?model=`, `X-Keyless-Model`, and `set_model` session binding, with Desktop & Web Team sheet route management and LAN URL redaction.
+- **Context token breakdown & semantic auto-compaction (P-27):** Honest ASCII/Cyrillic token estimation across prompt, tools, messages, and memory with Desktop & Web tooltips, plus automatic LLM-driven context compaction with safe fallback.
+- **Seamless MCP Handoff & adaptive wait (P-28):** Automatic Handoff packet on agent reconnect, adaptive `wait_for_user_message` pacing, and Desktop/Web asleep-agent banner.
+- **Interactive `ask_user` polls (P-22):** Structured single-select, multi-select, custom "Other" input, and multi-question batch poll cards across Desktop and Web UI (`/api/question/answer`, `/api/question/dismiss`).
+- **Live command output & MCP progress streaming (P-26):** Live `stdout`/`stderr` tags, throttled background `job_output`/`job_end` streaming in Desktop (`LivePane`) and Web UI, and MCP `notifications/progress` SSE events.
+- **Built-in `web_search` tool (P-39):** Zero-key DuckDuckGo HTML/Lite search plus optional Tavily, Brave, Serper, and SearXNG backends routed through the P-13 proxy.
+- **Telemetry ledger, Cache/Cost HUD & Turn Inspector (P-40, P-41):** MCP Context I/O ledger, Think vs. Tool duration split, token rates, Cache Hit %, session cost HUD, and interactive Turn Inspector (`/api/telemetry`) in Desktop and Web UI.
+- **Window screenshot, chunked base64 I/O & safe zip tools (P-42):** `win_screenshot` with `window=` capture, `read_file_base64`, `write_file_base64`, `make_zip`, and `extract_zip` with Zip-Slip, Zip-Bomb, and symlink (`ReparsePoint`) protection.
+- **Notification sounds (P-23):** Subtle in-memory 16-bit PCM WAV chimes on Desktop (`winmm`) and Web Audio chimes on Web with `soundNotifications` toggle and cooldown.
+- **Saved themes backend (P-8, part 1):** User theme storage (`~/.keyless/themes/*.json`), luminance-aware derived palette engine, `/api/themes/*`, and `list_themes`/`manage_theme` MCP tools.
+- **Middle-mouse scrolling & user-message checkpoints (P-15, P-16):** Hold-drag pan and click-toggle auto-scroll plus `i/N` anchor navigator (`Alt+Up`/`Alt+Down`, flyout jump list) in Desktop and Web UI.
+
+### Changed
+- **UI polish & parity (P-18, P-19, P-20, P-24):** Borderless full-bleed square app icon (`assets/keyless.png`, `assets/keyless.ico`), theme-aware dropdowns and 36x20 toggle switches, EN/RU language selector in Desktop & Web Settings, and `Ctrl+F` / `Ctrl+,` shortcuts.
+
+### Fixed
+- **Pre-release security & reliability hardening (`a07294c`):** Enforced `IsSecretPath` guards across `read_file`, `read_file_base64`, `make_zip`, and search; atomic `extract_zip` pre-pass with file claims, undo snapshots, partial cleanup, and `ReparsePoint` skip; SSE idle stall timeout, 4 MB event cap, and `WriteSseFrame` abort guard; `ask_user` duplicate-ID guard; `web_search` 2 MB response cap; `win_screenshot` window matching; `NotificationSounds` thread safety.
+- **Code Mode non-CP1251 output (B25):** `code_worker.py` writes `ensure_ascii=True` JSON over stdout pipes so non-CP1251 characters no longer crash `execute_code` on Windows.
+- **Desktop & Web UI stability, layout & i18n (B18–B24):** Fixed CommandCard badge overlap, `FlexRow` trimming, scaled `FitSheet`/`LivePane` layout (B18); Web `#team` overlay, skill save fields, and instructions load lock (B19); theme preset overwrite by stale `/* @palette */` blocks (B20); modal focus trapping, `Esc` sub-screen navigation, and drag-over handling (B21); UI-thread throttling, hidden-tab blink, and `Term.Poll` cleanup (B22); theme menu/selection/splitter contrast and `#lanPair` / `UiHtml` lang cache (B23); full Desktop/Web Russian localization with raw user-data protection (B24).
+
 ## [0.5.1] - 2026-12-13
 
 Fixes from the review of 0.5.0.

@@ -10,8 +10,9 @@ You (desktop window / browser / console) ⇄ Keyless Harness (your PC) ⇄ tunne
 
 ## What it does
 
-- **MCP server on your PC** — 46 Windows tools (59 schemas across platforms) for files, git, images, terminal commands, HTTP/web, and apps.
-- **Any provider or client** — connect through MCP; the harness itself needs no keys.
+- **MCP server on your PC** — 54 Windows tools (67 schemas across platforms) for files, git, images, chunked base64/zip archives, terminal commands, built-in `web_search`, HTTP/web (with `http`/`https`/`socks5` proxy support), `system_stats`, and apps.
+- **Any MCP client + built-in Hosted Agents** — connect external MCP clients without keys, or run OpenAI-compatible (OpenAI, DeepSeek, Groq, OpenRouter, Ollama, LM Studio) and Anthropic agents directly inside Keyless with DPAPI key sealing, live SSE streaming, TTFT/tok/s telemetry, semantic auto-compaction, and multi-model MCP routing.
+- **Live execution, polls & telemetry** — structured `ask_user` poll cards, live `stdout`/`stderr` job streaming, seamless MCP Handoff on reconnect, Context I/O ledger, Cache/Cost HUD, Turn Inspector, notification chimes, middle-mouse scrolling, and user-message checkpoints.
 - **Projects & No Project** — starts clean in `~/.keyless/workspace` (`No Project`, customizable), or switch between configured project folders with per-project confirmation/Code Mode overrides and isolated chat lists (`Project` / `All`).
 - **Global & project instructions** — edit `~/.keyless/KEYLESS.md`, workspace/project `KEYLESS.md`, optional `CLAUDE.md` / `AGENTS.md` compatibility, `.keyless/rules/*.md`, and reusable `.keyless/workflows/*.md` invoked with `/name` + `@file` autocomplete.
 - **Code Mode (`off` / `hybrid` / `strict`)** — shrink MCP tool schemas down to `search_tools` and `execute_code` (Python AST sandbox) or keep core chat tools in `hybrid` mode.
