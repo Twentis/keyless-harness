@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Media.Transformation;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -387,7 +388,29 @@ public static class UiKit
 
         Add(x => x.OfType<CheckBox>(), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0));
         Add(x => x.OfType<ComboBox>(), (TemplatedControl.BackgroundProperty, Code), (TemplatedControl.BorderBrushProperty, Edge2), (TemplatedControl.CornerRadiusProperty, new CornerRadius(8)));
-        Add(x => x.OfType<ScrollViewer>(), (ScrollViewer.AllowAutoHideProperty, true));
+
+        // P-17: own thin scrollbars. AllowAutoHide=false keeps the bar in its own 7 px gutter, so it never
+        // covers text; the palette brushes are shared, so a theme preset repaints the bar as well.
+        app.Resources["ScrollBarSize"] = 7.0;
+        app.Resources["ScrollBarPanningThumbBackground"] = Edge2;
+        app.Resources["ScrollBarThumbFillPointerOver"] = Text3;
+        app.Resources["ScrollBarThumbFillPressed"] = Text2;
+        app.Resources["ScrollBarThumbFillDisabled"] = Edge;
+        app.Resources["ScrollBarBackground"] = Brushes.Transparent;
+        app.Resources["ScrollBarBackgroundPointerOver"] = Brushes.Transparent;
+        app.Resources["ScrollBarTrackFill"] = Brushes.Transparent;
+        app.Resources["ScrollBarTrackFillPointerOver"] = Hover;
+        app.Resources["ScrollBarTrackStroke"] = Brushes.Transparent;
+        app.Resources["ScrollBarTrackStrokePointerOver"] = Brushes.Transparent;
+        app.Resources["ScrollBarTrackBorderThemeThickness"] = new Thickness(0);
+        // Fluent shrinks the thumb to a hairline until the pointer is over the bar; keep one calm width
+        app.Resources["VerticalSmallScrollThumbScaleTransform"] = TransformOperations.Parse("scaleX(1)");
+        app.Resources["HorizontalSmallScrollThumbScaleTransform"] = TransformOperations.Parse("scaleY(1)");
+        Add(x => x.OfType<ScrollViewer>(), (ScrollViewer.AllowAutoHideProperty, false));
+        Add(x => x.OfType<ScrollBar>(), (InputElement.CursorProperty, new Cursor(StandardCursorType.Arrow)));
+        Add(x => x.OfType<ScrollBar>().Template().OfType<Thumb>(), (TemplatedControl.CornerRadiusProperty, new CornerRadius(4)));
+        Add(x => x.OfType<ScrollBar>().Class(":vertical").Template().OfType<Thumb>(), (Layoutable.MinWidthProperty, 7.0), (Layoutable.MinHeightProperty, 24.0));
+        Add(x => x.OfType<ScrollBar>().Class(":horizontal").Template().OfType<Thumb>(), (Layoutable.MinHeightProperty, 7.0), (Layoutable.MinWidthProperty, 24.0));
         Add(x => x.OfType<ToolTip>(), (TemplatedControl.BackgroundProperty, Surface2), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.BorderBrushProperty, Edge2));
         Add(x => x.OfType<FlyoutPresenter>(), (TemplatedControl.BackgroundProperty, Surface), (TemplatedControl.BorderBrushProperty, Edge2),
             (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)), (TemplatedControl.PaddingProperty, new Thickness(6)));

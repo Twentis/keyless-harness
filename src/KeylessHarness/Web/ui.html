@@ -64,8 +64,16 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:14px/1.5 var(--sans);display:flex;overflow:hidden;padding:4px 4px 4px 0}
 button{font:inherit;color:inherit;cursor:pointer}
 [hidden]{display:none!important}
-::-webkit-scrollbar{width:8px;height:8px}
-::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px;border:2px solid transparent;background-clip:padding-box}
+/* P-17: own thin scrollbars. WebKit/Blink reserve the 10 px gutter (no overlay over text).
+   The Firefox properties must stay out of Chromium: a set scrollbar-color makes it ignore
+   ::-webkit-scrollbar, so they live behind the @supports that only Firefox matches. */
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
+::-webkit-scrollbar-thumb{background:var(--line2);border-radius:8px;border:3px solid transparent;background-clip:padding-box;min-height:28px}
+::-webkit-scrollbar-thumb:hover{background:var(--faint)}
+::-webkit-scrollbar-thumb:active{background:var(--muted)}
+::-webkit-scrollbar-button{display:none;width:0;height:0}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
 .i{flex:none;vertical-align:-2px;stroke-width:1.75}
 
