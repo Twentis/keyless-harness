@@ -232,4 +232,35 @@ public class HostedStreamingTests
         });
         Assert.Contains("exceeded", exBig.Message, StringComparison.OrdinalIgnoreCase);
     }
+
+    [Fact]
+    public async Task OpenAi_CompleteStream_throws_on_stream_error_and_synthesizes_missing_tool_call_id()
+    {
+        var errSse = "data: {\"error\":{\"message\":\"upstream overloaded\"}}\n\n";
+        using var errProv = new OpenAiProvider(new LlmEndpoint
+        {
+            BaseUrl = "http://localhost:11434/v1",
+            Handler = new MockHandler((_, _) => SseResp(errSse)),
+            MaxRetries = 0,
+        });
+        var ex = await Assert.ThrowsAsync<LlmException>(() =>
+            errProv.CompleteStream(new LlmRequest { Model = "m", Messages = new() { new() { Role = "user", Text = "hi" } } }, null, CancellationToken.None));
+        Assert.Contains("upstream overloaded", ex.Message);
+
+        var noIdSse = string.Join("\n\n", new[]
+        {
+            "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"list_dir\",\"arguments\":\"{\\\"path\\\":\\\".\\\"}\"}}]},\"finish_reason\":\"tool_calls\"}]}",
+            "data: [DONE]",
+        }) + "\n\n";
+        using var idProv = new OpenAiProvider(new LlmEndpoint
+        {
+            BaseUrl = "http://localhost:11434/v1",
+            Handler = new MockHandler((_, _) => SseResp(noIdSse)),
+            MaxRetries = 0,
+        });
+        var reply = await idProv.CompleteStream(new LlmRequest { Model = "m", Messages = new() { new() { Role = "user", Text = "hi" } } }, null, CancellationToken.None);
+        Assert.Single(reply.ToolCalls);
+        Assert.Equal("call_0", reply.ToolCalls[0].Id);
+        Assert.Equal("list_dir", reply.ToolCalls[0].Name);
+    }
 }

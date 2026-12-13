@@ -154,6 +154,8 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
             if (trimmed.Length == 0) continue;
             if (trimmed == "[DONE]") break;
             if (Js.Parse(trimmed) is not JsonObject chunk) continue;
+            if (chunk["error"] is JsonObject errObj)
+                throw new LlmException(500, Js.Str(errObj["message"], "OpenAI stream error"));
 
             var pTps = LlmProviders.ExtractProviderTokensPerSec(chunk);
             if (pTps > 0) providerTokPerSec = pTps;
@@ -246,7 +248,8 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
             var rawTcs = new JsonArray();
             foreach (var kv in toolAcc)
             {
-                var (id, name, argsSb, _) = kv.Value;
+                var (rawId, name, argsSb, _) = kv.Value;
+                var id = string.IsNullOrEmpty(rawId) ? $"call_{kv.Key}" : rawId;
                 var rawArgs = argsSb.ToString();
                 var parsedArgs = Js.Parse(rawArgs) as JsonObject ?? new JsonObject();
                 reply.ToolCalls.Add(new LlmToolCall { Id = id, Name = name, Args = parsedArgs });
