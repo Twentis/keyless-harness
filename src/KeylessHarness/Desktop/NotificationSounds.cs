@@ -49,7 +49,7 @@ public static class NotificationSounds
     static IntPtr _replyPtr;
     static GCHandle _attentionPin;
     static GCHandle _replyPin;
-    static bool _initialized;
+    static volatile bool _initialized;
 
     public static SoundCue CueForEvent(string eventType, bool live, bool replay, bool enabled)
     {

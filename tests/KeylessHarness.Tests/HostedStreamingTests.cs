@@ -192,4 +192,44 @@ public class HostedStreamingTests
         Assert.Equal(85, (long)Js.Num(Js.Path(snap, "telemetry", "ttftMs")));
         Assert.Equal(53.7, Js.Num(Js.Path(snap, "telemetry", "tokensPerSec")));
     }
+
+    sealed class StallingStream : Stream
+    {
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => 0;
+        public override long Position { get => 0; set { } }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => 0;
+        public override long Seek(long offset, SeekOrigin origin) => 0;
+        public override void SetLength(long value) { }
+        public override void Write(byte[] buffer, int offset, int count) { }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task ReadSseEventsAsync_enforces_idle_timeout_and_max_event_size()
+    {
+        using var stalled = new StallingStream();
+        var ex = await Assert.ThrowsAsync<LlmException>(async () =>
+        {
+            await foreach (var _ in LlmProviders.ReadSseEventsAsync(stalled, CancellationToken.None, idleTimeout: TimeSpan.FromMilliseconds(80)))
+            { }
+        });
+        Assert.Contains("Stream stalled", ex.Message);
+
+        var bigBytes = Encoding.UTF8.GetBytes("data: " + new string('x', 500) + "\n\n");
+        using var bigStream = new MemoryStream(bigBytes);
+        var exBig = await Assert.ThrowsAsync<LlmException>(async () =>
+        {
+            await foreach (var _ in LlmProviders.ReadSseEventsAsync(bigStream, CancellationToken.None, maxEventChars: 200))
+            { }
+        });
+        Assert.Contains("exceeded", exBig.Message, StringComparison.OrdinalIgnoreCase);
+    }
 }

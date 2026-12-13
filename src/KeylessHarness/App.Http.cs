@@ -976,9 +976,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         async Task WriteSseFrame(JsonNode payload)
         {
             if (ctx.RequestAborted.IsCancellationRequested) return;
-            await sseLock.WaitAsync(ctx.RequestAborted);
+            var locked = false;
             try
             {
+                await sseLock.WaitAsync(ctx.RequestAborted);
+                locked = true;
                 if (!sseStarted)
                 {
                     sseStarted = true;
@@ -993,7 +995,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                 await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
             }
             catch { }
-            finally { sseLock.Release(); }
+            finally { if (locked) sseLock.Release(); }
         }
 
         var tctx = new ToolCtx

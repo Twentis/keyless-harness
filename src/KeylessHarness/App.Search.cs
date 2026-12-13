@@ -30,8 +30,25 @@ public partial class App
     /// <summary>Optional test hook to intercept outgoing web_search HTTP requests cleanly.</summary>
     internal Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> WebSearchTransport;
 
+    const int MAX_SEARCH_RESPONSE_BYTES = 2 * 1024 * 1024;
+
     Task<HttpResponseMessage> SendSearchHttpAsync(HttpRequestMessage req, CancellationToken ct) =>
-        WebSearchTransport != null ? WebSearchTransport(req, ct) : Web.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct);
+        WebSearchTransport != null ? WebSearchTransport(req, ct) : Web.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
+
+    static async Task<string> ReadBoundedUtf8Async(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        await using var s = await content.ReadAsStreamAsync(ct);
+        using var ms = new MemoryStream();
+        var buf = new byte[16384];
+        int n;
+        while ((n = await s.ReadAsync(buf, ct)) > 0)
+        {
+            var take = (int)Math.Min(n, maxBytes - ms.Length);
+            if (take > 0) ms.Write(buf, 0, take);
+            if (ms.Length >= maxBytes) break;
+        }
+        return Encoding.UTF8.GetString(ms.ToArray());
+    }
 
     public static string CleanSearchHtml(string s, int maxChars = 300)
     {
@@ -150,7 +167,7 @@ public partial class App
                 req.Headers.TryAddWithoutValidation("Accept-Language", "en-US,en;q=0.9,ru;q=0.8");
                 using var res = await SendSearchHttpAsync(req, ct);
                 if (!res.IsSuccessStatusCode) continue;
-                var html = await res.Content.ReadAsStringAsync(ct);
+                var html = await ReadBoundedUtf8Async(res.Content, MAX_SEARCH_RESPONSE_BYTES, ct);
                 var hits = ParseDuckDuckGoHtml(html, limit);
                 if (hits.Count > 0) return hits;
             }
@@ -217,10 +234,12 @@ public partial class App
         using (req)
         {
             using var res = await SendSearchHttpAsync(req, ct);
-            var text = await res.Content.ReadAsStringAsync(ct);
+            var text = await ReadBoundedUtf8Async(res.Content, MAX_SEARCH_RESPONSE_BYTES, ct);
             if (!res.IsSuccessStatusCode)
                 throw new Exception($"web_search ({provider}) HTTP {(int)res.StatusCode}: {Truncate(text, 300)}");
-            var root = JsonNode.Parse(text);
+            JsonNode root;
+            try { root = JsonNode.Parse(text); }
+            catch (Exception ex) { throw new Exception($"web_search ({provider}) returned invalid JSON: {ex.Message}"); }
             return ParseProviderJson(provider, root, limit);
         }
     }

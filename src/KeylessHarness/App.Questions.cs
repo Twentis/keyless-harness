@@ -222,7 +222,8 @@ public partial class App
 
         if (body?["answers"] is JsonArray batch && batch.Count > 0)
         {
-            var byId = batch.OfType<JsonObject>().ToDictionary(x => Js.Str(x["id"]), x => x, StringComparer.OrdinalIgnoreCase);
+            var byId = new Dictionary<string, JsonObject>(StringComparer.OrdinalIgnoreCase);
+            foreach (var x in batch.OfType<JsonObject>()) byId[Js.Str(x["id"])] = x;
             foreach (var item in pq.Items)
             {
                 byId.TryGetValue(item.Id, out var raw);

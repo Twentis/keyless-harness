@@ -156,4 +156,30 @@ public class AskUserTests
         Assert.Contains("case 'job_end':", ui);
         Assert.Contains("\"Send answer\"", ru);
     }
+
+    [Fact]
+    public async Task AskUser_duplicate_answer_id_does_not_throw_500()
+    {
+        T.Run(() => Task.CompletedTask);
+        using var env = new TestApp();
+        var call = env.CallTool("ask_user", new JsonObject
+        {
+            ["questions"] = new JsonArray { new JsonObject { ["id"] = "q1", ["prompt"] = "Pick?", ["options"] = new JsonArray("A", "B") } },
+            ["timeout_seconds"] = 10,
+        }, new ToolCtx());
+        while (env.pendingQuestions.Count == 0) await Task.Delay(15);
+        var qid = env.pendingQuestions[0].Qid;
+        var (st, _) = await CallQuestionApi(env, "/api/question/answer", new JsonObject
+        {
+            ["qid"] = qid,
+            ["answers"] = new JsonArray
+            {
+                new JsonObject { ["id"] = "q1", ["selected"] = new JsonArray("A") },
+                new JsonObject { ["id"] = "q1", ["selected"] = new JsonArray("B") },
+            },
+        });
+        Assert.Equal(200, st);
+        var r = await call;
+        Assert.Contains("B", Js.Str(Js.Path(r, "content", 0, "text")));
+    }
 }

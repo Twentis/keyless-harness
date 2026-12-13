@@ -410,10 +410,22 @@ public partial class App
     }
 
     // ─────────────────────────── Files ───────────────────────────
+    /// <summary>P1 review #1: files holding tokens, agent keys, or tunnel credentials that tools must never read or archive.</summary>
+    internal bool IsSecretPath(string abs)
+    {
+        if (!args.Guard || string.IsNullOrEmpty(abs)) return false;
+        var norm = TrimSep(Path.GetFullPath(abs));
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (!string.IsNullOrEmpty(CONFIG_FILE) && string.Equals(norm, TrimSep(Path.GetFullPath(CONFIG_FILE)), cmp)) return true;
+        if (!string.IsNullOrEmpty(RUN_FILE) && string.Equals(norm, TrimSep(Path.GetFullPath(RUN_FILE)), cmp)) return true;
+        if (!string.IsNullOrEmpty(NGROK_LOCAL) && string.Equals(norm, TrimSep(Path.GetFullPath(NGROK_LOCAL)), cmp)) return true;
+        return false;
+    }
+
     async Task<ToolResult> ToolReadFile(JsonObject a, ToolCtx ctx)
     {
         var abs = ResolveSafe(Arg(a, "path"));
-        if (args.Guard && abs == Path.GetFullPath(CONFIG_FILE)) throw GuardBlock($"reading {abs}", "this file stores the secret token that gives access to the PC");
+        if (IsSecretPath(abs)) throw GuardBlock($"reading {abs}", "this file stores the secret token that gives access to the PC");
         var st = StatOrThrow(abs);
         if (st is DirectoryInfo) throw new Exception("This is a directory — use list_dir");
         var size = ((FileInfo)st).Length;
@@ -568,7 +580,7 @@ public partial class App
         var scanned = 0;
         void ScanFile(string full)
         {
-            if (args.Guard && Path.GetFullPath(full) == Path.GetFullPath(CONFIG_FILE)) return;
+            if (IsSecretPath(full)) return;
             byte[] buf;
             try { if (new FileInfo(full).Length > 2 * 1024 * 1024) return; buf = File.ReadAllBytes(full); } catch { return; }
             if (HasZero(buf)) return;

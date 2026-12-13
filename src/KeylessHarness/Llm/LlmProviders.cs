@@ -264,17 +264,37 @@ public static class LlmProviders
     }
 
     /// <summary>P-25: Incrementally parses Server-Sent Events into (eventName, data) tuples.</summary>
+    /// <summary>Review #11/#12: per-line idle stall timeout and single-event size cap for SSE streams.</summary>
+    internal static TimeSpan DefaultSseIdleTimeout = TimeSpan.FromSeconds(120);
+    internal const int MaxSseEventChars = 4 * 1024 * 1024;
+
     internal static async IAsyncEnumerable<(string eventName, string data)> ReadSseEventsAsync(
         Stream stream,
-        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct,
+        TimeSpan? idleTimeout = null,
+        int maxEventChars = MaxSseEventChars)
     {
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+        var idle = idleTimeout ?? DefaultSseIdleTimeout;
         string evName = "";
         var dataLines = new List<string>();
+        int eventChars = 0;
 
         while (!ct.IsCancellationRequested)
         {
-            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            string line;
+            using (var lineCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+            {
+                if (idle > TimeSpan.Zero && idle != Timeout.InfiniteTimeSpan) lineCts.CancelAfter(idle);
+                try
+                {
+                    line = await reader.ReadLineAsync(lineCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new LlmException(0, $"Stream stalled: no data for {Math.Max(1, (int)Math.Round(idle.TotalSeconds))} s");
+                }
+            }
             if (line == null)
             {
                 if (dataLines.Count > 0)
@@ -289,6 +309,7 @@ public static class LlmProviders
                     var curEv = evName;
                     evName = "";
                     dataLines.Clear();
+                    eventChars = 0;
                     yield return (curEv, payload);
                 }
                 else
@@ -303,7 +324,12 @@ public static class LlmProviders
             var val = colon >= 0 ? line[(colon + 1)..] : "";
             if (val.Length > 0 && val[0] == ' ') val = val[1..];
             if (field == "event") evName = val;
-            else if (field == "data") dataLines.Add(val);
+            else if (field == "data")
+            {
+                eventChars += val.Length + 1;
+                if (eventChars > maxEventChars) throw new LlmException(0, $"SSE event exceeded {maxEventChars} character limit");
+                dataLines.Add(val);
+            }
         }
     }
 

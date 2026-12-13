@@ -405,7 +405,7 @@ public partial class App
                 "[NC.WinShot]::SetProcessDPIAware() | Out-Null",
                 "$q = $env:NC_WIN",
                 "$procs = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle }",
-                "$hit = $procs | Where-Object { $_.Id.ToString() -eq $q -or $_.ProcessName -like \"*$q*\" -or $_.MainWindowTitle -like \"*$q*\" } | Select-Object -First 1",
+                "$hit = $procs | Where-Object { $_.Id.ToString() -eq $q -or $_.ProcessName.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $_.MainWindowTitle.IndexOf($q, [StringComparison]::OrdinalIgnoreCase) -ge 0 } | Select-Object -First 1",
                 "if (-not $hit) { $avail = ($procs | Select-Object -First 12 | ForEach-Object { \"$($_.ProcessName): $($_.MainWindowTitle)\" }) -join '; '; throw \"Window not found: $q. Visible: $avail\" }",
                 "$h = $hit.MainWindowHandle",
                 "$r = New-Object NC.WinShot+RECT",

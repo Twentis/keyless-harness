@@ -6,7 +6,7 @@ namespace KeylessHarness;
 
 /// <summary>
 /// P-42: Chunked binary file I/O (read_file_base64, write_file_base64) and safe archive tools
-/// (make_zip, extract_zip with Zip-Slip path traversal &amp; Zip-Bomb decompression caps).
+/// (make_zip, extract_zip with Zip-Slip path traversal, Zip-Bomb caps, secret-file guards, claims &amp; undo snapshots).
 /// </summary>
 public partial class App
 {
@@ -16,6 +16,7 @@ public partial class App
     Task<ToolResult> ToolReadFileBase64(JsonObject a, ToolCtx ctx)
     {
         var abs = ResolveSafe(Need(a, "path"));
+        if (IsSecretPath(abs)) throw GuardBlock($"reading {abs}", "this file stores the secret token that gives access to the PC");
         if (!File.Exists(abs)) throw new Exception($"Not found: {abs}");
         var fi = new FileInfo(abs);
         var offset = (long)Math.Max(0, Js.NumOr(a["offset"], 0));
@@ -73,7 +74,8 @@ public partial class App
         await Approve($"{(mode == "append" ? "Append binary to" : exists ? "Overwrite binary" : "Create binary")} {abs}", $"{FmtSize(bytes.Length)} ({mode})", "write");
 
         Directory.CreateDirectory(Path.GetDirectoryName(abs)!);
-        var chgId = mode != "append" ? RecordFileSnapshot(abs, exists ? "write" : "create") : null;
+        // Review #3: snapshot existing files even on append so undo_change can restore them
+        var chgId = RecordFileSnapshot(abs, mode == "append" ? (exists ? "append" : "create") : (exists ? "write" : "create"));
         try
         {
             using var fs = new FileStream(abs, mode == "append" ? FileMode.Append : FileMode.Create, FileAccess.Write, FileShare.None);
@@ -84,6 +86,7 @@ public partial class App
             if (chgId != null) DiscardFileSnapshot(chgId);
             throw;
         }
+        AutoClaim(abs);
         var total = new FileInfo(abs).Length;
         Emit("file", new JsonObject { ["action"] = "write", ["verb"] = mode == "append" ? "appended" : exists ? "updated" : "created", ["path"] = Rel(abs), ["info"] = FmtSize(total) });
         return new ToolResult(Js.Stringify(new JsonObject
@@ -114,6 +117,7 @@ public partial class App
         foreach (var s in srcList)
         {
             var abs = ResolveSafe(s);
+            if (IsSecretPath(abs)) throw GuardBlock($"archiving {abs}", "this file stores the secret token that gives access to the PC");
             if (!File.Exists(abs) && !Directory.Exists(abs)) throw new Exception($"Not found: {abs}");
             resolvedSources.Add(abs);
         }
@@ -124,8 +128,11 @@ public partial class App
 
         var outNorm = Path.GetFullPath(outAbs);
         int entryCount = 0;
+        int skippedSecrets = 0;
         long totalSrcBytes = 0;
         var seenEntries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Review #5: never follow Windows junctions / symlinks out of ROOT
+        var enumOpts = new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
 
         using (var fs = new FileStream(outAbs, FileMode.Create, FileAccess.Write, FileShare.None))
         using (var zip = new ZipArchive(fs, ZipArchiveMode.Create))
@@ -135,6 +142,7 @@ public partial class App
                 if (File.Exists(src))
                 {
                     if (string.Equals(Path.GetFullPath(src), outNorm, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (IsSecretPath(src)) { skippedSecrets++; continue; }
                     var entryName = Path.GetFileName(src);
                     if (!seenEntries.Add(entryName)) continue;
                     zip.CreateEntryFromFile(src, entryName, CompressionLevel.Optimal);
@@ -144,9 +152,10 @@ public partial class App
                 else if (Directory.Exists(src))
                 {
                     var baseParent = resolvedSources.Count > 1 ? Path.GetDirectoryName(TrimSep(src)) ?? src : TrimSep(src);
-                    foreach (var f in Directory.EnumerateFiles(src, "*", SearchOption.AllDirectories))
+                    foreach (var f in Directory.EnumerateFiles(src, "*", enumOpts))
                     {
                         if (string.Equals(Path.GetFullPath(f), outNorm, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (IsSecretPath(f)) { skippedSecrets++; continue; }
                         var relEntry = Path.GetRelativePath(baseParent, f).Replace('\\', '/');
                         if (!seenEntries.Add(relEntry)) continue;
                         zip.CreateEntryFromFile(f, relEntry, CompressionLevel.Optimal);
@@ -157,16 +166,19 @@ public partial class App
             }
         }
 
+        AutoClaim(outAbs);
         var zipSize = new FileInfo(outAbs).Length;
         Emit("file", new JsonObject { ["action"] = "write", ["verb"] = "zipped", ["path"] = Rel(outAbs), ["info"] = $"{entryCount} files · {FmtSize(zipSize)}" });
-        return new ToolResult(Js.Stringify(new JsonObject
+        var outObj = new JsonObject
         {
             ["ok"] = true,
             ["output"] = Rel(outAbs),
             ["entries"] = entryCount,
             ["source_bytes"] = totalSrcBytes,
             ["zip_bytes"] = zipSize,
-        }));
+        };
+        if (skippedSecrets > 0) outObj["skipped_secret_files"] = skippedSecrets;
+        return new ToolResult(Js.Stringify(outObj));
     }
 
     /// <summary>Validates that an archive entry resolves strictly inside destDir (blocks Zip-Slip traversal).</summary>
@@ -195,39 +207,73 @@ public partial class App
         var maxBytes = (long)Math.Clamp(Js.NumOr(a["max_bytes"], 256L * 1024 * 1024), 1024, 1024L * 1024 * 1024);
 
         await Approve($"Extract zip {zipAbs}", $"to {destAbs}", "write");
-        Directory.CreateDirectory(destAbs);
-
-        int extractedFiles = 0;
-        long extractedBytes = 0;
 
         using var zip = ZipFile.OpenRead(zipAbs);
+
+        // Review #2 & #4: validate EVERY entry before writing a single byte (zip-slip, protected paths, claims, overwrite, file count, header size)
+        var dirs = new List<string>();
+        var files = new List<(ZipArchiveEntry entry, string target)>();
+        long declaredTotal = 0;
         foreach (var entry in zip.Entries)
         {
             if (string.IsNullOrEmpty(entry.Name) && (entry.FullName.EndsWith("/") || entry.FullName.EndsWith("\\")))
             {
                 var dirTarget = SafeZipEntryDestination(destAbs, entry.FullName.TrimEnd('/', '\\'));
-                Directory.CreateDirectory(dirTarget);
+                if (IsProtectedPath(dirTarget)) throw GuardBlock($"extracting to {dirTarget}", "protected keyless file");
+                dirs.Add(dirTarget);
                 continue;
             }
             var targetPath = SafeZipEntryDestination(destAbs, entry.FullName);
             if (IsProtectedPath(targetPath)) throw GuardBlock($"extracting to {targetPath}", "protected keyless file");
-            if (++extractedFiles > maxFiles)
-                throw new Exception($"Zip archive exceeds max_files limit ({maxFiles})");
+            CheckClaim(targetPath);
             if (File.Exists(targetPath) && !overwrite)
                 throw new Exception($"Already exists: {targetPath}. Set overwrite: true to replace existing files.");
-
-            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
-            await using var srcStream = entry.Open();
-            await using var dstStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
-            var buf = new byte[65536];
-            int n;
-            while ((n = await srcStream.ReadAsync(buf, ctx?.Signal ?? CancellationToken.None)) > 0)
+            if (files.Count + 1 > maxFiles)
+                throw new Exception($"Zip archive exceeds max_files limit ({maxFiles})");
+            if (entry.Length > 0)
             {
-                extractedBytes += n;
-                if (extractedBytes > maxBytes)
+                declaredTotal += entry.Length;
+                if (declaredTotal > maxBytes)
                     throw new Exception($"Zip extraction exceeded max_bytes limit ({maxBytes} bytes — possible zip bomb)");
-                await dstStream.WriteAsync(buf.AsMemory(0, n), ctx?.Signal ?? CancellationToken.None);
             }
+            files.Add((entry, targetPath));
+        }
+
+        Directory.CreateDirectory(destAbs);
+        foreach (var d in dirs) Directory.CreateDirectory(d);
+
+        int extractedFiles = 0;
+        long extractedBytes = 0;
+
+        foreach (var (entry, targetPath) in files)
+        {
+            var existed = File.Exists(targetPath);
+            // Review #3: record undo snapshot before overwriting or creating
+            var chgId = RecordFileSnapshot(targetPath, existed ? "write" : "create");
+            Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
+            try
+            {
+                await using var srcStream = entry.Open();
+                await using var dstStream = new FileStream(targetPath, FileMode.Create, FileAccess.Write, FileShare.None);
+                var buf = new byte[65536];
+                int n;
+                while ((n = await srcStream.ReadAsync(buf, ctx?.Signal ?? CancellationToken.None)) > 0)
+                {
+                    extractedBytes += n;
+                    if (extractedBytes > maxBytes)
+                        throw new Exception($"Zip extraction exceeded max_bytes limit ({maxBytes} bytes — possible zip bomb)");
+                    await dstStream.WriteAsync(buf.AsMemory(0, n), ctx?.Signal ?? CancellationToken.None);
+                }
+            }
+            catch
+            {
+                // Review #4: delete any half-written file when bomb cap or cancellation trips
+                if (!existed) { try { if (File.Exists(targetPath)) File.Delete(targetPath); } catch { } }
+                if (chgId != null) DiscardFileSnapshot(chgId);
+                throw;
+            }
+            AutoClaim(targetPath);
+            extractedFiles++;
         }
 
         Emit("file", new JsonObject { ["action"] = "write", ["verb"] = "extracted", ["path"] = Rel(destAbs), ["info"] = $"{extractedFiles} files · {FmtSize(extractedBytes)}" });

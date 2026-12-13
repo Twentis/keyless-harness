@@ -150,5 +150,78 @@ public class BinaryZipToolsTests
         Assert.Contains("\"extract_zip\"", tools);
         Assert.Contains("DwmGetWindowAttribute", os);
         Assert.Contains("PrintWindow", os);
+        Assert.Contains("OrdinalIgnoreCase", os);
+    }
+
+    [Fact]
+    public async Task Secret_config_file_is_blocked_in_read_file_base64_and_make_zip()
+    {
+        T.Run(() => Task.CompletedTask);
+        using var env = new TestApp();
+        env.args.AllowAnywhere = true;
+        env.S.FullAccess = true;
+
+        var readRes = await env.CallTool("read_file_base64", new JsonObject { ["path"] = env.CONFIG_FILE }, new ToolCtx());
+        Assert.True(Js.Truthy(readRes["isError"]));
+        Assert.Contains("secret token", Js.Str(Js.Path(readRes, "content", 0, "text")), StringComparison.OrdinalIgnoreCase);
+
+        var zipRes = await env.CallTool("make_zip", new JsonObject
+        {
+            ["output_path"] = "leak.zip",
+            ["sources"] = new JsonArray(env.CONFIG_FILE),
+        }, new ToolCtx());
+        Assert.True(Js.Truthy(zipRes["isError"]));
+        Assert.Contains("secret token", Js.Str(Js.Path(zipRes, "content", 0, "text")), StringComparison.OrdinalIgnoreCase);
+        Assert.False(File.Exists(Path.Combine(env.ROOT, "leak.zip")));
+
+        // Packing parent folder skips CONFIG_FILE silently instead of leaking it
+        var dirZip = await env.CallTool("make_zip", new JsonObject
+        {
+            ["output_path"] = "cfgdir.zip",
+            ["sources"] = new JsonArray(env.CONFIG_DIR),
+        }, new ToolCtx());
+        Assert.False(Js.Truthy(dirZip["isError"]), Js.Str(Js.Path(dirZip, "content", 0, "text")));
+        using var z = ZipFile.OpenRead(Path.Combine(env.ROOT, "cfgdir.zip"));
+        Assert.DoesNotContain(z.Entries, e => e.Name.Equals("config.json", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task ExtractZip_prepass_prevents_partial_writes_and_records_undo_snapshot()
+    {
+        T.Run(() => Task.CompletedTask);
+        using var env = new TestApp();
+        env.S.FullAccess = true;
+
+        var dest = Path.Combine(env.ROOT, "prepass_out");
+        Directory.CreateDirectory(dest);
+        File.WriteAllText(Path.Combine(dest, "existing.txt"), "original");
+
+        // Archive with first a new file, then a colliding existing.txt
+        var zPath = Path.Combine(env.ROOT, "collide.zip");
+        using (var z = ZipFile.Open(zPath, ZipArchiveMode.Create))
+        {
+            using (var sw = new StreamWriter(z.CreateEntry("first.txt").Open())) sw.Write("should-not-be-written");
+            using (var sw = new StreamWriter(z.CreateEntry("existing.txt").Open())) sw.Write("replaced");
+        }
+        var failRes = await env.CallTool("extract_zip", new JsonObject
+        {
+            ["zip_path"] = "collide.zip",
+            ["dest_dir"] = "prepass_out",
+            ["overwrite"] = false,
+        }, new ToolCtx());
+        Assert.True(Js.Truthy(failRes["isError"]));
+        Assert.False(File.Exists(Path.Combine(dest, "first.txt"))); // atomic pre-pass left zero partial files!
+
+        // Overwrite records undo snapshot
+        var okRes = await env.CallTool("extract_zip", new JsonObject
+        {
+            ["zip_path"] = "collide.zip",
+            ["dest_dir"] = "prepass_out",
+            ["overwrite"] = true,
+        }, new ToolCtx());
+        Assert.False(Js.Truthy(okRes["isError"]));
+        Assert.Equal("replaced", File.ReadAllText(Path.Combine(dest, "existing.txt")));
+        var lc = await env.CallTool("list_changes", new JsonObject(), new ToolCtx());
+        Assert.Contains("existing.txt", Js.Str(Js.Path(lc, "content", 0, "text")));
     }
 }
