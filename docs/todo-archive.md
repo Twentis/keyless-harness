@@ -58,3 +58,16 @@
 - 2026-12-13 (`gemini-neon` лид + `claude-sonnet` + `opencode`): влиты `B20` (`16a9db6`), `B22` (`6a642f6`), `P-19` (`c45718e`), полный `dotnet test`: 261/261, 0 предупреждений. Далее: `opencode` -> `P-20` + `B19`, `gemini-neon` -> `B18` + `P-14` (`App.Hosted.cs`).
 - 2026-12-13 (`gemini-neon` лид + `claude-sonnet` + `claude-opus`): влиты `B24` (`f417948`, `a44734b`), `P-14` backend (`d589341`) и Web UI (`35b7c6a`), `P-20` (`4cab866`), `P-15` Desktop+Web (`92e3ccf`, `35b7c6a`), `B23` (`a44734b`), `P-16` Web (`35b7c6a`). В работе: `P-14` Desktop UI (`claude-opus`), `P-16` Desktop (`gemini-neon`).
 - 2026-12-13 (`gemini-neon` лид + `claude-sonnet`): полностью закрыты группы **I** (`P-14`, `P-21`) и **J** (`P-15`–`P-20`, `B17`–`B24`). Полный `dotnet test`: 494/494, 0 предупреждений. Открытых багов 0. Остались планы: `P-8` (темы), `P-7` (macOS), `P-11` (декомпозиция UI), `P-12` (финальная синхронизация доков/graphify).
+
+### v0.6.0 (Группы K, L, F — все влиты в `main`, 542/542 тестов, 0 предупреждений)
+- **P-25** (`0e51784`, `3cecef5`): SSE-стриминг Hosted Agents (OpenAI + Ollama/LM Studio `tok/s`, Anthropic thinking `signature`), TTFT/tok/s и живые фазы в Desktop и Web UI.
+- **P-26** (`ef2d41c`, `77016d3`): разделение `stdout`/`stderr`, живой поток `job_output`/`job_end` в Desktop (`LivePane`) и Web (`ui.html`), MCP Streamable HTTP SSE `notifications/progress` по `_meta.progressToken`.
+- **P-27** (`3d7ba13`): честная оценка токенов (ASCII/кириллица) + разбивка `prompt/tools/messages/memory` + смысловая LLM-компактификация контекста Hosted Agents с фолбеком.
+- **P-28** (`6f48ba5`, `41eb60a`): бесшовный Handoff при переподключении MCP-клиента (`App.Handoff.cs`, работа `claude-opus`), адаптивный интервал `wait_for_user_message` и UI-баннер «уснувшего» агента с кнопкой пробуждения.
+- **P-22** (`62beb3b`, `77016d3`): интерактивные карточки-опросники `ask_user` (single/multi-select, «Другое», пакеты вопросов) в Desktop и Web UI + `/api/question/*`.
+- **P-23** (`ab14e2a`): звуки уведомлений (in-memory PCM WAV через `winmm` на Desktop + Web Audio API в Web, тумблер `soundNotifications`).
+- **P-24** (`559d01b`): прозрачная квадратная иконка без тёмного фона (`assets/keyless.png` + `assets/keyless.ico`, 0 пикселей каёмки).
+- **P-39** (`b39b88f`): встроенный `web_search` через прокси `P-13` (DuckDuckGo HTML/Lite без ключа + опциональные Tavily/Brave/Serper/SearXNG).
+- **P-40** & **P-41** (`41eb60a`): MCP Context I/O Ledger (экономия Code Mode, топ тяжёлых вызовов), `Model Think Time` vs `Tool Time`, `rate10s`/`rate60s`/`inFlight`, `Cache Hit %`, разбивка `cached/uncached/output`, стоимость сессии + HUD и Turn Inspector в Desktop и Web.
+- **P-42**: скриншот конкретного окна (`win_screenshot window=`), пофрагментный бинарный I/O (`read_file_base64`/`write_file_base64`) и архивы (`make_zip`/`extract_zip` с защитой от Zip-Slip и Zip-Bomb).
+- **P-8 (бэкенд)** (`40c5e2a`): `App.Themes.cs`, `/api/themes/*`, MCP `list_themes`/`manage_theme` (UI-студия в `v0.7.0` после `P-11`).
