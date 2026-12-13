@@ -71,3 +71,4 @@
 - **P-40** & **P-41** (`41eb60a`): MCP Context I/O Ledger (экономия Code Mode, топ тяжёлых вызовов), `Model Think Time` vs `Tool Time`, `rate10s`/`rate60s`/`inFlight`, `Cache Hit %`, разбивка `cached/uncached/output`, стоимость сессии + HUD и Turn Inspector в Desktop и Web.
 - **P-42**: скриншот конкретного окна (`win_screenshot window=`), пофрагментный бинарный I/O (`read_file_base64`/`write_file_base64`) и архивы (`make_zip`/`extract_zip` с защитой от Zip-Slip и Zip-Bomb).
 - **P-8 (бэкенд)** (`40c5e2a`): `App.Themes.cs`, `/api/themes/*`, MCP `list_themes`/`manage_theme` (UI-студия в `v0.7.0` после `P-11`).
+- **B25** (работа `claude-opus`): `code_worker.py` пишет `json.dumps(..., ensure_ascii=True)` в обеих записях на stdout-пайп + 2 `CodeWorkerEncodingTests` (защита от `UnicodeEncodeError` на cp1251 независимо от флагов Python).

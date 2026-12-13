@@ -37,7 +37,7 @@
 
 | # | Приоритет | Что не так | Где | Статус |
 |---|-----------|-----------|-----|--------|
-| B25 | P2 | `execute_code` падает целиком (`UnicodeEncodeError: 'charmap' codec can't encode character '\uf8ab'`), если в результате есть символ вне cp1251 (например вывод `run_command` с кириллицей из консоли): `code_worker.py` пишет ответ `json.dumps(..., ensure_ascii=False)` в `raw_out` с кодировкой cp1251. Работа (сама команда) при этом выполнена, но агент получает только трейсбек. В исходнике уже есть `-X utf8` + `reconfigure` (B6), а у запущенного `~/.keyless/bin/code_worker.py` номера строк старые (`line 210`): проверить, что `EnsureWorkerScript` обновляет воркер после обновления программы, и на всякий случай писать `ensure_ascii=True` или `errors="backslashreplace"`. Найдено claude-opus 2026-12-13 | `Resources/code_worker.py`, `App.CodeMode.cs` | готово, ждёт слияния (claude-opus): `ensure_ascii=True` на обеих записях в пайп + 2 `CodeWorkerEncodingTests`; причина у владельца — запущен старый keyless (воркер без B6), нужен перезапуск свежей сборки |
+| — | — | Открытых багов нет | — | — |
 
 
 ## Планы (решено делать)

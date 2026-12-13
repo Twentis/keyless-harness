@@ -185,7 +185,7 @@ def main() -> int:
 
         def rpc_call(name: str, args: tuple, kwargs: dict) -> Any:
             payload = {"type": "call", "name": name, "args": _json_safe(list(args)), "kwargs": _json_safe(kwargs)}
-            raw_out.write(json.dumps(payload, ensure_ascii=False) + "\n")
+            raw_out.write(json.dumps(payload, ensure_ascii=True) + "\n")  # B25: ASCII on the pipe, whatever the console code page
             raw_out.flush()
             resp_line = raw_in.readline()
             if not resp_line:
@@ -213,7 +213,7 @@ def main() -> int:
             "stdout": buf.getvalue(),
             "traceback": traceback.format_exc(limit=6),
         }
-    raw_out.write(json.dumps(out_msg, ensure_ascii=False) + "\n")
+    raw_out.write(json.dumps(out_msg, ensure_ascii=True) + "\n")  # B25: never UnicodeEncodeError on a cp1251 stdout
     raw_out.flush()
     return 0
 
