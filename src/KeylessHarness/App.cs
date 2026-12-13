@@ -173,7 +173,7 @@ public partial class App
         ["mode"] = _globalMode ?? MODE, ["confirmCommands"] = S.ConfirmCommands, ["confirmWrites"] = S.ConfirmWrites, ["autoSafe"] = S.AutoSafe, ["memory"] = S.Memory,
         ["approveTimeout"] = args.ApproveTimeout, ["waitSeconds"] = args.WaitSeconds, ["commandTimeout"] = S.CommandTimeout,
         ["allowAnywhere"] = args.AllowAnywhere, ["fullAccess"] = S.FullAccess, ["showThoughts"] = showThoughts, ["systemInChat"] = systemInChat, ["autoCheckUpdates"] = autoCheckUpdates,
-        ["themePreset"] = themePreset, ["useSystemAccent"] = useSystemAccent, ["uiScale"] = uiScale, ["proxy"] = proxy,
+        ["themePreset"] = themePreset, ["useSystemAccent"] = useSystemAccent, ["uiScale"] = uiScale, ["proxy"] = proxy, ["lang"] = Loc.Lang,
         ["codeMode"] = _globalCodeMode ?? codeMode, ["readClaudeMd"] = readClaudeMd, ["defaultWorkspaceDir"] = defaultWorkspaceDir ?? "",
         ["denyPatterns"] = Js.StrArr(S.DenyPatterns), ["disabledSkills"] = Js.StrArr(S.DisabledSkills),
     };
@@ -195,6 +195,8 @@ public partial class App
         if (o.ContainsKey("showThoughts")) showThoughts = Js.Truthy(o["showThoughts"]);
         if (o.ContainsKey("systemInChat")) systemInChat = Js.Truthy(o["systemInChat"]);
         if (o.ContainsKey("autoCheckUpdates")) autoCheckUpdates = Js.Truthy(o["autoCheckUpdates"]);
+        var lang = Js.StrOrNull(o["lang"])?.Trim().ToLowerInvariant();
+        if (lang is "en" or "ru") Loc.Lang = lang;
         var tp = Js.StrOrNull(o["themePreset"])?.Trim();
         if (!string.IsNullOrEmpty(tp) && tp.Length <= 40) themePreset = tp;
         if (o.ContainsKey("useSystemAccent")) useSystemAccent = Js.Truthy(o["useSystemAccent"]);
@@ -218,6 +220,7 @@ public partial class App
             try
             {
                 var cfg = ReadConfig();
+                cfg["lang"] = Loc.Lang;
                 cfg["settings"] = CurrentSettings();
                 Js.WriteAllTextPrivateSync(CONFIG_FILE, Js.Stringify(cfg, true));
             }

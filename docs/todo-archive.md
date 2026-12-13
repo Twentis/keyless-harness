@@ -44,6 +44,8 @@
 | P-20 | 2026-12-13 | opencode-gpt-luna+gemini-neon | `4cab866` | Тумблеры 36×20 вместо чекбоксов (`UiKit.SwitchTemplate` с `Grid(Auto,*)` в Desktop, `ui.html` CSS в Web, `ToggleTests`) |
 | B23 | 2026-12-13 | gemini-neon | `a44734b` | Стилизация `MenuFlyoutPresenter`/`ContextMenu`/`MenuItem`, `:pressed`/`:disabled` кнопок, `CaretBrush`/`SelectionBrush`, `GridSplitter`; в Web `color-scheme` и починка `--term`/`--bad`/`<h5>` в блоке обновлений (`ThemeStyleTests`) |
 | P-15 | 2026-12-13 | claude-sonnet+gemini-neon | `92e3ccf`, `35b7c6a` | Прокрутка СКМ (зажатием pan и кликом автоскролл) в Desktop (`MiddleScroll.cs`, 51 тест) и Web (`ui.html`) |
+| P-16 | 2026-12-13 | claude-sonnet+gemini-neon | `35b7c6a`, `427970d` | Контрольные точки (якоря/навигация по сообщениям пользователя): Web `#cpNav`/`#cpPop` + `Alt+Up`/`Alt+Down` (`35b7c6a`), Desktop `Desktop/Checkpoints.cs` + `Feed.UserCheckpoint` + `MainWindow.cs` + `CheckpointsTests.cs` (`427970d`, 489/489, 0 предупреждений) |
+| P-21 | 2026-12-13 | gemini-neon | `3927770`, `8292b16`, `661b837` | Распределение нескольких моделей по одному MCP-ключу агента: `App.ModelGroups.cs` (`/mcp/<key>/<model>`, `?model=`, `X-Keyless-Model`, `set_model`, `@agent:model`, `/api/models/*`, `ModelGroupsTests`), Web `#team` (`8292b16`) и Desktop `Panels.Connect` (`661b837`) |
 
 ## Журнал передачи
 

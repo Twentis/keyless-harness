@@ -921,7 +921,12 @@ public static class Panels
         body.Children.Add(LabeledRow("Default command timeout, seconds (1–95)", ct));
         body.Children.Add(mem); body.Children.Add(any);
         body.Children.Add(Field("Forbidden commands", deny));
+        var langIds = new[] { "en", "ru" };
+        var prevLang = Js.Str(s["lang"], Loc.Lang);
+        var langBox = new ComboBox { ItemsSource = new[] { "English", "Русский" }, SelectedIndex = prevLang == "ru" ? 1 : 0, MinWidth = 170, MaxWidth = 260 };
+        body.Children.Add(Row(Btn("API & local agents", () => host.OpenPanel(HostedAgents(app, host)), null, Ic.Code)));
         body.Children.Add(Section("Interface"));
+        body.Children.Add(LabeledRow("Language", langBox));
         body.Children.Add(thoughts);
         body.Children.Add(sysInChat);
         body.Children.Add(LabeledRow("Text size", font));
@@ -1059,11 +1064,13 @@ public static class Panels
                 ["cloudflareToken"] = (cfTok.Text ?? "").Trim(),
                 ["publicUrl"] = (pubUrl.Text ?? "").Trim(),
                 ["proxy"] = (proxyBox.Text ?? "").Trim(),
+                ["lang"] = langIds[Math.Clamp(langBox.SelectedIndex, 0, langIds.Length - 1)],
             };
             var (ok, err) = await Core.GetAsync(() => app.UpdateSettingsFromUi(patch, true));
             if (!ok) { host.Toast(err); return; }
             setFont(fs);
-            host.Toast("Settings saved");
+            var nextLang = Js.Str(patch["lang"], prevLang);
+            host.Toast(nextLang != prevLang ? Loc.T("Language saved — restart app to apply everywhere") : Loc.T("Settings saved"));
             host.ClosePanel();
         }), "primary");
 

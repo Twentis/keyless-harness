@@ -780,6 +780,7 @@ select option{background:var(--panel);color:var(--text)}
     <label class="row"><span>Show thoughts</span><input type="checkbox" id="s_th"></label>
     <label class="row"><span>Program notices in the chat (errors, warnings, connections)</span><input type="checkbox" id="s_sys"></label>
     <div class="row"><span>Text size</span><select id="s_fs"><option value="13">Small</option><option value="14">Normal</option><option value="16">Large</option></select></div>
+    <div class="row"><span>Language</span><select id="s_lang"><option value="en" data-no-i18n>English</option><option value="ru" data-no-i18n>Русский</option></select></div>
     <div class="row"><span>Theme</span><select id="s_theme"><option value="keyless">Keyless (#C3C6D7)</option><option value="mono">Pure Monochrome</option><option value="slate">Midnight Slate</option><option value="light">Light / Paper</option><option value="hc">High Contrast</option><option value="nord">Nord</option><option value="catppuccin">Catppuccin Mocha</option></select></div>
     <label class="row"><span class="row-lbl"><span>Use Windows system accent</span><span class="sys-dot" id="s_sys_dot" hidden></span></span><input type="checkbox" id="s_sys_accent"></label>
     <div class="col">
@@ -1670,7 +1671,7 @@ select option{background:var(--panel);color:var(--text)}
     applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked);
     refreshPalSwatches();
   };
-  S$('s_theme').onchange = () => { applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked); refreshPalSwatches(); };
+  S$('s_theme').onchange = () => { S$('s_css').value = stripPaletteBlock(S$('s_css').value); applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked); refreshPalSwatches(); };
   S$('s_sys_accent').onchange = () => { applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked); refreshPalSwatches(); };
   S$('s_css').oninput = () => { applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked); refreshPalSwatches(); };
   S$('s_css_rst').onclick = () => { S$('s_css').value = ''; applyTheme(S$('s_theme').value, '', S$('s_sys_accent').checked); refreshPalSwatches(); };
@@ -1686,6 +1687,7 @@ select option{background:var(--panel);color:var(--text)}
     S$('s_codemode').value = c.codeMode || 'off';
     S$('s_ct').value = c.commandTimeout || 60; S$('s_any').checked = !!c.allowAnywhere; S$('s_mem').checked = c.memory !== false; S$('s_deny').value = (c.denyPatterns || []).join('\n');
     S$('s_th').checked = !body.classList.contains('hide-thoughts'); S$('s_fs').value = localStorage.getItem('nc-fs') || '14';
+    if (S$('s_lang')) S$('s_lang').value = c.lang || 'en';
     S$('s_theme').value = c.themePreset || curTheme || 'keyless';
     S$('s_sys_accent').checked = c.useSystemAccent != null ? !!c.useSystemAccent : curSysAccent;
     S$('s_css').value = state.customCss ?? curCss ?? '';
@@ -1757,7 +1759,9 @@ select option{background:var(--panel);color:var(--text)}
   $('#saveSettings').onclick = async () => {
     const fsz = S$('s_fs').value; localStorage.setItem('nc-fs', fsz); body.style.fontSize = fsz + 'px'; setThink(S$('s_th').checked);
     applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked);
-    const ok = await post('/api/settings', { fullAccess: S$('s_full').checked, mode: S$('s_mode').value, codeMode: S$('s_codemode').value, confirmCommands: S$('s_cc').checked, confirmWrites: S$('s_cw').checked, autoSafe: S$('s_safe').checked,
+    const prevLang = (state.settings && state.settings.lang) || 'en';
+    const nextLang = S$('s_lang') ? S$('s_lang').value : prevLang;
+    const ok = await post('/api/settings', { lang: nextLang, fullAccess: S$('s_full').checked, mode: S$('s_mode').value, codeMode: S$('s_codemode').value, confirmCommands: S$('s_cc').checked, confirmWrites: S$('s_cw').checked, autoSafe: S$('s_safe').checked,
       approveTimeout: Number(S$('s_at').value), waitSeconds: Number(S$('s_wait').value), commandTimeout: Number(S$('s_ct').value), allowAnywhere: S$('s_any').checked, memory: S$('s_mem').checked,
       showThoughts: S$('s_th').checked, systemInChat: S$('s_sys').checked, themePreset: S$('s_theme').value, useSystemAccent: S$('s_sys_accent').checked, uiScale: curScale, customCss: S$('s_css').value, denyPatterns: S$('s_deny').value.split('\n'),
       lan: state.remote ? undefined : S$('s_lan').checked, remoteAccess: state.remote ? undefined : S$('s_remote').checked,
@@ -1767,7 +1771,7 @@ select option{background:var(--panel);color:var(--text)}
       autoCheckUpdates: S$('s_autoupd').checked,
       root: state.app ? S$('s_root').value.trim() : undefined,
       defaultWorkspaceDir: state.app ? S$('s_defws').value.trim() : undefined });
-    if (ok) { $('#settings').hidden = true; toast('Settings saved'); }
+    if (ok) { $('#settings').hidden = true; if (nextLang !== prevLang) { location.reload(); return; } toast('Settings saved'); }
   };
   inner.addEventListener('click', (e) => { const b = e.target.closest('[data-send]'); if (!b) return; send(b.dataset.send); b.parentElement.querySelectorAll('button').forEach((x) => x.disabled = true); });
 
@@ -2460,12 +2464,18 @@ select option{background:var(--panel);color:var(--text)}
   };
   $('#cpPrev').onclick = (e) => { e.stopPropagation(); jumpCheckpoint((cpIdx < 0 ? checkpoints.length - 1 : cpIdx) - 1); };
   $('#cpNext').onclick = (e) => { e.stopPropagation(); jumpCheckpoint((cpIdx < 0 ? 0 : cpIdx) + 1); };
+  function anyModalOpen() {
+    return ['info', 'memory', 'settings', 'skills', 'viewer', 'welcome', 'projects', 'instructions', 'team', 'hosted'].some((id) => $('#' + id) && !$('#' + id).hidden);
+  }
   document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && !anyModalOpen()) {
+      const k = e.key.toLowerCase();
+      if (k === 'f') { e.preventDefault(); if ($('#searchBox').hidden) $('#searchBox').hidden = false; $('#searchIn').focus(); $('#searchIn').select(); return; }
+      if (e.key === ',') { e.preventDefault(); $('#openSettings').click(); return; }
+    }
     if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-    if (!checkpoints.length) return;
-    const anyModal = ['info', 'memory', 'settings', 'skills', 'viewer', 'welcome', 'projects', 'instructions', 'team', 'hosted'].some((id) => $('#' + id) && !$('#' + id).hidden);
-    if (anyModal) return;
+    if (!checkpoints.length || anyModalOpen()) return;
     e.preventDefault();
     jumpCheckpoint((cpIdx < 0 ? checkpoints.length - 1 : cpIdx) + (e.key === 'ArrowUp' ? -1 : 1));
   });

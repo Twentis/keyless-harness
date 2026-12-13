@@ -284,6 +284,45 @@ public class WebUiFeatureTests
         foreach (var k in new[] { "Multi-model MCP key (distribute models on one key)", "Set active", "Add model" })
             Assert.True(ru.ContainsKey(k), $"Missing ru.json key: {k}");
     }
+
+    [Fact]
+    public void P18_web_settings_strips_palette_on_preset_change_adds_lang_and_shortcuts()
+    {
+        var ui = Ui();
+        Assert.Contains("S$('s_theme').onchange = () => { S$('s_css').value = stripPaletteBlock(S$('s_css').value);", ui);
+        Assert.Contains("id=\"s_lang\"", ui);
+        Assert.Contains("if (nextLang !== prevLang) { location.reload(); return; }", ui);
+        Assert.Contains("function anyModalOpen()", ui);
+        Assert.Contains("if (k === 'f')", ui);
+        Assert.Contains("if (e.key === ',')", ui);
+        var ru = Ru();
+        Assert.True(ru.ContainsKey("Language"));
+        Assert.True(ru.ContainsKey("Language saved \u2014 restart app to apply everywhere"));
+    }
+
+    [Fact]
+    public void P18_lang_setting_roundtrips_through_ApplySettings_and_config()
+    {
+        var prev = Loc.Lang;
+        try
+        {
+            using var env = new TestApp();
+            env.ApplySettings(new JsonObject { ["lang"] = "ru" }, persist: true, silent: true);
+            Assert.Equal("ru", Loc.Lang);
+            Assert.Equal("ru", Js.Str(env.CurrentSettings()["lang"]));
+            Assert.Equal("ru", Js.Str(env.ReadConfig()["lang"]));
+
+            env.ApplySettings(new JsonObject { ["lang"] = "en" }, persist: true, silent: true);
+            Assert.Equal("en", Loc.Lang);
+            Assert.Equal("en", Js.Str(env.CurrentSettings()["lang"]));
+            Assert.Equal("en", Js.Str(env.ReadConfig()["lang"]));
+        }
+        finally
+        {
+            Loc.Lang = prev;
+        }
+    }
 }
+
 
 
