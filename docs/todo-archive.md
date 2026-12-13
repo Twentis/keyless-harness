@@ -37,6 +37,7 @@
 | B20 | 2026-12-13 | claude-sonnet | `16a9db6` | Desktop: переключение пресета темы сбрасывает старый `/* @palette */`, сохраняя пользовательские правила (`ThemeCss.cs`, 7 `ThemePaletteTests`) |
 | B22 | 2026-12-13 | gemini-neon | `6a642f6` | Desktop UI-thread load: троттлинг `CommandCard` (60 мс) и `ScrollToEnd` (50 мс), остановка `_blink` на скрытых вкладках и `Term.Poll` при закрытии окна (10 `DesktopUiLoadTests`) |
 | P-19 | 2026-12-13 | opencode | `c45718e` | Стилизация `ComboBox` (Desktop `UiKit.cs`) и `select` (Web `ui.html`, `color-scheme`, без `<label>`-обёрток) под палитру темы (13 `ComboBoxTests`) |
+| B18 | 2026-12-13 | gemini-neon | `3257aec` | Desktop layout (P1): `UiKit.FlexRow` и `DesktopLayout`, фикс наезда бейджа `CommandCard`, `TextTrimming` в заголовках, `WrapPanel`+`ScrollViewer` в `BuildWelcome`, `FitLivePane` при `MinWidth=820`, `FitSheet` при `_uiScale>1`, авто-gutter и `MinWidth`/`MaxWidth` `ComboBox` (20 `DesktopLayoutTests`) |
 
 ## Журнал передачи
 

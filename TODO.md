@@ -37,8 +37,7 @@
 
 | # | Приоритет | Что не так | Где | Статус |
 |---|-----------|-----------|-----|--------|
-| B18 | P1 | Бейдж статуса в `CommandCard` наезжает на текст команды; `UiKit.Row` (`StackPanel`) ломает `TextTrimming` в заголовках, переполнение `BuildWelcome`, `LivePane` (при `MinWidth = 820`), `FitSheet` (при `_uiScale > 1`) и узких `ComboBox`/gutter | `Desktop/Feed.cs`, `UiKit.cs`, `MainWindow.cs`, `LivePane.cs`, `Panels.cs` | в работе (gemini-neon) |
-| B19 | P1 | В Web UI модалка `#team` отсутствует в селекторе оверлеев (сжимается сбоку в flex-`<body>`); сохранение скилла затирает `title`/`triggers`/`files`/`mode`; `openInstructions` не блокирует Save при загрузке | `Web/ui.html` | в работе (opencode) |
+| B19 | P1 | В Web UI модалка `#team` отсутствует в селекторе оверлеев (сжимается сбоку в flex-`<body>`); сохранение скилла затирает `title`/`triggers`/`files`/`mode`; `openInstructions` не блокирует Save при загрузке | `Web/ui.html` | в работе (gemini-neon) |
 | B21 | P2 | Утечка фокуса из-под модалок в `_input`, `Esc` в под-экранах закрывает весь лист вместо возврата; нет `DragOverEvent` для drag-and-drop файлов | `Desktop/MainWindow.cs`, `Panels.cs`, `Web/ui.html` | новая |
 | B23 | P2 | Нестилизованные `MenuFlyoutPresenter`/`ContextMenu`/`MenuItem`, `:pressed`/`:disabled` у `Button`, `CaretBrush`/`SelectionBrush`, `GridSplitter` в Desktop; в Web нет `color-scheme` и битые `--code`/`--red`/`.s-h` в блоке обновлений | `Desktop/UiKit.cs`, `Web/ui.html` | новая |
 | B24 | P2 | Пробелы локализации: `" · {0} s"`, `"→ lead"`, `cmVal`, регистр глаголов (`created`/`Created`), случайный перевод имён проектов/путей через `UiKit.T`; в Web `Loc.Json` всегда отдаёт `ru.json` и не переведены `#lanPair`/`"Remote access is on: {0}"` | `Desktop/MainWindow.cs`, `Feed.cs`, `Panels.cs`, `LivePane.cs`, `Loc.cs`, `Web/ui.html` | новая |
