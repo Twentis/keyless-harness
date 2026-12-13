@@ -1337,11 +1337,14 @@ select option{background:var(--panel);color:var(--text)}
     $('#ctxText').textContent = tr('~{0} tok · {1}%', c.approxTokens || 0, pct);
     const msgLine = tr('Messages: {0}/{1} ({2} chars)', c.messages || 0, c.maxMessages || 40, c.messageChars || 0);
     const memLine = c.memoryEnabled === false ? tr('Memory disabled') : tr('Memory: {0}/{1} ({2} chars)', c.memoryEntries || 0, c.maxMemoryEntries || 60, c.memoryChars || 0);
-    pill.title = msgLine + '\n' + memLine;
+    const bd = c.breakdown;
+    const ovLine = bd ? tr('Prompt & tools ({0}): ~{1} + ~{2} tok (total ~{3})', bd.toolsCount || 0, bd.promptTokens || 0, bd.toolsTokens || 0, c.totalTokens || 0) : '';
+    const lines = ovLine ? [msgLine, memLine, ovLine] : [msgLine, memLine];
+    pill.title = lines.join('\n');
     $('#ctxBarWrap').className = 'ctx-bar ' + lvl;
     $('#ctxBar').style.width = pct + '%';
     $('#ctxHint').textContent = tr('Context: ~{0} tokens ({1}%)', c.approxTokens || 0, pct);
-    $('#ctxKv').innerHTML = [msgLine, memLine].map((l) => `<div class="hint">${esc(l)}</div>`).join('');
+    $('#ctxKv').innerHTML = lines.map((l) => `<div class="hint">${esc(l)}</div>`).join('');
   }
 
   // P-9: the team of this PC. Reads work everywhere; changes only where the backend allows them (writable),

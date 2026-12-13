@@ -154,6 +154,7 @@ public class HostedStreamingTests
     [Fact]
     public async Task HostedRuntime_records_telemetry_and_emits_live_agent_stream_events()
     {
+        T.Run(() => Task.CompletedTask); // ensure App.Loop is running for Loop.Post agent_stream events
         using var env = new TestApp();
         env.HostedProviderFactory = (_, _) => new FakeStreamingProvider();
         var (ok, err, rt) = env.SaveHostedAgent(new JsonObject

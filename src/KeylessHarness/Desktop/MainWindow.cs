@@ -1021,6 +1021,8 @@ public sealed class MainWindow : Window, IPanelHost
         var tip = Loc.F("Context: ~{0} tokens ({1}%)", tokStr, pct)
             + "\n" + Loc.F("Messages: {0}/{1} ({2} chars)", msgs, maxMsgs, msgChars)
             + "\n" + (memOn ? Loc.F("Memory: {0}/{1} ({2} chars)", mem, maxMem, memChars) : Loc.T("Memory disabled"));
+        if (c["breakdown"] is JsonObject bd)
+            tip += "\n" + Loc.F("Prompt & tools ({0}): ~{1} + ~{2} tok (total ~{3})", (int)Js.NumOr(bd["toolsCount"], 0), (int)Js.NumOr(bd["promptTokens"], 0), (int)Js.NumOr(bd["toolsTokens"], 0), (int)Js.NumOr(c["totalTokens"], tok));
         ToolTip.SetTip(_stCtx, tip);
         _stCtx.IsVisible = true;
     }

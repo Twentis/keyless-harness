@@ -50,6 +50,7 @@ public partial class App
         public string CurrentTool;
         public long LastTtftMs, LastDurationMs;
         public double LastTokensPerSec;
+        public int Compactions;
         public string LastError;
         public readonly List<LlmMsg> Messages = new();
         public readonly List<int> TurnStarts = new();
@@ -148,6 +149,7 @@ public partial class App
         ["state"] = rt.State,
         ["phase"] = rt.Phase,
         ["currentTool"] = rt.CurrentTool,
+        ["compactions"] = rt.Compactions,
         ["telemetry"] = new JsonObject
         {
             ["ttftMs"] = rt.LastTtftMs,
@@ -704,7 +706,7 @@ public partial class App
                 return HostedTurnOutcome.Ok;
             }
 
-            TrimHostedContextIfNeeded(rt);
+            await CompactHostedContextIfNeededAsync(rt, systemPrompt, tools, ct);
 
             var provider = EnsureHostedProvider(rt);
             var req = new LlmRequest
@@ -923,6 +925,144 @@ public partial class App
     /// 2) Drop the oldest whole turns, always keeping the current turn.
     /// 3) Post one system line to the chat saying the context was trimmed.
     /// </summary>
+    const int HOSTED_COMPACT_TRANSCRIPT_MAX = 24_000;
+    const string HOSTED_COMPACT_SYSTEM =
+        "You are compacting an ongoing coding-agent conversation so the agent can continue seamlessly without losing important state. " +
+        "Write a dense, factual summary under 4 short headings:\n" +
+        "1. Goal & Decisions\n2. Files & Commands Touched (exact paths)\n3. Completed Work\n4. Open Tasks & Constraints\n" +
+        "Do not invent facts. Omit raw verbose command logs; keep exact file paths, error messages and pending actions.";
+
+    internal static int EstimateHostedConversationTokens(HostedRuntime rt, string systemPrompt, List<LlmTool> tools)
+    {
+        int total = EstimateTokens(systemPrompt);
+        if (tools != null)
+        {
+            foreach (var t in tools)
+                total += EstimateTokens(t.Name) + EstimateTokens(t.Description) + EstimateTokens(Js.Stringify(t.Schema)) + 8;
+        }
+        foreach (var m in rt.Messages)
+        {
+            total += EstimateTokens(m.Text) + 6;
+            if (m.ToolCalls != null)
+                foreach (var tc in m.ToolCalls)
+                    total += EstimateTokens(tc.Name) + EstimateTokens(Js.Stringify(tc.Args)) + 8;
+        }
+        return total;
+    }
+
+    static string BuildCompactionTranscript(IReadOnlyList<LlmMsg> msgs, int count)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < count && i < msgs.Count; i++)
+        {
+            var m = msgs[i];
+            sb.Append('[').Append(m.Role).Append("] ");
+            var txt = m.Text ?? "";
+            if (m.Role == "tool" && txt.Length > 600) txt = txt[..600] + " ...";
+            else if (txt.Length > 1500) txt = txt[..1500] + " ...";
+            sb.AppendLine(txt);
+            if (m.ToolCalls is { Count: > 0 })
+            {
+                foreach (var tc in m.ToolCalls)
+                {
+                    var a = Js.Stringify(tc.Args);
+                    if (a.Length > 240) a = a[..240] + "...";
+                    sb.Append("  -> tool ").Append(tc.Name).Append('(').Append(a).AppendLine(")");
+                }
+            }
+            if (sb.Length >= HOSTED_COMPACT_TRANSCRIPT_MAX) break;
+        }
+        return sb.Length > HOSTED_COMPACT_TRANSCRIPT_MAX ? sb.ToString(0, HOSTED_COMPACT_TRANSCRIPT_MAX) : sb.ToString();
+    }
+
+    /// <summary>
+    /// P-27: Semantic LLM-summary auto-compaction when context passes 85% of contextWindow.
+    /// Summarizes older turns (preserving recent turns + current turn) via the agent's provider,
+    /// and falls back cleanly to deterministic TrimHostedContextIfNeeded if summarization fails.
+    /// </summary>
+    internal async Task<bool> CompactHostedContextIfNeededAsync(HostedRuntime rt, string systemPrompt, List<LlmTool> tools, CancellationToken ct)
+    {
+        var win = rt.Config.ContextWindow;
+        if (win <= 0) return false;
+        var effective = rt.LastInputTokens > 0 ? rt.LastInputTokens : EstimateHostedConversationTokens(rt, systemPrompt, tools);
+        if (effective < (long)Math.Ceiling(win * HOSTED_TRIM_RATIO))
+            return false;
+
+        if (rt.TurnStarts.Count <= 1)
+            return TrimHostedContextIfNeeded(rt);
+
+        // Compact all turns older than the kept recent tail (always keeping at least the current turn)
+        int keepTurns = rt.TurnStarts.Count > HOSTED_KEEP_RECENT_TURNS ? HOSTED_KEEP_RECENT_TURNS : 1;
+        int compactTurns = rt.TurnStarts.Count - keepTurns;
+        if (compactTurns <= 0) return TrimHostedContextIfNeeded(rt);
+        int compactUntil = rt.TurnStarts[compactTurns];
+        if (compactUntil <= 0 || compactUntil >= rt.Messages.Count)
+            return TrimHostedContextIfNeeded(rt);
+
+        var transcript = BuildCompactionTranscript(rt.Messages, compactUntil);
+        if (string.IsNullOrWhiteSpace(transcript))
+            return TrimHostedContextIfNeeded(rt);
+
+        try
+        {
+            var provider = EnsureHostedProvider(rt);
+            var sumReq = new LlmRequest
+            {
+                Model = rt.Config.Model,
+                System = HOSTED_COMPACT_SYSTEM,
+                Messages = new List<LlmMsg>
+                {
+                    new() { Role = "user", Text = "Summarize these earlier turns for seamless continuation:\n\n" + transcript },
+                },
+                Tools = new List<LlmTool>(),
+                MaxOutputTokens = Math.Min(1500, Math.Max(512, rt.Config.MaxOutputTokens)),
+            };
+            using var sumCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            sumCts.CancelAfter(TimeSpan.FromSeconds(45));
+            var sumReply = await Task.Run(() => provider.Complete(sumReq, sumCts.Token), sumCts.Token);
+            var summary = (sumReply?.Text ?? "").Trim();
+            if (summary.Length == 0)
+                return TrimHostedContextIfNeeded(rt);
+
+            if (sumReply.Usage != null)
+            {
+                rt.Usage.InputTokens += sumReply.Usage.InputTokens;
+                rt.Usage.OutputTokens += sumReply.Usage.OutputTokens;
+                rt.Usage.CachedInputTokens += sumReply.Usage.CachedInputTokens;
+                rt.Usage.Requests++;
+                rt.UsageDirty = true;
+            }
+
+            var summaryPair = new List<LlmMsg>
+            {
+                new() { Role = "user", Text = "[Compacted context summary of earlier turns — preserve these decisions, file paths and open tasks]\n" + summary },
+                new() { Role = "assistant", Text = "Understood. I will continue from this compacted context summary." },
+            };
+
+            rt.Messages.RemoveRange(0, compactUntil);
+            rt.Messages.InsertRange(0, summaryPair);
+            rt.TurnStarts.RemoveRange(0, compactTurns);
+            int shift = summaryPair.Count - compactUntil;
+            for (int i = 0; i < rt.TurnStarts.Count; i++)
+                rt.TurnStarts[i] += shift;
+            rt.TurnStarts.Insert(0, 0);
+
+            rt.Compactions++;
+            rt.LastInputTokens = 0;
+            Sys("info", $"[{rt.Config.Name}] Context compacted via LLM summary ({effective} / {win} tokens: {compactTurns} earlier turn(s) -> ~{EstimateTokens(summary)} tok summary).");
+            ScheduleState();
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch
+        {
+            return TrimHostedContextIfNeeded(rt);
+        }
+    }
+
     internal bool TrimHostedContextIfNeeded(HostedRuntime rt)
     {
         var win = rt.Config.ContextWindow;
