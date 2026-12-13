@@ -2,6 +2,18 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
+## [0.5.0] - 2026-12-13
+
+### Added
+- **Proxy setting (P-13):** `http://`, `https://` or `socks5://` proxy in Desktop and Web Settings (`proxy` in `config.json`). Used by `fetch_url`, `http_request`, `download_file`, the update check, tool downloads and tunnels (`ngrok`, `cloudflared`, `tailscale` get `HTTP(S)_PROXY` / `ALL_PROXY`). Empty means the Windows system proxy, or a direct connection.
+- **`/listen` MCP prompt (P-1):** the one MCP prompt keyless offers. Picking it in the agent's client (for example `/mcp__keyless__listen` in Claude Code) starts the listening loop. The usage guide is still never sent as a user message. The connect panels and the agent guide mention it.
+- **Recycle Bin for `delete_path` (ID-2):** optional `trash: true` moves a file or folder to the Windows Recycle Bin (`SHFileOperationW`, no dialogs). Without it, deleting stays final, as before.
+- **`system_stats` tool (ID-4):** read-only CPU load, RAM, fixed disks, uptime, battery and OS, with no administrator rights.
+
+### Fixed
+- **Lost messages after a cut `wait_for_user_message`:** when the agent platform cuts a long call, the messages it carried are handed to the agent again (once) if it listens again without having acted on them.
+- **`delete_path` on files:** the file size was read after the delete, so deleting any file failed with "Could not find file".
+
 ## [0.4.1] - 2026-12-12
 
 ### Fixed

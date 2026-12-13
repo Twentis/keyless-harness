@@ -24,8 +24,14 @@
 | P-4 | 2026-12-12 | surething+qualia | `40b603b` | Цитирование фрагментов чата в Desktop/Web (`Quote` / `Ctrl+Shift+Q`), история, `wait_for_user_message`, `RecentChatMessages()` (8 `QuoteTests`) |
 | P-5 | 2026-12-12 | opencode+qualia | `0074965`, `31ab76b`, `1f7fa18` | Отображение контекста чата (`App.Context.cs`, `Snapshot().context`, индикатор и кнопки сжатия/очистки в Desktop и Web, `ContextTests`, `WebUiFeatureTests`) |
 | P-9 | 2026-12-12 | opencode+qualia | `0074965`, `31ab76b`, `1f7fa18` | Управление командой в Web UI (`App.TeamApi.cs`, `/api/team/*`, `#team` с read-only для LAN, `TeamApiTests`, `WebUiFeatureTests`) |
+| P-13 | 2026-12-13 | opencode | `b7809a6` | Свой прокси (`http`/`https`/`socks5`) в настройках Desktop/Web: web-инструменты, проверка обновлений, загрузки, `ngrok`/`cloudflared`/`tailscale` (`App.Proxy.cs`, `ProxyTests`) |
+| B12 | 2026-12-13 | claude-opus | `758cc73` | Сообщения из оборванного платформой `wait_for_user_message` не теряются: если агент снова слушает, не сделав ни одного другого вызова, они выдаются повторно один раз (`Unanswered.Seen`/`Redelivered`, 2 `WaitTimeoutTests`) |
+| P-1 | 2026-12-13 | claude-opus | `bad31af`, `a9daf6f` | MCP-промпт `/listen` (единственный, запускает цикл; гайд как user-сообщение по-прежнему не отдаётся), подсказки панели подключения, `timeout_seconds` в `## Listening` |
+| ID-2 | 2026-12-13 | opencode | `0d8355b` | `delete_path` с `trash: true` удаляет в корзину Windows (`SHFileOperationW`, без модальных окон), по умолчанию как раньше; размер файла читается до удаления (6 `TrashTests`) |
+| ID-4 | 2026-12-13 | opencode | `458f348` | �нструмент `system_stats`: CPU, RAM, диски, аптайм, батарея, ОС (`App.SystemStats.cs`, `SystemStatsTests`) |
 
 ## Журнал передачи
 
 - 2026-12-12 (`qualia`): Группа A (`B1`–`B5`) влита в `main` коммитом `dc3a1ab` (`dotnet test`: 87/87). Стартовали параллельно: **B** (`qualia`), **C** (`surething`), **C0** (`opencode`).
 - 2026-12-12 (`qualia` + `surething` + `opencode`): влиты группы **B** (`e62d10a`), **C** (`bad31af`: `B8` + серверная часть `P-1`) и **C0** + `B11` (`33bb519`). Полный `dotnet test`: 100/100, 0 предупреждений.
+- 2026-12-13 (`claude-opus` + `opencode`): влиты `P-13` (`b7809a6`), `B12` (`758cc73`), `P-1` (`a9daf6f`), `ID-2` (`0d8355b`), `ID-4` (`458f348`). Полный `dotnet test`: 174/174, 0 предупреждений. Релиз `0.5.0`.
