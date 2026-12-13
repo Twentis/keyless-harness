@@ -95,6 +95,17 @@ public sealed class MainWindow : Window, IPanelHost
     readonly DispatcherTimer _tick, _scrollTimer;
     bool _scrollPending, _scrollPosted;
     readonly MiddleScroll _middleScroll; // P-15: pan with the wheel button held, auto-scroll on a wheel click
+
+    // P-16: the user's own messages as checkpoints of the chat: a pill in the top bar (position, Prev / Next, a list) and Alt+Up / Alt+Down
+    readonly CheckpointList<Control> _checkpoints = new();
+    readonly Border _cpNav;
+    readonly TextBlock _cpLabel;
+    readonly Button _cpPrev, _cpNext;
+    readonly DispatcherTimer _cpFlashTimer;
+    bool _cpPosted;
+    Border _cpFlash; IBrush _cpFlashBrush; // the message that is lit up after a jump, and the background it gets back
+    const double CheckpointGap = 12; // a jump leaves this much room above the message
+    const string IcArrowDown = "M12 5v14 M6 13l6 6 6-6"; // Ic.Up turned over
     CancellationTokenSource _toastCts;
 
     // live pane ("what the agent is writing"), status bar
@@ -247,7 +258,22 @@ public sealed class MainWindow : Window, IPanelHost
         more.Flyout = MoreMenu();
 
         var liveBtn = IconBtn(Ic.PanelRight, "Agent · live pane (Ctrl+J)", () => SetLive(!_liveOn));
-        var topRight = Row(_searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, statusPill);
+        // P-16: where the reader is among the user's own messages ("2/5"), Prev / Next, and a list to jump to any of them
+        _cpPrev = IconBtn(Ic.Up, "Previous checkpoint (Alt+Up)", () => StepCheckpoint(-1), 14);
+        _cpNext = IconBtn(IcArrowDown, "Next checkpoint (Alt+Down)", () => StepCheckpoint(1), 14);
+        _cpPrev.Width = _cpPrev.Height = _cpNext.Width = _cpNext.Height = 26;
+        _cpLabel = Raw("", 11.5, Text2, FontWeight.Medium);
+        _cpLabel.FontFamily = Mono;
+        var cpMid = new Border { Background = Brushes.Transparent, Padding = new Thickness(6, 0), Cursor = new Cursor(StandardCursorType.Hand), Child = _cpLabel };
+        ToolTip.SetTip(cpMid, Loc.T("User message checkpoints"));
+        cpMid.PointerPressed += (_, e) => { if (e.GetCurrentPoint(cpMid).Properties.IsLeftButtonPressed) Safe(ShowCheckpointList); };
+        _cpNav = new Border
+        {
+            IsVisible = false, Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(13),
+            Padding = new Thickness(1, 0), VerticalAlignment = VerticalAlignment.Center,
+            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _cpPrev, cpMid, _cpNext } },
+        };
+        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, statusPill);
         var top = new DockPanel { Height = 52, Margin = new Thickness(14, 0, 16, 0) };
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
@@ -267,6 +293,7 @@ public sealed class MainWindow : Window, IPanelHost
         _wRoot = T("—", 11.5, Text3); _wRoot.FontFamily = Mono;
         _wCm = T("off", 11.5, Text, FontWeight.Medium);
         _feedScroll = new ScrollViewer { Content = _feed, IsVisible = false };
+        _feedScroll.ScrollChanged += (_, _) => QueueCheckpointSync(); // P-16: which user message the view is at
         _welcome = BuildWelcome();
         var feedArea = new Grid();
         feedArea.Children.Add(_welcome);
@@ -475,6 +502,7 @@ public sealed class MainWindow : Window, IPanelHost
         AddHandler(DragDrop.DropEvent, (_, e) => SafeAsync(() => DropFiles(e)));
         AddHandler(DragDrop.DragOverEvent, (_, e) => { e.DragEffects = ModalNav.DropEffects(e.Data.Contains(DataFormats.Files)); e.Handled = true; }); // without it the cursor shows "not allowed" over the window
 
+        AddHandler(KeyDownEvent, (_, e) => Safe(() => OnCheckpointKey(e)), RoutingStrategies.Tunnel); // P-16: Alt+Up / Alt+Down, also while the message box has the keyboard
         KeyDown += OnWindowKey;
         _middleScroll = MiddleScroll.Attach(this); // listens while events tunnel down the window, so it reaches every scroller in it
         SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });
@@ -488,6 +516,9 @@ public sealed class MainWindow : Window, IPanelHost
             _liveText.Text = (_liveAction.Length > 0 ? _liveAction : Loc.T("working")) + UiText.Elapsed(secs);
         });
         _tick.Start();
+
+        _cpFlashTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1100) };
+        _cpFlashTimer.Tick += (_, _) => Safe(EndCheckpointFlash);
 
         _scrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         _scrollTimer.Tick += (_, _) => Safe(() =>
@@ -509,6 +540,7 @@ public sealed class MainWindow : Window, IPanelHost
             _scrollTimer.Stop();
             _skillTimer.Stop();
             _acTimer.Stop();
+            _cpFlashTimer.Stop();
             _middleScroll.Dispose();
             foreach (var c in _commands.Values) c.Stop();
             foreach (var p in _panes.ToList()) p.Stop();
@@ -540,11 +572,14 @@ public sealed class MainWindow : Window, IPanelHost
     {
         foreach (var c in _commands.Values) c.Stop();
         _feed.Children.Clear(); _items.Clear(); _commands.Clear(); _thoughts.Clear();
+        _checkpoints.Clear(); EndCheckpointFlash(); // P-16: the messages of the other chat are gone
         foreach (var ev in list.Skip(Math.Max(0, list.Count - REPLAY_MAX))) Append(ev, false, true);
         _liveRecent.Clear();
         _liveRecent.AddRange(list.Skip(Math.Max(0, list.Count - LIVE_MAX)));
         foreach (var p in _panes) p.Load(_liveRecent);
         UpdateWelcome();
+        _checkpoints.Select(_checkpoints.Count - 1); // the chat opens at its end; the first scroll event corrects this to the message the view is really at
+        UpdateCheckpointNav();
         ScrollToEnd(true);
     }
 
@@ -586,11 +621,15 @@ public sealed class MainWindow : Window, IPanelHost
         if (isThought) ctrl.IsVisible = _showThoughts;
         _feed.Children.Add(ctrl);
         _items.Add((ctrl, Feed.SearchText(ev), isThought));
-        if (_items.Count > REPLAY_MAX * 2) { _feed.Children.RemoveAt(0); _items.RemoveAt(0); }
+        var cp = Feed.UserCheckpoint(ev); // P-16: a message of the user is a checkpoint of the chat
+        if (cp != null) _checkpoints.Add(cp.Value.text, cp.Value.at, ctrl);
+        if (_items.Count > REPLAY_MAX * 2) { var oldest = _items[0].Item1; _feed.Children.RemoveAt(0); _items.RemoveAt(0); _checkpoints.Remove(oldest); }
         if (!replay)
         {
             UpdateWelcome();
             if (_searchBox.IsVisible) ApplySearch();
+            if (cp != null) _checkpoints.Select(_checkpoints.Count - 1); // the view is about to jump to the end, where the new message is
+            UpdateCheckpointNav();
             ScrollToEnd(type == "user");
         }
     }
@@ -634,6 +673,134 @@ public sealed class MainWindow : Window, IPanelHost
         if (!IsNearFeedBottom()) return;
         _scrollPending = true;
         if (!_scrollTimer.IsEnabled) _scrollTimer.Start();
+    }
+
+    // ------------- P-16: user-message checkpoints -------------
+
+    /// <summary>Where the top of this message is, counted from the top of the whole chat; NaN when it has no place on screen (hidden by the search, or gone).</summary>
+    double CheckpointTop(Control ctrl)
+    {
+        if (!ctrl.IsVisible || ctrl.Parent == null) return double.NaN;
+        return ctrl.TranslatePoint(new Point(0, 0), _feedScroll) is { } p ? p.Y + _feedScroll.Offset.Y : double.NaN;
+    }
+
+    /// <summary>Scrolling (and streaming text growing the chat) is frequent, so "which message is the view at" is asked once per idle moment, not once per event.</summary>
+    void QueueCheckpointSync()
+    {
+        if (_cpPosted || _checkpoints.Count == 0) return;
+        _cpPosted = true;
+        Dispatcher.UIThread.Post(() => { _cpPosted = false; Safe(SyncCheckpoints); }, DispatcherPriority.Background);
+    }
+
+    void SyncCheckpoints()
+    {
+        var n = _checkpoints.Count;
+        if (n == 0) { UpdateCheckpointNav(); return; }
+        var tops = new double[n];
+        for (var i = 0; i < n; i++) tops[i] = CheckpointTop(_checkpoints.Items[i].Tag);
+        if (_checkpoints.Sync(tops, _feedScroll.Offset.Y)) UpdateCheckpointNav();
+    }
+
+    /// <summary>The pill shows only when the chat has a message of the user; Prev / Next are dimmed at the ends.</summary>
+    void UpdateCheckpointNav()
+    {
+        var n = _checkpoints.Count;
+        var cur = _checkpoints.Current;
+        _cpNav.IsVisible = n > 0;
+        _cpLabel.Text = CheckpointMath.Label(cur, n);
+        _cpPrev.IsEnabled = CheckpointMath.CanPrev(cur, n);
+        _cpNext.IsEnabled = CheckpointMath.CanNext(cur, n);
+        _cpPrev.Opacity = _cpPrev.IsEnabled ? 1 : 0.35;
+        _cpNext.Opacity = _cpNext.IsEnabled ? 1 : 0.35;
+    }
+
+    /// <summary>Alt+Up / Alt+Down: the previous / next message of the user. It tunnels down the window, so it works while the message box has the keyboard (the box would use the keys to move its caret).</summary>
+    void OnCheckpointKey(KeyEventArgs e)
+    {
+        if (e.Key != Key.Up && e.Key != Key.Down) return;
+        if ((e.KeyModifiers & (KeyModifiers.Alt | KeyModifiers.Control | KeyModifiers.Shift | KeyModifiers.Meta)) != KeyModifiers.Alt) return;
+        if (_panel != null || _checkpoints.Count == 0) return; // under an open sheet the keys are not for the chat behind it
+        e.Handled = true;
+        StepCheckpoint(e.Key == Key.Up ? -1 : 1);
+    }
+
+    void StepCheckpoint(int delta)
+    {
+        var n = _checkpoints.Count;
+        var cur = _checkpoints.Current;
+        if (delta < 0 ? !CheckpointMath.CanPrev(cur, n) : !CheckpointMath.CanNext(cur, n)) return;
+        var to = CheckpointMath.Step(cur, delta, n, k => !double.IsNaN(CheckpointTop(_checkpoints.Items[k].Tag)));
+        if (to != cur) JumpToCheckpoint(to);
+    }
+
+    /// <summary>Scrolls so that the user message <paramref name="i"/> is at the top of the view, and lights it up for a moment.</summary>
+    void JumpToCheckpoint(int i)
+    {
+        if (i < 0 || i >= _checkpoints.Count) return;
+        var target = _checkpoints.Items[i].Tag;
+        var y = CheckpointTop(target);
+        if (double.IsNaN(y)) return;
+        var max = Math.Max(0, _feedScroll.Extent.Height - _feedScroll.Viewport.Height);
+        _scrollTimer.Stop(); _scrollPending = false; // the reader left the end of the chat: do not pull the view back down
+        _feedScroll.Offset = new Vector(_feedScroll.Offset.X, Math.Clamp(y - CheckpointGap, 0, max));
+        _checkpoints.Jump(i, _feedScroll.Offset.Y);
+        UpdateCheckpointNav();
+        FlashCheckpoint(target);
+    }
+
+    void FlashCheckpoint(Control target)
+    {
+        EndCheckpointFlash();
+        if (target is not Border box) return;
+        _cpFlash = box; _cpFlashBrush = box.Background;
+        box.Background = AccentBg;
+        _cpFlashTimer.Start();
+    }
+
+    void EndCheckpointFlash()
+    {
+        _cpFlashTimer.Stop();
+        if (_cpFlash == null) return;
+        _cpFlash.Background = _cpFlashBrush;
+        _cpFlash = null; _cpFlashBrush = null;
+    }
+
+    /// <summary>The list of all user messages: "#N", what was written, when. A click jumps to that message.</summary>
+    void ShowCheckpointList()
+    {
+        if (_checkpoints.Count == 0) return;
+        Flyout fly = null;
+        Control here = null;
+        var list = new StackPanel { Width = 360, Spacing = 1 };
+        var head = T("User message checkpoints", 11.5, Text3, FontWeight.Medium);
+        head.Margin = new Thickness(8, 2, 8, 6);
+        list.Children.Add(head);
+        for (var i = 0; i < _checkpoints.Count; i++)
+        {
+            var at = i;
+            var row = CheckpointRow(at, _checkpoints.Items[at], at == _checkpoints.Current, () => { fly?.Hide(); JumpToCheckpoint(at); });
+            if (at == _checkpoints.Current) here = row;
+            list.Children.Add(row);
+        }
+        fly = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = list }, Placement = PlacementMode.BottomEdgeAlignedRight };
+        fly.Opened += (_, _) => here?.BringIntoView();
+        fly.ShowAt(_cpNav);
+    }
+
+    static Border CheckpointRow(int index, CheckpointList<Control>.Entry cp, bool current, Action go)
+    {
+        var num = Raw("#" + (index + 1), 11, Text3);
+        num.FontFamily = Mono;
+        num.MinWidth = 30;
+        var text = cp.Preview.Length > 0 ? Raw(cp.Preview, 12.5, Text) : T("(attachment)", 12.5, Text3); // what the user wrote is data: it never goes through Loc
+        var when = Raw(KeylessHarness.App.Hhmm(cp.At), 11, Text3);
+        when.FontFamily = Mono;
+        IBrush rest = current ? AccentBg : Brushes.Transparent;
+        var row = new Border { Background = rest, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 6), Cursor = new Cursor(StandardCursorType.Hand), Child = FlexRow(text, num, text, when) };
+        row.PointerEntered += (_, _) => row.Background = Surface2;
+        row.PointerExited += (_, _) => row.Background = rest;
+        row.PointerPressed += (_, e) => { if (e.GetCurrentPoint(row).Properties.IsLeftButtonPressed) { e.Handled = true; Safe(go); } };
+        return row;
     }
 
     void SetScale(double scale, bool persist)

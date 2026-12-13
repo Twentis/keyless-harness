@@ -140,6 +140,17 @@ public static class Feed
         return sb.ToString();
     }
 
+    /// <summary>
+    /// P-16: a message of the user is a checkpoint of the chat, which the navigator in the header jumps to. This is what it keeps of one:
+    /// the text and when it was sent. Null for every other kind of event. The window registers the control it built for the message
+    /// under these (MainWindow.Append), so the navigator can find it on screen; the feed itself stays as it was.
+    /// </summary>
+    public static (string text, long at)? UserCheckpoint(JsonObject ev)
+    {
+        if (ev == null || Js.Str(ev["type"]) != "user") return null;
+        return (Js.Str(ev["text"]), (long)Js.NumOr(ev["at"], Js.Now()));
+    }
+
     public static (Control ctrl, CommandCard cmd) Build(JsonObject ev, FeedCallbacks cb)
     {
         var r = BuildCore(ev, cb);
