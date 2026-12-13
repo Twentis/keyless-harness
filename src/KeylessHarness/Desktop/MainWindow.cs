@@ -94,6 +94,7 @@ public sealed class MainWindow : Window, IPanelHost
     readonly Dictionary<string, Control> _approvalCards = new();
     readonly DispatcherTimer _tick, _scrollTimer;
     bool _scrollPending, _scrollPosted;
+    readonly MiddleScroll _middleScroll; // P-15: pan with the wheel button held, auto-scroll on a wheel click
     CancellationTokenSource _toastCts;
 
     // live pane ("what the agent is writing"), status bar
@@ -475,6 +476,7 @@ public sealed class MainWindow : Window, IPanelHost
         AddHandler(DragDrop.DragOverEvent, (_, e) => { e.DragEffects = ModalNav.DropEffects(e.Data.Contains(DataFormats.Files)); e.Handled = true; }); // without it the cursor shows "not allowed" over the window
 
         KeyDown += OnWindowKey;
+        _middleScroll = MiddleScroll.Attach(this); // listens while events tunnel down the window, so it reaches every scroller in it
         SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });
 
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
@@ -507,6 +509,7 @@ public sealed class MainWindow : Window, IPanelHost
             _scrollTimer.Stop();
             _skillTimer.Stop();
             _acTimer.Stop();
+            _middleScroll.Dispose();
             foreach (var c in _commands.Values) c.Stop();
             foreach (var p in _panes.ToList()) p.Stop();
             try { _liveWin?.Close(); } catch { }

@@ -286,6 +286,7 @@ public sealed class TypedView
 public sealed class LiveWindow : Window
 {
     public readonly LivePane Pane;
+    readonly MiddleScroll _middleScroll; // P-15: this window has its own scrollers (the pane tabs)
 
     public LiveWindow(LivePane pane)
     {
@@ -296,6 +297,8 @@ public sealed class LiveWindow : Window
         Icon = UiKit.WindowIcon;
         Content = pane.Root;
         pane.OnClose = Close;
+        _middleScroll = MiddleScroll.Attach(this);
         Closed += (_, _) => pane.Stop();
+        Closed += (_, _) => _middleScroll.Dispose();
     }
 }
