@@ -137,4 +137,23 @@ public class AskUserTests
         var r2 = await call2;
         Assert.Contains("dismissed", Js.Str(Js.Path(r2, "content", 0, "text")));
     }
+
+    [Fact]
+    public void Desktop_and_Web_wire_interactive_question_cards_and_web_live_job_streaming()
+    {
+        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var ui = File.ReadAllText(T.RepoFile("src/KeylessHarness/Web/ui.html"));
+        var ru = File.ReadAllText(T.RepoFile("src/KeylessHarness/Resources/ru.json"));
+
+        Assert.Contains("void SyncQuestions(JsonArray list)", mw);
+        Assert.Contains("_app.AnswerQuestion(qid, payload)", mw);
+        Assert.Contains("_app.DismissQuestion(qid", mw);
+        Assert.Contains("id=\"questions\"", ui);
+        Assert.Contains("function syncQuestions(list)", ui);
+        Assert.Contains("/api/question/answer", ui);
+        Assert.Contains("/api/question/dismiss", ui);
+        Assert.Contains("case 'job_output':", ui);
+        Assert.Contains("case 'job_end':", ui);
+        Assert.Contains("\"Send answer\"", ru);
+    }
 }

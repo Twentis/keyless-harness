@@ -551,6 +551,14 @@ select option{background:var(--panel);color:var(--text)}
   #pvDrag{display:none}
 }
 @media (max-width:600px){.att{flex-wrap:wrap}.wrow{grid-template-columns:1fr auto}.wrow span{grid-column:1/-1}.pal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+  .qcard { background: var(--accent-bg); border: 1px solid var(--accent-line); border-radius: 12px; padding: 12px 14px; margin: 0 auto 8px; max-width: 860px; display: flex; flex-direction: column; gap: 8px; }
+  .qcard .qopts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .qcard .qopt { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+  .qcard .qopt.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
+  .qcard .qother { width: 100%; background: var(--surface); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
+  .qcard .qact { display: flex; gap: 8px; }
+  .job-pre { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
+  .job-pre .err { color: var(--red, #e5534b); }
 </style>
 <style id="customThemeCss"></style>
 </head>
@@ -634,6 +642,7 @@ select option{background:var(--panel);color:var(--text)}
     </div>
   </div>
   <div id="live" hidden><span class="gs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="lt">Thinking…</span><span class="atm" id="lm">0.000 s</span></div>
+  <div id="questions"></div>
   <div id="approvals"></div>
   <div class="composer">
     <div class="pop" id="plusMenu" hidden>
@@ -889,7 +898,7 @@ select option{background:var(--panel);color:var(--text)}
   };
   let state = {}, thoughts = [], tokShown = false, count = 0, chatFilter = 'current';
   const undoneIds = new Set();
-  const cmds = new Map();
+  const cmds = new Map(); const jobsMap = new Map();
   // Icons: Lucide (https://lucide.dev, ISC License).
   const ICONS = { alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" />', think: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5" /><path d="M9 18h6" /><path d="M10 22h4" />', eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" />', eyeoff: '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" /><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" /><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" /><path d="m2 2 20 20" />', search: '<path d="m21 21-4.34-4.34" /><circle cx="11" cy="11" r="8" />', edit: '<path d="M14.364 13.634a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506l4.013-4.009a1 1 0 0 0-3.004-3.004z" /><path d="M14.487 7.858A1 1 0 0 1 14 7V2" /><path d="M20 19.645V20a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l2.516 2.516" /><path d="M8 18h1" />', plus: '<path d="M5 12h14" /><path d="M12 5v14" />', gear: '<path d="M11 10.27 7 3.34" /><path d="m11 13.73-4 6.93" /><path d="M12 22v-2" /><path d="M12 2v2" /><path d="M14 12h8" /><path d="m17 20.66-1-1.73" /><path d="m17 3.34-1 1.73" /><path d="M2 12h2" /><path d="m20.66 17-1.73-1" /><path d="m20.66 7-1.73 1" /><path d="m3.34 17 1.73-1" /><path d="m3.34 7 1.73 1" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="12" r="8" />', settings: '<path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" />', term: '<path d="m7 11 2-2-2-2" /><path d="M11 13h4" /><rect width="18" height="18" x="3" y="3" rx="2" ry="2" />', shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />', guard: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="M12 8v4" /><path d="M12 16h.01" />', list: '<path d="M3 5h.01" /><path d="M3 12h.01" /><path d="M3 19h.01" /><path d="M8 5h13" /><path d="M8 12h13" /><path d="M8 19h13" />', trash: '<path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />', dot: '<circle cx="12" cy="12" r="1" /><circle cx="12" cy="12" r="10" />', status: '<path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2" />', menu: '<path d="M4 5h16" /><path d="M4 12h16" /><path d="M4 19h16" />', left: '<path d="m15 18-6-6 6-6" />', up: '<path d="m5 12 7-7 7 7" /><path d="M12 19V5" />', chev: '<path d="m6 9 6 6 6-6" />', newthread: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" /><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />', bubble: '<path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /><path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />', timer: '<line x1="10" x2="14" y1="2" y2="2" /><line x1="12" x2="15" y1="14" y2="11" /><circle cx="12" cy="14" r="8" />', updown: '<path d="m7 15 5 5 5-5" /><path d="m7 9 5-5 5 5" />', panel: '<rect width="18" height="18" x="3" y="3" rx="2" /><path d="M9 3v18" />', cup: '<path d="m5 12 7-7 7 7" /><path d="M12 19V5" />', folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />', folderopen: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />', box: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" />', check: '<path d="M20 6 9 17l-5-5" />', book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />', filetext: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" /><path d="M14 2v4a2 2 0 0 0 2 2h4" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" />', undo: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5" />', link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />', attach: '<path d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551" />', pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" /><path d="m15 5 4 4" />', updir: '<path d="M14 9 9 4 4 9" /><path d="M20 20h-7a4 4 0 0 1-4-4V4" />', image: '<rect width="18" height="18" x="3" y="3" rx="2" ry="2" /><circle cx="9" cy="9" r="2" /><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />', refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" />', file: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 9H8" /><path d="M16 13H8" /><path d="M16 17H8" />', fileplus: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M9 15h6" /><path d="M12 18v-6" />', filecode: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><path d="M10 12.5 8 15l2 2.5" /><path d="m14 12.5 2 2.5-2 2.5" />', filesearch: '<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z" /><path d="M14 2v5a1 1 0 0 0 1 1h5" /><circle cx="11.5" cy="14.5" r="2.5" /><path d="M13.3 16.3 15 18" />', download: '<path d="M12 15V3" /><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" />', globe: '<circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" />', copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2" /><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />', x: '<path d="M18 6 6 18" /><path d="m6 6 12 12" />', help: '<circle cx="12" cy="12" r="10" /><path d="M9 9.5a3 2.5 0 016 0c0 2-2 2-3 3.5" /><path d="M12 17h.01" />', wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.106-3.105c.32-.322.863-.22.983.218a6 6 0 0 1-8.259 7.057l-7.91 7.91a1 1 0 0 1-2.999-3l7.91-7.91a6 6 0 0 1 7.057-8.259c.438.12.54.662.219.984z" />', eraser: '<path d="M21 21H8a2 2 0 0 1-1.42-.587l-3.994-3.999a2 2 0 0 1 0-2.828l10-10a2 2 0 0 1 2.829 0l5.999 6a2 2 0 0 1 0 2.828L12.834 21" /><path d="m5.082 11.09 8.828 8.828" />', stop: '<circle cx="12" cy="12" r="10" /><rect x="9" y="9" width="6" height="6" rx="1" />', compact: '<path d="M12 22v-6" /><path d="M12 8V2" /><path d="M4 12H2" /><path d="M10 12H8" /><path d="M16 12h-2" /><path d="M22 12h-2" /><path d="m15 19-3-3-3 3" /><path d="m15 5-3 3-3-3" />', cpu: '<path d="M12 20v2" /><path d="M12 2v2" /><path d="M17 20v2" /><path d="M17 2v2" /><path d="M2 12h2" /><path d="M2 17h2" /><path d="M2 7h2" /><path d="M20 12h2" /><path d="M20 17h2" /><path d="M20 7h2" /><path d="M7 20v2" /><path d="M7 2v2" /><rect x="4" y="4" width="16" height="16" rx="2" /><rect x="8" y="8" width="8" height="8" rx="1" />', layers: '<path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" />', clip: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1" /><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" /><path d="M16 4h2a2 2 0 0 1 2 2v4" /><path d="M21 14H11" /><path d="m15 10-4 4 4 4" />', brain: '<path d="M12 18V5" /><path d="M15 13a4.17 4.17 0 01-3-4 4.17 4.17 0 01-3 4" /><path d="M17.707 6.294A3 3 0 1012 5a3 3 0 10-5.707 1.294" /><path d="M17.996 5.125a4 4 0 012.526 5.77" /><path d="M18 18a4 4 0 002-7.465" /><path d="M19.967 17.482a4 4 0 11-7.967.517 4 4 0 11-7.967-.517" /><path d="M6 18a4 4 0 01-2-7.465" /><path d="M6.004 5.125a4 4 0 00-2.526 5.77" />', move: '<path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1" /><path d="M2 13h10" /><path d="m9 16 3-3-3-3" />', todo: '<path d="M13 5h8" /><path d="M13 12h8" /><path d="M13 19h8" /><path d="m3 17 2 2 4-4" /><rect x="3" y="4" width="6" height="6" rx="1" />', code: '<path d="m18 16 4-4-4-4" /><path d="m6 8-4 4 4 4" /><path d="m14.5 4-5 16" />', m_auto: '<path d="M12 2v4" /><path d="M12 18v4" /><path d="M4.93 4.93l2.83 2.83" /><path d="M16.24 16.24l2.83 2.83" /><path d="M2 12h4" /><path d="M18 12h4" /><circle cx="12" cy="12" r="4" />' };
   const ic = (n, s = 14) => `<svg class="i" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ICONS.dot}</svg>`;
@@ -1092,6 +1101,66 @@ select option{background:var(--panel);color:var(--text)}
     if (stick) feed.scrollTop = feed.scrollHeight;
     return el;
   }
+  // P-22: interactive ask_user poll cards (single/multi-select, Other, batches)
+  function syncQuestions(list) {
+    const qbox = $('#questions'); if (!qbox) return;
+    const ids = list.map((q) => q.qid);
+    [...qbox.children].forEach((el) => { if (!ids.includes(el.dataset.qid)) el.remove(); });
+    for (const q of list) {
+      if (!q.qid || qbox.querySelector(`[data-qid="${CSS.escape(q.qid)}"]`)) continue;
+      const items = (q.questions && q.questions.length) ? q.questions : [{ id: 'q1', prompt: q.text || '', options: q.options || [], multiSelect: !!q.multiSelect, allowOther: q.allowOther !== false }];
+      const card = document.createElement('div');
+      card.className = 'qcard ev'; card.dataset.qid = q.qid;
+      const singleInstant = items.length === 1 && !items[0].multiSelect;
+      const collectors = [];
+      card.innerHTML = `<div style="display:flex;gap:8px;align-items:center"><strong style="font-size:12px;color:var(--accent)">${esc(tr('Question'))}</strong>${q.agent ? `<span class="meta">${esc(q.agent)}</span>` : ''}</div>`;
+      async function submitCard() {
+        const answers = collectors.map((fn) => fn());
+        const r = await api('POST', '/api/question/answer', { qid: q.qid, answers });
+        if (!r || !r.ok) toast((r && r.error) || tr('Please choose an option or enter an answer'));
+      }
+      for (const it of items) {
+        const sec = document.createElement('div');
+        sec.style.cssText = 'display:flex;flex-direction:column;gap:6px';
+        if (it.prompt) { const pEl = document.createElement('div'); pEl.style.fontWeight = '500'; pEl.textContent = it.prompt; sec.appendChild(pEl); }
+        const sel = new Set();
+        let otherInput = null;
+        if (it.options && it.options.length) {
+          const wrap = document.createElement('div'); wrap.className = 'qopts';
+          const btns = [];
+          for (const opt of it.options) {
+            const b = document.createElement('button'); b.type = 'button'; b.className = 'qopt'; b.textContent = opt;
+            b.onclick = () => {
+              if (it.multiSelect) { if (sel.has(opt)) sel.delete(opt); else sel.add(opt); b.classList.toggle('on', sel.has(opt)); }
+              else {
+                sel.clear(); sel.add(opt);
+                btns.forEach((x) => x.classList.toggle('on', x === b));
+                if (singleInstant && (!otherInput || !otherInput.value.trim())) submitCard();
+              }
+            };
+            btns.push(b); wrap.appendChild(b);
+          }
+          sec.appendChild(wrap);
+        }
+        if (it.allowOther !== false) {
+          otherInput = document.createElement('input');
+          otherInput.type = 'text'; otherInput.className = 'qother';
+          otherInput.placeholder = it.placeholder || tr('Other (optional)\u2026');
+          otherInput.onkeydown = (e) => { if (e.key === 'Enter' && items.length === 1) { e.preventDefault(); submitCard(); } };
+          sec.appendChild(otherInput);
+        }
+        collectors.push(() => ({ id: it.id || 'q1', selected: [...sel], other: otherInput ? otherInput.value.trim() : '' }));
+        card.appendChild(sec);
+      }
+      const act = document.createElement('div'); act.className = 'qact';
+      const sendB = document.createElement('button'); sendB.type = 'button'; sendB.className = 'btn primary'; sendB.textContent = tr('Send answer'); sendB.onclick = submitCard;
+      const disB = document.createElement('button'); disB.type = 'button'; disB.className = 'btn'; disB.textContent = tr('Dismiss');
+      disB.onclick = () => api('POST', '/api/question/dismiss', { qid: q.qid, reason: 'dismissed' });
+      act.append(sendB, disB);
+      card.appendChild(act);
+      qbox.appendChild(card);
+    }
+  }
   // P-23: subtle Web Audio API notification chimes (zero external audio files, 1200ms cooldown)
   let _audioCtx = null, _lastChimeAt = { attention: 0, reply: 0 }, _prevApprovalIds = new Set();
   function playChime(kind) {
@@ -1190,8 +1259,32 @@ select option{background:var(--panel);color:var(--text)}
         el.querySelector('.ft').innerHTML = `<span class="${ok ? 'ok' : 'bad'}">${ok ? 'done' : ev.killed ? 'stopped' : 'exit code ' + esc(ev.exit)}</span><span>${esc(ev.secs)} s</span>`;
         cmds.delete(ev.cid); break;
       }
-      case 'job':
-        step({ icon: ic('gear'), title: 'Job #' + ev.jid, detail: ev.status === 'started' ? 'started: ' + ev.command : ev.status === 'killed' ? 'stopped' : 'finished, exit code ' + ev.exitCode }); break;
+      case 'job': {
+        const jEl = step({ icon: ic('gear'), title: 'Job #' + ev.jid, detail: ev.status === 'started' ? 'started: ' + ev.command : ev.status === 'killed' ? 'stopped' : 'finished, exit code ' + ev.exitCode, body: ev.status === 'started' ? '<pre class="job-pre"></pre>' : '', open: ev.status === 'started' });
+        if (ev.status === 'started' && jEl) { jEl.dataset.jid = String(ev.jid); jobsMap.set(String(ev.jid), jEl); }
+        break;
+      }
+      case 'job_output': {
+        const jEl = jobsMap.get(String(ev.jid)); if (!jEl) break;
+        const pre = jEl.querySelector('.job-pre'); if (!pre) break;
+        const stick = nearBottom();
+        const span = document.createElement('span');
+        if (ev.stream === 'stderr') span.className = 'err';
+        span.textContent = ev.chunk || '';
+        pre.appendChild(span);
+        if (pre.textContent.length > 32768) pre.textContent = pre.textContent.slice(-32768);
+        pre.scrollTop = pre.scrollHeight;
+        if (stick) feed.scrollTop = feed.scrollHeight;
+        break;
+      }
+      case 'job_end': {
+        const jEl = jobsMap.get(String(ev.jid)); if (!jEl) break;
+        const d = jEl.querySelector('.std');
+        if (d) d.textContent = ev.killed ? 'stopped' : ('exit ' + ev.exitCode + (ev.secs != null ? ' \u00b7 ' + ev.secs + ' s' : ''));
+        jEl.classList.remove('run');
+        jobsMap.delete(String(ev.jid));
+        break;
+      }
       case 'file': {
         const b = ev.diff ? diffBox(ev.path, ev.diff, ev.line) : ev.preview ? fileBox(ev) : '';
         const vb = String(ev.verb || '');
@@ -1306,6 +1399,7 @@ select option{background:var(--panel);color:var(--text)}
       if (s.settings.uiScale != null) applyScale(s.settings.uiScale, false);
     }
     maybeWelcome(s); $('#openConnect').hidden = !!s.remote;
+    syncQuestions(s.questions || []);
     const box = $('#approvals');
     const regular = s.approvals || [];
     const oauth = (s.oauthApprovals || []).map((a) => ({ ...a, aid: 'oauth:' + a.id, oauthId: a.id }));

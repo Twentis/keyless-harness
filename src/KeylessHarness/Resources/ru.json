@@ -931,5 +931,9 @@
   "streaming": "печатает",
   "tool": "инструмент",
   "Prompt & tools ({0}): ~{1} + ~{2} tok (total ~{3})": "Промпт и инструменты ({0}): ~{1} + ~{2} ток (всего ~{3})",
-  "Notification sounds (approvals, polls, replies)": "Звуки уведомлений (подтверждения, опросники, ответы)"
+  "Notification sounds (approvals, polls, replies)": "Звуки уведомлений (подтверждения, опросники, ответы)",
+  "Question": "Вопрос",
+  "Other (optional)…": "Другое (необязательно)…",
+  "Send answer": "Отправить ответ",
+  "Please choose an option or enter an answer": "Выберите вариант или введите ответ"
 }

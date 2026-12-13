@@ -39,6 +39,7 @@ public sealed class MainWindow : Window, IPanelHost
     readonly Border _live;
     readonly TextBlock _liveText;
     readonly Button _liveStop;
+    readonly StackPanel _questions;
     readonly StackPanel _approvals;
     readonly WrapPanel _chips;
     readonly ContentControl _quoteHost = new() { IsVisible = false, Margin = new Thickness(12, 10, 12, 0) }; // P-4: the quote above the input
@@ -94,6 +95,7 @@ public sealed class MainWindow : Window, IPanelHost
     sealed record AcItem(string Icon, string Label, string Desc, string Tag, string Insert, int Start, int Len, bool KeepOpen);
     List<AcItem> _acItems = new();
     readonly Dictionary<string, Control> _approvalCards = new();
+    readonly Dictionary<string, Control> _questionCards = new();
     readonly DispatcherTimer _tick, _scrollTimer;
     bool _scrollPending, _scrollPosted;
     readonly MiddleScroll _middleScroll; // P-15: pan with the wheel button held, auto-scroll on a wheel click
@@ -318,6 +320,7 @@ public sealed class MainWindow : Window, IPanelHost
         liveRow.Children.Add(_liveStop);
         liveRow.Children.Add(Row(_liveSpin, _liveText));
         _live = new Border { IsVisible = false, Margin = new Thickness(24, 0, 24, 8), MaxWidth = 860, Padding = new Thickness(12, 6, 6, 6), Background = AccentBg, BorderBrush = AccentLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = liveRow };
+        _questions = new StackPanel { Spacing = 8, Margin = new Thickness(24, 0, 24, 8), MaxWidth = 860 };
         _approvals = new StackPanel { Spacing = 8, Margin = new Thickness(24, 0, 24, 8), MaxWidth = 860 };
 
         // ── composer ──
@@ -392,7 +395,7 @@ public sealed class MainWindow : Window, IPanelHost
         composer.Children.Add(_acBox);
         composer.Children.Add(box);
 
-        var bottom = new StackPanel { Children = { _live, _approvals, composer } };
+        var bottom = new StackPanel { Children = { _live, _questions, _approvals, composer } };
         var main = new DockPanel { Background = Bg };
         DockPanel.SetDock(topBar, Dock.Top); DockPanel.SetDock(_banner, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
         main.Children.Add(topBar); main.Children.Add(_banner); main.Children.Add(bottom); main.Children.Add(feedArea);
@@ -914,6 +917,7 @@ public sealed class MainWindow : Window, IPanelHost
         if (uiApprovals.Count > _lastApprovalCount) NotificationSounds.TryPlay(NotificationSounds.CueForEvent("approval", live: true, replay: false, enabled: _soundEnabled));
         _lastApprovalCount = uiApprovals.Count;
         SyncApprovals(uiApprovals);
+        SyncQuestions(s["questions"] as JsonArray ?? new JsonArray());
         RenderBanner();
         Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — Keyless Harness") : Loc.T("Keyless Harness");
 
@@ -1347,6 +1351,154 @@ public sealed class MainWindow : Window, IPanelHost
             _approvals.Children.Add(card);
         }
     }
+
+    // P-22: Interactive ask_user poll cards (single-select, multi-select, optional "Other" input, multi-question batches)
+    void SyncQuestions(JsonArray list)
+    {
+        var ids = list.Select(q => Js.Str(Js.Get(q, "qid"))).ToHashSet();
+        foreach (var gone in _questionCards.Keys.Where(k => !ids.Contains(k)).ToList())
+        {
+            _questions.Children.Remove(_questionCards[gone]);
+            _questionCards.Remove(gone);
+        }
+        foreach (var q in list)
+        {
+            var qid = Js.Str(Js.Get(q, "qid"));
+            if (qid.Length == 0 || _questionCards.ContainsKey(qid)) continue;
+            var agent = Js.Str(Js.Get(q, "agent"));
+            var items = Js.Get(q, "questions") as JsonArray;
+            if (items == null || items.Count == 0)
+            {
+                items = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["id"] = "q1",
+                        ["prompt"] = Js.Str(Js.Get(q, "text")),
+                        ["options"] = Js.Get(q, "options")?.DeepClone() ?? new JsonArray(),
+                        ["multiSelect"] = Js.Truthy(Js.Get(q, "multiSelect")),
+                        ["allowOther"] = !((q as JsonObject)?.ContainsKey("allowOther") == true) || Js.Truthy(Js.Get(q, "allowOther")),
+                    }
+                };
+            }
+
+            var sp = new StackPanel { Spacing = 8 };
+            var hdr = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+            hdr.Children.Add(T("Question", 11.5, Accent, FontWeight.SemiBold));
+            if (agent.Length > 0) hdr.Children.Add(Raw(agent, 11, Text3));
+            sp.Children.Add(hdr);
+
+            var collectors = new List<Func<JsonObject>>();
+            bool singleInstant = items.Count == 1 && !Js.Truthy(Js.Get(items[0], "multiSelect"));
+
+            foreach (var it in items.OfType<JsonObject>())
+            {
+                var id = Js.Str(it["id"], "q1");
+                var prompt = Js.Str(it["prompt"]);
+                var multi = Js.Truthy(it["multiSelect"]);
+                var allowOther = !it.ContainsKey("allowOther") || Js.Truthy(it["allowOther"]);
+                var opts = (it["options"] as JsonArray)?.Select(x => Js.Str(x)).Where(x => x.Length > 0).ToList() ?? new List<string>();
+
+                var qBox = new StackPanel { Spacing = 5 };
+                if (prompt.Length > 0) qBox.Children.Add(Raw(prompt, 13.5, Text, FontWeight.Medium, wrap: true));
+
+                var selected = new HashSet<string>(StringComparer.Ordinal);
+                var optBtns = new List<(string opt, Button btn)>();
+                TextBox otherBox = null;
+
+                void RefreshOptStyles()
+                {
+                    foreach (var (o, b) in optBtns)
+                    {
+                        b.Classes.Clear();
+                        b.Classes.Add(selected.Contains(o) ? "primary" : "btn");
+                    }
+                }
+
+                if (opts.Count > 0)
+                {
+                    var wrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                    foreach (var opt in opts)
+                    {
+                        var o = opt;
+                        Button b = null;
+                        b = Btn(o, () =>
+                        {
+                            if (multi)
+                            {
+                                if (!selected.Remove(o)) selected.Add(o);
+                                RefreshOptStyles();
+                            }
+                            else
+                            {
+                                selected.Clear();
+                                selected.Add(o);
+                                RefreshOptStyles();
+                                if (singleInstant && (otherBox == null || string.IsNullOrWhiteSpace(otherBox.Text)))
+                                    SubmitQuestion(qid, collectors);
+                            }
+                        });
+                        b.Tag = Loc.RawTag;
+                        b.Margin = new Thickness(0, 0, 6, 6);
+                        optBtns.Add((o, b));
+                        wrap.Children.Add(b);
+                    }
+                    qBox.Children.Add(wrap);
+                }
+
+                if (allowOther)
+                {
+                    var ph = Js.Str(it["placeholder"]);
+                    otherBox = new TextBox
+                    {
+                        Watermark = ph.Length > 0 ? ph : Loc.T("Other (optional)…"),
+                        FontSize = 12.5,
+                    };
+                    otherBox.KeyDown += (_, e) =>
+                    {
+                        if (e.Key == Key.Enter && items.Count == 1)
+                        {
+                            e.Handled = true;
+                            SubmitQuestion(qid, collectors);
+                        }
+                    };
+                    qBox.Children.Add(otherBox);
+                }
+
+                collectors.Add(() => new JsonObject
+                {
+                    ["id"] = id,
+                    ["selected"] = Js.StrArr(selected),
+                    ["other"] = (otherBox?.Text ?? "").Trim(),
+                });
+                sp.Children.Add(qBox);
+            }
+
+            var actions = Row(
+                Btn("Send answer", () => SubmitQuestion(qid, collectors), "primary"),
+                Btn("Dismiss", () => SafeAsync(async () =>
+                {
+                    var (ok, err) = await Core.Get(() => _app.DismissQuestion(qid, "dismissed"));
+                    if (!ok && err != null) Toast(err);
+                })));
+            sp.Children.Add(actions);
+
+            var card = Card(sp, AccentBg, AccentLine, 14, 12);
+            Loc.Walk(card);
+            _questionCards[qid] = card;
+            _questions.Children.Add(card);
+        }
+    }
+
+    void SubmitQuestion(string qid, List<Func<JsonObject>> collectors) => SafeAsync(async () =>
+    {
+        var arr = new JsonArray();
+        foreach (var c in collectors) arr.Add(c());
+        var payload = new JsonObject { ["qid"] = qid, ["answers"] = arr };
+        var (ok, err, _) = await Core.Get(() => _app.AnswerQuestion(qid, payload));
+        if (!ok && err != null) Toast(err);
+    });
+
 
     // ───────────── composer ─────────────
     void OnInputKey(object sender, KeyEventArgs e)
