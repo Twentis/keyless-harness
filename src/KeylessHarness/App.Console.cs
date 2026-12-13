@@ -222,7 +222,7 @@ public partial class App
                             $"{gray("Header:")}        Authorization: Bearer {S_(ev["bearer"])}" });
                     lines.AddRange(new[] { "", red("🔒 The address and the token give full access to your PC. Never show them to anyone."),
                         gray("Your AI agent's settings → add a custom MCP server (Streamable HTTP)"),
-                        gray("Then tell the agent: \"Connect to keyless and listen to me.\""),
+                        gray("Then tell the agent: \"Connect to keyless and listen to me\" (or pick its /listen prompt)."),
                         gray("Initial prompt for the agent instructions: /prompt or the button in the web UI.") });
                     Out("\n" + Box(lines, green, bold(green("Connection"))));
                     break;

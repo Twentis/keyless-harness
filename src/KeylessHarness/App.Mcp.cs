@@ -263,7 +263,7 @@ public partial class App
                         result = new JsonObject
                         {
                             ["protocolVersion"] = requested != null && SupportedProtocols.Contains(requested) ? requested : SupportedProtocols[0],
-                            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = true } },
+                            ["capabilities"] = new JsonObject { ["tools"] = new JsonObject { ["listChanged"] = true }, ["prompts"] = new JsonObject { ["listChanged"] = false } },
                             ["serverInfo"] = new JsonObject { ["name"] = "keyless", ["title"] = "keyless — PC access", ["version"] = Version },
                             ["instructions"] = AGENT_PROMPT + CodeModePromptNote(),
                         };
@@ -277,9 +277,13 @@ public partial class App
                 case "tools/call": result = await CallTool(Js.StrOrNull(p?["name"]), p?["arguments"], ctx); break;
                 case "resources/list": result = new JsonObject { ["resources"] = new JsonArray() }; break;
                 case "resources/templates/list": result = new JsonObject { ["resourceTemplates"] = new JsonArray() }; break;
-                // No prompts: the usage guide travels only in `initialize` and get_instructions, never as a "user" message
-                case "prompts/list": result = new JsonObject { ["prompts"] = new JsonArray() }; break;
-                case "prompts/get": return isNotification ? null : RpcError(id, -32602, "Unknown prompt");
+                // One prompt only, which the person picks by hand in their client (/listen): it starts the listening loop.
+                // The usage guide itself still travels only in `initialize` and get_instructions, never as a "user" message.
+                case "prompts/list": result = new JsonObject { ["prompts"] = new JsonArray { ListenPromptInfo() } }; break;
+                case "prompts/get":
+                    if (Js.StrOrNull(p?["name"]) != LISTEN_PROMPT) return isNotification ? null : RpcError(id, -32602, "Unknown prompt");
+                    result = ListenPrompt();
+                    break;
                 default:
                     if (isNotification) return null;
                     return RpcError(id, -32601, $"Method not found: {method}");
@@ -291,4 +295,28 @@ public partial class App
             return isNotification ? null : RpcError(id, -32603, e.Message);
         }
     }
+
+    public const string LISTEN_PROMPT = "listen";
+
+    static JsonObject ListenPromptInfo() => new()
+    {
+        ["name"] = LISTEN_PROMPT,
+        ["title"] = "Listen to the keyless window",
+        ["description"] = "Connect to keyless and wait for messages from the keyless window until /stop.",
+    };
+
+    /// <summary>The text of /listen: what the person would otherwise type by hand. Only a request to start the loop;
+    /// the rules of the loop stay in the guide from `initialize`.</summary>
+    static JsonObject ListenPrompt() => new()
+    {
+        ["description"] = "Listen to the keyless window",
+        ["messages"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["role"] = "user",
+                ["content"] = new JsonObject { ["type"] = "text", ["text"] = "Connect to keyless and listen to me: call wait_for_user_message now and keep listening as the keyless guide says, until I write /stop." },
+            },
+        },
+    };
 }

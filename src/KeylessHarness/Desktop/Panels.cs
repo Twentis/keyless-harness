@@ -130,7 +130,7 @@ public static class Panels
         body.Children.Add(CopyRow("Server URL", baseV, () => Js.Str(snap?["mcpBase"])));
         body.Children.Add(CopyRow("Bearer token", tokV, () => Js.Str(snap?["bearer"]), eye));
         body.Children.Add(CopyRow("Single link (token inside)", urlV, () => Js.Str(snap?["mcpUrl"])));
-        body.Children.Add(T("Then paste the agent prompt into the agent's instructions and tell it: “Connect to keyless and listen to me.” Anyone with the token controls this PC — keep it private.", 11.5, Text3, wrap: true));
+        body.Children.Add(T("Then paste the agent prompt into the agent's instructions and tell it: “Connect to keyless and listen to me”, or pick the /listen prompt in its client. Anyone with the token controls this PC — keep it private.", 11.5, Text3, wrap: true));
 
         // ── team: several agents in one chat, each with its own link ──
         body.Children.Add(Section("Team — several agents in one chat"));

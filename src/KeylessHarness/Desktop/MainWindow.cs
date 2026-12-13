@@ -864,7 +864,7 @@ public sealed class MainWindow : Window, IPanelHost
         {
             "Configure a tunnel (ngrok token, Cloudflare, Tailscale or Auto) in Settings.",
             "In your AI agent's settings add a custom MCP server with the details from “Connect an agent”.",
-            "Paste the agent prompt into its instructions and say “Connect to keyless and listen to me”. Then write here.",
+            "Paste the agent prompt into its instructions and say “Connect to keyless and listen to me” (or pick the /listen prompt). Then write here.",
         };
         for (int i = 0; i < lines.Length; i++)
         {

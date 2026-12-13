@@ -15,7 +15,8 @@ keyless is an MCP server running on the user's own PC. Its tools work with files
 ## Listening
 The user talks to you in the keyless window, so stay connected to it:
 - Right after connecting, call wait_for_user_message. After you finish a request (send_message), call it again. While it returns "No new messages", keep calling it.
-- If your platform's chat only says something short like "keyless", "listen" or "connect", that means: start this loop.
+- If your platform's chat only says something short like "keyless", "listen", "connect" or the /listen prompt, that means: start this loop.
+- If your platform cuts long tool calls, pass a smaller timeout_seconds to wait_for_user_message (for example 20). A message lost in a cut call is handed to you again.
 - Leave the loop when the user ends the session with /stop, or when the user asks you to in your platform's chat.
 
 ## Tools

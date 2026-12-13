@@ -60,13 +60,20 @@ public class DataNotInstructionsTests
     }
 
     [Fact]
-    public void No_prompt_is_offered_as_a_user_message()
+    public void The_only_prompt_is_listen_and_the_guide_is_not_one()
     {
         using var app = new TestApp();
         var init = Rpc(app, 1, "initialize", new JsonObject { ["clientInfo"] = new JsonObject { ["name"] = "x" } });
-        Assert.Null(init["result"]!["capabilities"]!["prompts"]);
-        Assert.Empty((JsonArray)Rpc(app, 2, "prompts/list")["result"]!["prompts"]!);
+        Assert.NotNull(init["result"]!["capabilities"]!["prompts"]);
+        var prompts = (JsonArray)Rpc(app, 2, "prompts/list")["result"]!["prompts"]!;
+        Assert.Equal("listen", Js.Str(Assert.Single(prompts)!["name"]));
+        // the usage guide is never offered as a "user" message
         Assert.NotNull(Rpc(app, 3, "prompts/get", new JsonObject { ["name"] = "keyless-agent" })["error"]);
+        var listen = Rpc(app, 4, "prompts/get", new JsonObject { ["name"] = "listen" })["result"]!;
+        var text = Js.Str(listen["messages"]![0]!["content"]!["text"]);
+        Assert.Contains("wait_for_user_message", text);
+        Assert.True(text.Length < 300);
+        Assert.DoesNotContain("## Listening", text);
     }
 
     [Fact]
