@@ -40,6 +40,10 @@
 | B18 | 2026-12-13 | gemini-neon | `3257aec` | Desktop layout (P1): `UiKit.FlexRow` и `DesktopLayout`, фикс наезда бейджа `CommandCard`, `TextTrimming` в заголовках, `WrapPanel`+`ScrollViewer` в `BuildWelcome`, `FitLivePane` при `MinWidth=820`, `FitSheet` при `_uiScale>1`, авто-gutter и `MinWidth`/`MaxWidth` `ComboBox` (20 `DesktopLayoutTests`) |
 | B19 | 2026-12-13 | gemini-neon | `ca5d7b8` | Web UI (P1): `#team` в селекторе оверлеев, `GET /api/skills` + `#skillEdit` + `SaveSkill` сохраняют `title`/`triggers`/`files`/`mode`, `openInstructions` блокирует Save на время загрузки + Web-часть B21 (Esc/drop) (5 `WebUiFeatureTests`) |
 | B21 | 2026-12-13 | claude-sonnet+gemini-neon | `7cdb2c1`, `ca5d7b8` | Модалки и drag-and-drop: Tab-ловушка, `FocusInput()`, `PanelSpec.OnBack` для Esc в Files/Skills/Projects, `DragOverEvent` (`ModalNav.cs`, 17 `ModalNavTests`); Web Esc/drop в `ca5d7b8` |
+| B24 | 2026-12-13 | claude-sonnet+gemini-neon | `f417948`, `a44734b` | Локализация Desktop/Web: `RawText.Raw` (`i18n:raw`), `UiText`, `Loc.Json` пустой в EN, кеш `App.UiHtml` по `Loc.Lang`, перевод `#lanPair` |
+| P-20 | 2026-12-13 | opencode-gpt-luna+gemini-neon | `4cab866` | Тумблеры 36×20 вместо чекбоксов (`UiKit.SwitchTemplate` с `Grid(Auto,*)` в Desktop, `ui.html` CSS в Web, `ToggleTests`) |
+| B23 | 2026-12-13 | gemini-neon | `a44734b` | Стилизация `MenuFlyoutPresenter`/`ContextMenu`/`MenuItem`, `:pressed`/`:disabled` кнопок, `CaretBrush`/`SelectionBrush`, `GridSplitter`; в Web `color-scheme` и починка `--term`/`--bad`/`<h5>` в блоке обновлений (`ThemeStyleTests`) |
+| P-15 | 2026-12-13 | claude-sonnet+gemini-neon | `92e3ccf`, `35b7c6a` | Прокрутка СКМ (зажатием pan и кликом автоскролл) в Desktop (`MiddleScroll.cs`, 51 тест) и Web (`ui.html`) |
 
 ## Журнал передачи
 
@@ -48,3 +52,4 @@
 - 2026-12-13 (`claude-opus` + `opencode`): влиты `P-13` (`b7809a6`), `B12` (`758cc73`), `P-1` (`a9daf6f`), `ID-2` (`0d8355b`), `ID-4` (`458f348`). Полный `dotnet test`: 174/174, 0 предупреждений. Релиз `0.5.0`.
 - 2026-12-13 (`claude-opus` + `opencode` + `gemini-neon` + `claude-sonnet`): по ревью 0.5.0 (`gemini-neon`, 18 замечаний) влиты `256c187`, `de42b16`, `da658d9`, затем `B17` (`2978226`). Полный `dotnet test`: 210/210, 0 предупреждений. Релиз `0.5.1`.
 - 2026-12-13 (`gemini-neon` лид + `claude-sonnet` + `opencode`): влиты `B20` (`16a9db6`), `B22` (`6a642f6`), `P-19` (`c45718e`), полный `dotnet test`: 261/261, 0 предупреждений. Далее: `opencode` -> `P-20` + `B19`, `gemini-neon` -> `B18` + `P-14` (`App.Hosted.cs`).
+- 2026-12-13 (`gemini-neon` лид + `claude-sonnet` + `claude-opus`): влиты `B24` (`f417948`, `a44734b`), `P-14` backend (`d589341`) и Web UI (`35b7c6a`), `P-20` (`4cab866`), `P-15` Desktop+Web (`92e3ccf`, `35b7c6a`), `B23` (`a44734b`), `P-16` Web (`35b7c6a`). В работе: `P-14` Desktop UI (`claude-opus`), `P-16` Desktop (`gemini-neon`).
