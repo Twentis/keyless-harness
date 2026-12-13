@@ -25,6 +25,8 @@ public class ScrollbarTests
         Assert.Contains("app.Resources[\"ScrollBarThumbFillPointerOver\"] = Text3;", ui);
         Assert.Contains("app.Resources[\"ScrollBarThumbFillPressed\"] = Text2;", ui);
         Assert.Contains("app.Resources[\"ScrollBarTrackFillPointerOver\"] = Hover;", ui);
+        Assert.Contains("app.Resources[\"ScrollBarTrackBorderThemeThickness\"] = 0.0;", ui);
+        Assert.DoesNotContain("app.Resources[\"ScrollBarTrackBorderThemeThickness\"] = new Thickness(", ui);
         Assert.Contains("TransformOperations.Parse(\"scaleX(1)\")", ui);
         Assert.Contains("TransformOperations.Parse(\"scaleY(1)\")", ui);
         Assert.Contains("x.OfType<ScrollBar>().Template().OfType<Thumb>(), (TemplatedControl.CornerRadiusProperty, new CornerRadius(4))", ui);

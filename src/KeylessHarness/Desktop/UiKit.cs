@@ -601,7 +601,7 @@ public static class UiKit
         app.Resources["ScrollBarTrackFillPointerOver"] = Hover;
         app.Resources["ScrollBarTrackStroke"] = Brushes.Transparent;
         app.Resources["ScrollBarTrackStrokePointerOver"] = Brushes.Transparent;
-        app.Resources["ScrollBarTrackBorderThemeThickness"] = new Thickness(0);
+        app.Resources["ScrollBarTrackBorderThemeThickness"] = 0.0;
         // Fluent shrinks the thumb to a hairline until the pointer is over the bar; keep one calm width
         app.Resources["VerticalSmallScrollThumbScaleTransform"] = TransformOperations.Parse("scaleX(1)");
         app.Resources["HorizontalSmallScrollThumbScaleTransform"] = TransformOperations.Parse("scaleY(1)");
