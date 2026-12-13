@@ -1575,6 +1575,34 @@
           "action"
         ]
       }
+    },
+    {
+      "name": "web_search",
+      "description": "Search the public web through Keyless Harness (obeys the configured P-13 proxy). Works zero-key via DuckDuckGo by default, or uses Tavily/Brave/Serper/SearXNG when configured.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search query"
+          },
+          "limit": {
+            "type": "number",
+            "description": "Maximum results to return (1..15, default 6)"
+          },
+          "provider": {
+            "type": "string",
+            "description": "Optional provider: auto (default), duckduckgo, tavily, brave, serper, searxng"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "description": "Request timeout in seconds (5..60, default 20)"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
     }
   ]
 }

@@ -44,6 +44,7 @@ public partial class App
             ["log_search"] = ToolLogSearch,
             ["fetch_url"] = ToolFetchUrl,
             ["http_request"] = ToolHttpRequest,
+            ["web_search"] = ToolWebSearch,
             ["download_file"] = ToolDownloadFile,
             ["share_file"] = ToolShareFile,
             ["show_html"] = ToolShowHtml,
