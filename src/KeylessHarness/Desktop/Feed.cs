@@ -9,6 +9,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Threading;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
 
@@ -23,6 +24,10 @@ public sealed class CommandCard
     readonly Border _badge;
     readonly TextBlock _badgeText;
     readonly StringBuilder _buf = new();
+    internal const int FlushIntervalMs = 60;
+    readonly DispatcherTimer _flushTimer;
+    bool _dirty;
+    long _lastFlushMs;
 
     public CommandCard(string command, string cwd, string agent = null, IBrush agentColor = null)
     {
@@ -52,7 +57,10 @@ public sealed class CommandCard
         if (!string.IsNullOrEmpty(agent)) cwd = $"{agent} · {cwd}";
         if (!string.IsNullOrEmpty(cwd)) { var c = T(cwd, 11, Text3); c.FontFamily = Mono; c.Margin = new Thickness(18, 2, 0, 0); body.Children.Add(c); }
         body.Children.Add(_scroll);
+        _flushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FlushIntervalMs) };
+        _flushTimer.Tick += (_, _) => Safe(FlushOutput);
         Root = Card(body, Code, Edge, 12, 8);
+        Root.DetachedFromVisualTree += (_, _) => _flushTimer.Stop();
     }
 
     static readonly Regex Ansi = new(@"\x1B(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07]*\x07|[@-Z\\-_])", RegexOptions.Compiled);
@@ -63,13 +71,30 @@ public sealed class CommandCard
         if (string.IsNullOrEmpty(chunk)) return;
         _buf.Append(StripAnsi(chunk));
         if (_buf.Length > 30_000) _buf.Remove(0, _buf.Length - 24_000);
-        _out.Text = _buf.ToString().TrimEnd('\r', '\n');
-        _scroll.IsVisible = _out.Text.Length > 0;
-        _scroll.ScrollToEnd();
+        _dirty = true;
+        var now = Environment.TickCount64;
+        if (!_scroll.IsVisible || now - _lastFlushMs >= FlushIntervalMs) FlushOutput();
+        else if (!_flushTimer.IsEnabled) _flushTimer.Start();
     }
+
+    /// <summary>Applies buffered output to the TextBlock at most once per FlushIntervalMs (or immediately on Finish).</summary>
+    public void FlushOutput()
+    {
+        _flushTimer.Stop();
+        if (!_dirty) return;
+        _dirty = false;
+        _lastFlushMs = Environment.TickCount64;
+        var text = _buf.ToString().TrimEnd('\r', '\n');
+        _out.Text = text;
+        _scroll.IsVisible = text.Length > 0;
+        if (_scroll.IsVisible) _scroll.ScrollToEnd();
+    }
+
+    public void Stop() => _flushTimer.Stop();
 
     public void Finish(int code, string secs, bool killed)
     {
+        FlushOutput();
         var ok = code == 0 && !killed;
         _badgeText.Text = (ok ? Loc.F("✓ exit 0 · {0} s", secs) : Loc.F("✗ exit {0}", code) + (killed ? " · " + Loc.T("timeout") : "") + Loc.F(" · {0} s", secs));
         _badgeText.Foreground = ok ? Green : Red;

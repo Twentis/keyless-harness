@@ -50,6 +50,10 @@ public sealed class TypedView
     TextBlock _cur;
     readonly List<(string t, IBrush fg, bool it, bool b)> _segs = new();
     bool _caretOn = true;
+    bool _attached, _visible = true, _stopped, _scrollPosted;
+
+    internal static bool ShouldBlink(bool stopped, bool attached, bool visible, bool isTyping, bool idleCaret) =>
+        !stopped && attached && visible && (isTyping || idleCaret);
 
     public TypedView(bool wrap, bool gutter, int maxLines = 3000, bool idleCaret = false, double fontSize = 12.5)
     {
@@ -65,10 +69,52 @@ public sealed class TypedView
         _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
         _timer.Tick += (_, _) => Safe(Tick);
         _blink = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(530) };
-        _blink.Tick += (_, _) => Safe(() => { _caretOn = !_caretOn; if (_cur != null && (IsTyping || _idleCaret)) Render(); });
-        _blink.Start();
-        _scroll.DetachedFromVisualTree += (_, _) => { _timer.Stop(); _blink.Stop(); };
-        _scroll.AttachedToVisualTree += (_, _) => { _blink.Start(); if (_active != null || _q.Count > 0) _timer.Start(); };
+        _blink.Tick += (_, _) => Safe(() =>
+        {
+            if (!ShouldBlink(_stopped, _attached, _visible, IsTyping, _idleCaret) || !_scroll.IsEffectivelyVisible)
+            {
+                _blink.Stop();
+                return;
+            }
+            _caretOn = !_caretOn;
+            if (_cur != null) Render();
+        });
+        _scroll.PropertyChanged += (_, e) => { if (e.Property == Visual.IsVisibleProperty) SyncBlink(); };
+        _scroll.DetachedFromVisualTree += (_, _) => { _attached = false; _timer.Stop(); _blink.Stop(); };
+        _scroll.AttachedToVisualTree += (_, _) =>
+        {
+            _attached = true;
+            SyncBlink();
+            if (!_stopped && (_active != null || _q.Count > 0)) _timer.Start();
+        };
+    }
+
+    /// <summary>Stops blinking when this tab or the live pane is hidden; resumes when visible again.</summary>
+    public void SetVisible(bool visible)
+    {
+        if (_visible == visible) return;
+        _visible = visible;
+        SyncBlink();
+    }
+
+    public void Stop()
+    {
+        _stopped = true;
+        _timer.Stop();
+        _blink.Stop();
+    }
+
+    void SyncBlink()
+    {
+        var want = ShouldBlink(_stopped, _attached, _visible, IsTyping, _idleCaret) && _scroll.IsEffectivelyVisible;
+        if (want)
+        {
+            if (!_blink.IsEnabled) { _caretOn = true; _blink.Start(); if (_cur != null) Render(); }
+        }
+        else if (_blink.IsEnabled)
+        {
+            _blink.Stop();
+        }
     }
 
     // ── queueing ──
@@ -131,7 +177,7 @@ public sealed class TypedView
 
     void Kick()
     {
-        if (_suspend > 0) return;
+        if (_stopped || _suspend > 0) return;
         if (!Animate) { Pump(int.MaxValue); return; }
         if (!_timer.IsEnabled) _timer.Start();
         SetTyping(true);
@@ -172,7 +218,11 @@ public sealed class TypedView
         var done = _active == null && _q.Count == 0;
         if (done) { _timer.Stop(); _pending = 0; SetTyping(false); }
         if (changed || done) Render();
-        if (follow && changed) Dispatcher.UIThread.Post(() => _scroll.ScrollToEnd(), DispatcherPriority.Background);
+        if (follow && changed && !_scrollPosted)
+        {
+            _scrollPosted = true;
+            Dispatcher.UIThread.Post(() => { _scrollPosted = false; _scroll.ScrollToEnd(); }, DispatcherPriority.Background);
+        }
     }
 
     bool NearBottom() => _scroll.Offset.Y >= _scroll.Extent.Height - _scroll.Viewport.Height - 60;
@@ -227,6 +277,7 @@ public sealed class TypedView
         if (IsTyping == on) return;
         IsTyping = on;
         _caretOn = true;
+        SyncBlink();
         try { TypingChanged?.Invoke(on); } catch { }
     }
 }
@@ -245,5 +296,6 @@ public sealed class LiveWindow : Window
         Icon = UiKit.WindowIcon;
         Content = pane.Root;
         pane.OnClose = Close;
+        Closed += (_, _) => pane.Stop();
     }
 }

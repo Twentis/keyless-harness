@@ -50,7 +50,7 @@ public sealed class LivePane
     readonly TextBlock _stateText;
     readonly Ellipse _stateDot;
     readonly StackPanel _banners = new() { Spacing = 6 };
-    bool _loading;
+    bool _loading, _paneVisible = true, _attached, _stopped;
 
     public LivePane(bool detached = false)
     {
@@ -112,13 +112,62 @@ public sealed class LivePane
         foreach (var c in new Control[] { head, bannerHost, tabBar }) { DockPanel.SetDock(c, Dock.Top); dock.Children.Add(c); }
         dock.Children.Add(body);
         Root = new Border { Background = Side, BorderBrush = Edge, BorderThickness = new Thickness(detached ? 0 : 1, 0, 0, 0), Child = dock };
-        Select(STREAM);
-        ShowFileHeader(null);
         _clock = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _clock.Tick += (_, _) => Safe(TickClock);
-        _clock.Start();
-        Root.DetachedFromVisualTree += (_, _) => _clock.Stop();
-        Root.AttachedToVisualTree += (_, _) => _clock.Start();
+        Select(STREAM);
+        ShowFileHeader(null);
+        Root.DetachedFromVisualTree += (_, _) =>
+        {
+            _attached = false;
+            _clock.Stop();
+            foreach (var t in _terms) { t.Poll?.Stop(); t.Poll = null; }
+        };
+        Root.AttachedToVisualTree += (_, _) =>
+        {
+            if (_stopped) return;
+            _attached = true;
+            SyncVisibility();
+        };
+    }
+
+    /// <summary>Updates visibility of this live pane so hidden tabs and hidden panes pause blink/clock timers.</summary>
+    public void SetVisible(bool visible)
+    {
+        if (_paneVisible == visible) return;
+        _paneVisible = visible;
+        SyncVisibility();
+    }
+
+    void SyncVisibility()
+    {
+        _stream.SetVisible(_paneVisible && _tab == STREAM);
+        _code.SetVisible(_paneVisible && _tab == CODE);
+        foreach (var t in _terms) t.View.SetVisible(_paneVisible && _tab == TERM && t == _activeTerm);
+        SyncClock();
+    }
+
+    void SyncClock()
+    {
+        if (_clock == null) return;
+        var want = !_stopped && _attached && _paneVisible && _terms.Any(x => x.Running);
+        if (want) { if (!_clock.IsEnabled) _clock.Start(); }
+        else if (_clock.IsEnabled) _clock.Stop();
+    }
+
+    /// <summary>Stops every timer in this pane (blink, typing, clock and background-job Term.Poll) when the window closes.</summary>
+    public void Stop()
+    {
+        if (_stopped) return;
+        _stopped = true;
+        _clock.Stop();
+        _stream.Stop();
+        _code.Stop();
+        foreach (var t in _terms)
+        {
+            t.Poll?.Stop();
+            t.Poll = null;
+            t.View.Stop();
+        }
     }
 
     Flyout OptionsMenu()
@@ -153,6 +202,7 @@ public sealed class LivePane
         for (int k = 0; k < NTABS; k++) { _views[k].IsVisible = k == i; _tabs[k].Classes.Set("active", k == i); }
         _badges[i].IsVisible = false;
         if (_pendingTab == i) _pendingTab = -1;
+        SyncVisibility();
     }
 
     /// <summary>Something happened in a tab: bring it to the front, unless the visible tab is still typing.</summary>
@@ -263,7 +313,7 @@ public sealed class LivePane
         {
             _stream.Clear(); _code.Clear(); _any = false; _outOpen = _outNl = false;
             _files.Clear(); _fileTabs.Children.Clear(); _shownPath = null; ShowFileHeader(null);
-            foreach (var t in _terms) t.Poll?.Stop();
+            foreach (var t in _terms) { t.Poll?.Stop(); t.Poll = null; t.View.Stop(); }
             _terms.Clear(); _termTabs.Children.Clear(); _termBody.Child = null; _activeTerm = null; ShowTermHeader();
             _teamChat.Children.Clear();
             _web.Children.Clear(); _plan = null; _planDone = 0; RenderPlan(); _thoughts.Children.Clear();
@@ -275,6 +325,7 @@ public sealed class LivePane
             // after a replay, show the tab of the last thing the agent did
             var last = list.LastOrDefault(e => TabOf(e) >= 0);
             if (last != null) Select(TabOf(last));
+            SyncVisibility();
         }
         finally { _loading = false; }
     }
@@ -579,7 +630,7 @@ public sealed class LivePane
         {
             var old = _terms.FirstOrDefault(x => !x.Running && x != t);
             if (old == null) break;
-            old.Poll?.Stop();
+            old.Poll?.Stop(); old.Poll = null; old.View.Stop();
             _terms.Remove(old); _termTabs.Children.Remove(old.Tab);
         }
         ShowTerm(t);
@@ -593,6 +644,7 @@ public sealed class LivePane
         _termBody.Child = t.View.Root;
         foreach (var x in _terms) x.Tab.Classes.Set("active", x == t);
         ShowTermHeader();
+        SyncVisibility();
     }
 
     void ShowTermHeader()
@@ -644,10 +696,11 @@ public sealed class LivePane
         if (!t.Running) return;
         t.Running = false; t.Status = status; t.StatusColor = color;
         t.Dot.Fill = color; t.Dot.Opacity = 1;
-        t.Poll?.Stop();
+        t.Poll?.Stop(); t.Poll = null;
         t.View.Line(); t.View.Text((ok ? "✓ " : "✗ ") + status, color);
         if (t == _activeTerm) ShowTermHeader();
         UpdateState();
+        SyncClock();
     }
 
     void TermEnd(JsonObject ev)
@@ -682,7 +735,8 @@ public sealed class LivePane
     // a background job's output is not sent as events: read it once a second while it runs
     void StartPoll(Term t, string jid)
     {
-        if (Host.JobOutput == null) return;
+        if (_stopped || Host.JobOutput == null) return;
+        t.Poll?.Stop();
         t.Poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         t.Poll.Tick += (_, _) => PollOnce(t, jid, null);
         t.Poll.Start();
@@ -691,7 +745,7 @@ public sealed class LivePane
 
     void PollOnce(Term t, string jid, Action then)
     {
-        if (Host.JobOutput == null) { then?.Invoke(); return; }
+        if (_stopped || Host.JobOutput == null) { then?.Invoke(); return; }
         if (t.Polling && then == null) return;
         t.Polling = true;
         SafeAsync(async () =>
@@ -699,7 +753,8 @@ public sealed class LivePane
             try
             {
                 var (output, running, exit, found) = await Host.JobOutput(jid);
-                if (!found) { t.Poll?.Stop(); if (_loading || then == null) Finish(t, Loc.T("finished"), Text3, true); then?.Invoke(); return; }
+                if (_stopped) return;
+                if (!found) { t.Poll?.Stop(); t.Poll = null; if (_loading || then == null) Finish(t, Loc.T("finished"), Text3, true); then?.Invoke(); return; }
                 output ??= "";
                 if (output.Length > t.JobLen) Out(t, output[t.JobLen..]);
                 t.JobLen = output.Length;

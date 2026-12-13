@@ -90,7 +90,8 @@ public sealed class MainWindow : Window, IPanelHost
     sealed record AcItem(string Icon, string Label, string Desc, string Tag, string Insert, int Start, int Len, bool KeepOpen);
     List<AcItem> _acItems = new();
     readonly Dictionary<string, Control> _approvalCards = new();
-    readonly DispatcherTimer _tick;
+    readonly DispatcherTimer _tick, _scrollTimer;
+    bool _scrollPending, _scrollPosted;
     CancellationTokenSource _toastCts;
 
     // live pane ("what the agent is writing"), status bar
@@ -480,6 +481,15 @@ public sealed class MainWindow : Window, IPanelHost
         });
         _tick.Start();
 
+        _scrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _scrollTimer.Tick += (_, _) => Safe(() =>
+        {
+            _scrollTimer.Stop();
+            if (!_scrollPending) return;
+            _scrollPending = false;
+            if (IsNearFeedBottom()) PostFeedScrollToEnd();
+        });
+
         _app.OnUiEvent += OnEvent;
         _app.OnUiHistory += OnHistory;
         _app.OnUiState += OnState;
@@ -488,6 +498,11 @@ public sealed class MainWindow : Window, IPanelHost
         Closed += (_, _) =>
         {
             _tick.Stop();
+            _scrollTimer.Stop();
+            _skillTimer.Stop();
+            _acTimer.Stop();
+            foreach (var c in _commands.Values) c.Stop();
+            foreach (var p in _panes.ToList()) p.Stop();
             try { _liveWin?.Close(); } catch { }
             _app.OnUiEvent -= OnEvent; _app.OnUiHistory -= OnHistory; _app.OnUiState -= OnState; _app.OnFocusWindow -= OnFocus;
         };
@@ -514,6 +529,7 @@ public sealed class MainWindow : Window, IPanelHost
 
     void Replay(List<JsonObject> list)
     {
+        foreach (var c in _commands.Values) c.Stop();
         _feed.Children.Clear(); _items.Clear(); _commands.Clear(); _thoughts.Clear();
         foreach (var ev in list.Skip(Math.Max(0, list.Count - REPLAY_MAX))) Append(ev, false, true);
         _liveRecent.Clear();
@@ -588,10 +604,27 @@ public sealed class MainWindow : Window, IPanelHost
         _feedScroll.IsVisible = any;
     }
 
+    bool IsNearFeedBottom() => _feedScroll.Offset.Y >= _feedScroll.Extent.Height - _feedScroll.Viewport.Height - 120;
+
+    void PostFeedScrollToEnd()
+    {
+        if (_scrollPosted) return;
+        _scrollPosted = true;
+        Dispatcher.UIThread.Post(() => { _scrollPosted = false; _feedScroll.ScrollToEnd(); }, DispatcherPriority.Background);
+    }
+
     void ScrollToEnd(bool force)
     {
-        var nearBottom = _feedScroll.Offset.Y >= _feedScroll.Extent.Height - _feedScroll.Viewport.Height - 120;
-        if (force || nearBottom) Dispatcher.UIThread.Post(() => _feedScroll.ScrollToEnd(), DispatcherPriority.Background);
+        if (force)
+        {
+            _scrollTimer.Stop();
+            _scrollPending = false;
+            PostFeedScrollToEnd();
+            return;
+        }
+        if (!IsNearFeedBottom()) return;
+        _scrollPending = true;
+        if (!_scrollTimer.IsEnabled) _scrollTimer.Start();
     }
 
     void SetScale(double scale, bool persist)
@@ -1544,6 +1577,7 @@ public sealed class MainWindow : Window, IPanelHost
         _liveOn = on;
         var docked = on && _liveWin == null;
         _livePane.Root.IsVisible = docked;
+        _livePane.SetVisible(docked);
         _splitter.IsVisible = docked;
         _liveCol.Width = new GridLength(docked ? _liveWidth : 0);
         if (on && _liveWin != null) _liveWin.Activate();
@@ -1557,7 +1591,7 @@ public sealed class MainWindow : Window, IPanelHost
         var pane = NewPane(true);
         pane.Load(_liveRecent);
         _liveWin = new LiveWindow(pane);
-        _liveWin.Closed += (_, _) => Safe(() => { _panes.Remove(pane); _liveWin = null; SetLive(_liveOn, false); });
+        _liveWin.Closed += (_, _) => Safe(() => { pane.Stop(); _panes.Remove(pane); _liveWin = null; SetLive(_liveOn, false); });
         _liveWin.Show();
         SetLive(true, false);
     }
