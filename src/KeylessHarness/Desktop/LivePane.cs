@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
+using static KeylessHarness.Desktop.RawText;
 
 namespace KeylessHarness.Desktop;
 
@@ -281,7 +282,7 @@ public sealed class LivePane
         var sp = new StackPanel { Spacing = 8 };
         var asker = Js.Str(ev["agent"]);
         sp.Children.Add(Row(Icon(Ic.Info, 14, Amber), T(asker.Length > 0 ? Loc.F("{0} asks", asker) : "The agent asks", 12, Amber, FontWeight.SemiBold)));
-        sp.Children.Add(T(Js.Str(ev["text"]), 12.5, UiKit.Text, wrap: true));
+        sp.Children.Add(Raw(Js.Str(ev["text"]), 12.5, UiKit.Text, wrap: true));
         if (ev["options"] is JsonArray opts && opts.Count > 0)
         {
             var wp = new WrapPanel();
@@ -393,7 +394,7 @@ public sealed class LivePane
                 break;
             case "board":
                 s.Line(); s.Text("▤ ", Syntax.Meta); s.Text($"#{Js.Str(ev["id"])} ", Text2);
-                s.Text(Js.Str(ev["action"]) switch { "add" => "added", "claim" => "taken", "remove" => "removed", _ => "→ " + Js.Str(ev["status"]) } + " ", Text3);
+                s.Text(UiText.BoardAction(Js.Str(ev["action"]), Js.Str(ev["status"]), "taken") + " ", Text3);
                 s.Text(Js.Str(ev["title"]), UiKit.Text); if (Js.Str(ev["assignee"]).Length > 0) s.Text(" · " + Js.Str(ev["assignee"]), AgentColor(Js.Str(ev["assignee"])) ?? Text2);
                 break;
             case "claims":
@@ -613,7 +614,7 @@ public sealed class LivePane
         t.View.TypingChanged += on => { UpdateState(); if (!on && t == _activeTerm) TypingDone(TERM); };
         t.Dot = new Ellipse { Width = 6, Height = 6, Fill = Accent };
         var name = command.Length > 28 ? command[..27] + "…" : command;
-        t.Tab = new Button { Content = Row(t.Dot, T((job ? "⧉ " : "$ ") + name, 11.5, null)) };
+        t.Tab = new Button { Content = Row(t.Dot, Raw((job ? "⧉ " : "$ ") + name, 11.5, null)) };
         ((StackPanel)t.Tab.Content).Spacing = 6;
         t.Tab.Classes.Add("tab");
         ToolTip.SetTip(t.Tab, command);
@@ -655,7 +656,7 @@ public sealed class LivePane
         if (t == null) { _termTitle.Text = Loc.T("terminal"); _termTitle.Foreground = Text3; _termStatus.Text = ""; _termStop.IsVisible = false; return; }
         _termTitle.Text = t.Command.Length > 60 ? t.Command[..59] + "…" : t.Command;
         _termTitle.Foreground = UiKit.Text;
-        _termStatus.Text = t.Running ? Loc.T("running") + $" · {Math.Max(0, (Js.Now() - t.Started) / 1000)} s" : t.Status;
+        _termStatus.Text = t.Running ? Loc.T("running") + UiText.Elapsed(Math.Max(0, (Js.Now() - t.Started) / 1000)) : t.Status;
         _termStatus.Foreground = t.Running ? Accent : t.StatusColor;
         _termStop.IsVisible = t.IsJob && t.Running && Host.KillJob != null;
     }
@@ -828,11 +829,11 @@ public sealed class LivePane
             var path = Js.Str(f["path"]);
             var name = System.IO.Path.GetFileName(path.TrimEnd('/', '\\'));
             var kind = Js.Str(f["action"]);
-            var b = new Button { Content = Row(new Ellipse { Width = 6, Height = 6, Fill = kind == "read" ? Text3 : kind == "edit" ? Amber : Green }, T(name, 11.5, null)) };
+            var b = new Button { Content = Row(new Ellipse { Width = 6, Height = 6, Fill = kind == "read" ? Text3 : kind == "edit" ? Amber : Green }, Raw(name, 11.5, null)) };
             ((StackPanel)b.Content).Spacing = 6;
             b.Classes.Add("tab");
             if (path == _shownPath) b.Classes.Add("active");
-            ToolTip.SetTip(b, $"{path} · {Js.Str(f["verb"])}");
+            ToolTip.SetTip(b, $"{path} · {UiText.Verb(Js.Str(f["verb"]))}");
             var ev = f;
             b.Click += (_, _) => Safe(() => { if (Js.Str(ev["action"]) == "read") ShowRead(ev, true); else ShowFile(ev, false); });
             _fileTabs.Children.Add(b);
@@ -997,12 +998,12 @@ public sealed class LivePane
     Control Result(string title, string url, string snippet)
     {
         var sp = new StackPanel { Spacing = 2 };
-        var tl = new Button { Content = T(title.Length > 0 ? title : url, 12.5, UiKit.Text, FontWeight.SemiBold, true), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left };
+        var tl = new Button { Content = Raw(title.Length > 0 ? title : url, 12.5, UiKit.Text, FontWeight.SemiBold, true), Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left };
         tl.Classes.Add("link");
         if (url.Length > 0) { tl.Click += (_, _) => Safe(() => Host.OpenUrl?.Invoke(url)); ToolTip.SetTip(tl, url); }
         sp.Children.Add(tl);
-        if (url.Length > 0) { var u = T(url, 11, Text3); u.FontFamily = Mono; sp.Children.Add(u); }
-        if (snippet.Length > 0) sp.Children.Add(T(snippet, 11.5, Text2, wrap: true));
+        if (url.Length > 0) { var u = Raw(url, 11, Text3); u.FontFamily = Mono; sp.Children.Add(u); }
+        if (snippet.Length > 0) sp.Children.Add(Raw(snippet, 11.5, Text2, wrap: true));
         return sp;
     }
 
@@ -1024,8 +1025,8 @@ public sealed class LivePane
         var d = new DockPanel();
         open.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(open, Dock.Right); d.Children.Add(open);
-        var p = T(path, 12, UiKit.Text); p.FontFamily = Mono;
-        d.Children.Add(FlexRow(p, Icon(Ic.Download, 13, Green), p, T(Js.Str(ev["info"]), 11, Text3)));
+        var p = Raw(path, 12, UiKit.Text); p.FontFamily = Mono;
+        d.Children.Add(FlexRow(p, Icon(Ic.Download, 13, Green), p, Raw(Js.Str(ev["info"]), 11, Text3)));
         AddWeb(WebBox(Ic.Download, "downloaded", Time(ev), d, Text2));
         Activity(WEB, true);
     }
@@ -1084,7 +1085,7 @@ public sealed class LivePane
             var isDone = i < _planDone; var cur = i == _planDone;
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*") };
             g.Children.Add(isDone ? Icon(Ic.Check, 13, Green) : cur ? Icon(Ic.Chevron, 13, Accent) : (Control)T("·", 13, Text3));
-            var tx = T(Js.Str(_plan[i]), 12.5, isDone ? Text3 : cur ? UiKit.Text : Text2, cur ? FontWeight.SemiBold : FontWeight.Normal, true);
+            var tx = Raw(Js.Str(_plan[i]), 12.5, isDone ? Text3 : cur ? UiKit.Text : Text2, cur ? FontWeight.SemiBold : FontWeight.Normal, true);
             Grid.SetColumn(tx, 1);
             g.Children.Add(tx);
             _planList.Children.Add(g);
@@ -1165,7 +1166,7 @@ public sealed class LivePane
             var c = new StackPanel { Spacing = 2 };
             c.Children.Add(top);
             var role = Js.Str(Js.Get(a, "role")); var task = Js.Str(Js.Get(a, "task"));
-            if (role.Length > 0) c.Children.Add(T(role, 11.5, Text3, wrap: true));
+            if (role.Length > 0) c.Children.Add(Raw(role, 11.5, Text3, wrap: true));
             if (task.Length > 0) c.Children.Add(T("▸ " + task, 11.5, Text2, wrap: true));
             _teamAgents.Children.Add(new Border { BorderBrush = col, BorderThickness = new Thickness(2, 0, 0, 0), Background = Surface, CornerRadius = new CornerRadius(0, 8, 8, 0), Padding = new Thickness(10, 6), Child = c });
         }
@@ -1180,7 +1181,7 @@ public sealed class LivePane
             var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto") };
             var id = T($"#{Js.Str(Js.Get(t, "id"))}", 11.5, Text3); id.FontFamily = Mono; id.Width = 30;
             var stT = T(st, 11, stC); stT.FontFamily = Mono; stT.Width = 56;
-            var ti = T(Js.Str(Js.Get(t, "title")), 12, st == "done" ? Text3 : UiKit.Text, wrap: true);
+            var ti = Raw(Js.Str(Js.Get(t, "title")), 12, st == "done" ? Text3 : UiKit.Text, wrap: true);
             var wh = new TextBlock { Text = who.Length > 0 ? who : "\u2014", FontSize = 11, FontFamily = Mono, Foreground = who.Length > 0 ? AgentColor(who) ?? Text2 : Text3, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(stT, 1); Grid.SetColumn(ti, 2); Grid.SetColumn(wh, 3);
             g.Children.Add(id); g.Children.Add(stT); g.Children.Add(ti); g.Children.Add(wh);
@@ -1194,7 +1195,7 @@ public sealed class LivePane
         foreach (var c in team["claims"] as JsonArray ?? new JsonArray())
         {
             var who = Js.Str(Js.Get(c, "agent"));
-            var p = T(Js.Str(Js.Get(c, "path")), 11.5, Text2); p.FontFamily = Mono;
+            var p = Raw(Js.Str(Js.Get(c, "path")), 11.5, Text2); p.FontFamily = Mono;
             var w = new TextBlock { Text = who + (Js.Truthy(Js.Get(c, "auto")) ? " (" + Loc.T("recent write") + ")" : ""), FontSize = 11, FontFamily = Mono, Foreground = AgentColor(who) ?? Text2, VerticalAlignment = VerticalAlignment.Center };
             _teamClaims.Children.Add(FlexRow(p, Icon(Ic.Shield, 11, Amber), p, w));
         }
@@ -1211,7 +1212,7 @@ public sealed class LivePane
         head.Inlines!.Add(new Avalonia.Controls.Documents.Run("  " + Time(ev)) { Foreground = Text3 });
         var c = new StackPanel { Spacing = 2 };
         c.Children.Add(head);
-        c.Children.Add(T(Js.Str(ev["text"]), 12, Text2, wrap: true));
+        c.Children.Add(Raw(Js.Str(ev["text"]), 12, Text2, wrap: true));
         _teamChat.Children.Add(new Border { BorderBrush = AgentColor(from) ?? Accent, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Child = c });
         while (_teamChat.Children.Count > 80) _teamChat.Children.RemoveAt(0);
         if (_tab == TEAM) Dispatcher.UIThread.Post(() => _teamScroll.ScrollToEnd(), DispatcherPriority.Background);

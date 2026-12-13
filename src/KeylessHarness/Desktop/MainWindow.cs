@@ -12,6 +12,7 @@ using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
+using static KeylessHarness.Desktop.RawText;
 
 namespace KeylessHarness.Desktop;
 
@@ -482,7 +483,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (!_live.IsVisible) return;
             _liveSpin.Text = Spinner[_spin = (_spin + 1) % Spinner.Length];
             var secs = Math.Max(0, (Js.Now() - _workStarted) / 1000);
-            _liveText.Text = (_liveAction.Length > 0 ? _liveAction : Loc.T("working")) + $" · {secs} s";
+            _liveText.Text = (_liveAction.Length > 0 ? _liveAction : Loc.T("working")) + UiText.Elapsed(secs);
         });
         _tick.Start();
 
@@ -694,10 +695,10 @@ public sealed class MainWindow : Window, IPanelHost
         var pName = activeProj != null ? Js.Str(activeProj["name"]) : Loc.T("No Project");
         _projName.Text = pName;
         var cmVal = Js.Str(activeProj?["codeMode"], Js.Str(stSettings?["codeMode"], "off"));
-        _cmLabel.Text = cmVal == "strict" ? "MCP · Strict" : cmVal == "hybrid" ? "MCP · Hybrid" : "MCP";
+        _cmLabel.Text = UiText.CodeModeBadge(cmVal);
         _wProj.Text = pName;
         _wRoot.Text = Js.Str(s["root"], "—");
-        _wCm.Text = cmVal;
+        _wCm.Text = UiText.CodeModeValue(cmVal);
         SetChatFilter(_chatAll, false);
 
         var chats = s["chats"] as JsonArray;
@@ -963,7 +964,7 @@ public sealed class MainWindow : Window, IPanelHost
             var on = (id ?? "") == cur;
             var b = new Button
             {
-                Content = Row(Icon(Ic.Folder, 13, on ? Accent : Text3), T(label, 12.5, on ? Text : Text2, on ? FontWeight.SemiBold : FontWeight.Normal)),
+                Content = Row(Icon(Ic.Folder, 13, on ? Accent : Text3), Raw(label, 12.5, on ? Text : Text2, on ? FontWeight.SemiBold : FontWeight.Normal)),
                 HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6),
             };
             b.Classes.Add("nav");
@@ -1002,7 +1003,7 @@ public sealed class MainWindow : Window, IPanelHost
             var on = id == active;
             var unread = on ? 0 : (int)Js.NumOr(c["unread"], 0);
             var d = new DockPanel();
-            var ptag = _chatAll ? Pill(pid.Length > 0 ? projs.GetValueOrDefault(pid, "project") : "No Project", Text3) : null;
+            var ptag = _chatAll ? (pid.Length > 0 && projs.TryGetValue(pid, out var projTagName) ? RawPill(projTagName, Text3) : Pill(pid.Length > 0 ? "project" : "No Project", Text3)) : null;
             var acts = Row(
                 ptag,
                 IconBtn(Ic.Pencil, "Rename", () => OpenPanel(Panels.Prompt(this, "Rename chat", title, v => CoreDo(() => _app.RenameChat(id, v)))), 13),
@@ -1114,7 +1115,7 @@ public sealed class MainWindow : Window, IPanelHost
             var on = i == _acIdx;
             var d = new DockPanel();
             if (it.Tag.Length > 0) { var pill = Pill(it.Tag, Text3); DockPanel.SetDock(pill, Dock.Right); d.Children.Add(pill); }
-            d.Children.Add(Row(Icon(it.Icon, 13, on ? Accent : Text3), T(it.Label, 12.5, on ? Text : Text2, on ? FontWeight.Medium : FontWeight.Normal), it.Desc.Length > 0 ? T(it.Desc, 11.5, Text3) : null));
+            d.Children.Add(Row(Icon(it.Icon, 13, on ? Accent : Text3), Raw(it.Label, 12.5, on ? Text : Text2, on ? FontWeight.Medium : FontWeight.Normal), it.Desc.Length > 0 ? Raw(it.Desc, 11.5, Text3) : null));
             var b = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 5) };
             b.Classes.Add("nav"); if (on) b.Classes.Add("active");
             b.Click += (_, _) => Safe(() => ApplyAc(it));
@@ -1189,7 +1190,7 @@ public sealed class MainWindow : Window, IPanelHost
             });
             if (seq != _acSeq) return;
             _acItems = ents.Where(e => q.Length == 0 || e.name.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(10)
-                .Select(e => new AcItem(e.dir ? Ic.Folder : Ic.Code, prefix + e.name + (e.dir ? "/" : ""), e.dir ? "folder" : KeylessHarness.App.FmtSize(e.size), e.dir ? "dir" : "file", "@" + prefix + e.name + (e.dir ? "/" : ""), start, caret - start, e.dir)).ToList();
+                .Select(e => new AcItem(e.dir ? Ic.Folder : Ic.Code, prefix + e.name + (e.dir ? "/" : ""), e.dir ? Loc.T("folder") : KeylessHarness.App.FmtSize(e.size), e.dir ? "dir" : "file", "@" + prefix + e.name + (e.dir ? "/" : ""), start, caret - start, e.dir)).ToList();
             _acIdx = 0; RenderAc(); return;
         }
         HideAc();
@@ -1202,7 +1203,7 @@ public sealed class MainWindow : Window, IPanelHost
         _team = agents.Count > 1;
         if (_target != null && _target != "all" && agents.All(a => Js.Str(Js.Get(a, "name")) != _target)) _target = null;
         _targetBtn.IsVisible = _team;
-        ((TextBlock)_targetBtn.Content).Text = "→ " + (_target ?? Js.Str(team?["lead"], "lead"));
+        ((TextBlock)_targetBtn.Content).Text = UiText.Target(_target, Js.Str(team?["lead"]));
         var online = agents.Count(a => Js.Str(Js.Get(a, "state"), "offline") != "offline");
         _sideName.Text = _team ? Loc.F("Team · {0} agents", agents.Count) : Loc.T("Agent");
         if (_team) _sideStatus.Text = Loc.F("{0} online · {1}", online, _status.Text);
@@ -1215,7 +1216,7 @@ public sealed class MainWindow : Window, IPanelHost
         var fly = new Flyout { Content = sp, Placement = PlacementMode.TopEdgeAlignedLeft };
         void Item(string label, string target, IBrush color)
         {
-            var b = new Button { Content = Row(new Ellipse { Width = 7, Height = 7, Fill = color }, T(label, 12.5, Text)), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
+            var b = new Button { Content = Row(new Ellipse { Width = 7, Height = 7, Fill = color }, Raw(label, 12.5, Text)), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             b.Classes.Add("nav");
             if (_target == target) b.Classes.Add("active");
             b.Click += (_, _) => Safe(() => { fly.Hide(); _target = target; ApplyTeam(team); FocusInput(); });
@@ -1229,7 +1230,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (n == lead) continue;
             Item($"@{n}{(Js.Str(Js.Get(a, "role")).Length > 0 ? " — " + Js.Str(Js.Get(a, "role")) : "")}", n, AgentBrush(n) ?? Accent);
         }
-        Item("@all — everyone", "all", Text2);
+        Item(Loc.T("@all — everyone"), "all", Text2);
         fly.ShowAt(_targetBtn);
     }
 
@@ -1403,8 +1404,8 @@ public sealed class MainWindow : Window, IPanelHost
         foreach (var (wname, wdesc) in wfs)
         {
             var c = new StackPanel { Spacing = 1 };
-            c.Children.Add(Row(T("/" + wname, 13, Text, FontWeight.Medium), Pill("workflow", Accent, AccentBg)));
-            if (!string.IsNullOrEmpty(wdesc)) c.Children.Add(T(wdesc, 11.5, Text3));
+            c.Children.Add(Row(Raw("/" + wname, 13, Text, FontWeight.Medium), Pill("workflow", Accent, AccentBg)));
+            if (!string.IsNullOrEmpty(wdesc)) c.Children.Add(Raw(wdesc, 11.5, Text3));
             var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6) };
             b.Classes.Add("nav");
             b.Click += (_, _) => Safe(() => { fly?.Hide(); _input.Text = "/" + wname + " " + (_input.Text ?? ""); _input.CaretIndex = _input.Text.Length; FocusInput(); });
@@ -1413,8 +1414,8 @@ public sealed class MainWindow : Window, IPanelHost
         foreach (var (name, desc, title, mode) in skills)
         {
             var c = new StackPanel { Spacing = 1 };
-            c.Children.Add(Row(T("/" + (title ?? name), 13, Text, FontWeight.Medium), mode == "auto" ? Pill("auto", Text3) : null, _pinned.Contains(name) ? Pill("added", Green) : null));
-            if (!string.IsNullOrEmpty(desc)) c.Children.Add(T(desc, 11.5, Text3));
+            c.Children.Add(Row(Raw("/" + (title ?? name), 13, Text, FontWeight.Medium), mode == "auto" ? Pill("auto", Text3) : null, _pinned.Contains(name) ? Pill("added", Green) : null));
+            if (!string.IsNullOrEmpty(desc)) c.Children.Add(Raw(desc, 11.5, Text3));
             var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6) };
             b.Classes.Add("nav");
             b.Click += (_, _) => Safe(() =>

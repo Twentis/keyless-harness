@@ -17,6 +17,9 @@ public static class Loc
     public static string Lang = "en";
     public static bool Ru => Lang == "ru";
 
+    /// <summary>The Tag of a TextBlock whose text is data (a name, a path, a title), not program text: <see cref="Walk"/> leaves it as it is.</summary>
+    public const string RawTag = "i18n:raw";
+
     static Dictionary<string, string> _dict;
     static Dictionary<string, string> Dict => _dict ??= Load();
 
@@ -47,8 +50,8 @@ public static class Loc
         try { return string.Format(f, args); } catch { return f; }
     }
 
-    /// <summary>The dictionary for the web UI (inside a script tag, so "<" + "/" is escaped).</summary>
-    public static string Json => (Embedded.Text("i18n/ru.json") ?? "{}").Replace("</", "<\\/");
+    /// <summary>The dictionary for the web UI (inside a script tag, so "<" + "/" is escaped). Empty unless the language is Russian: an English page has nothing to translate.</summary>
+    public static string Json => !Ru ? "{}" : (Embedded.Text("i18n/ru.json") ?? "{}").Replace("</", "<\\/");
 
     /// <summary>Line-by-line translation for blocks of text: --help, console panels.</summary>
     public static string Block(string text)
@@ -74,6 +77,7 @@ public static class Loc
             switch (root)
             {
                 case Window w when !string.IsNullOrEmpty(w.Title): w.Title = T(w.Title); break;
+                case TextBlock { Tag: RawTag }: break;
                 case TextBlock t when !string.IsNullOrEmpty(t.Text): t.Text = T(t.Text); break;
                 case ContentControl c when c.Content is string s: c.Content = T(s); break;
                 case TextBox tb when tb.Watermark is string wm: tb.Watermark = T(wm); break;

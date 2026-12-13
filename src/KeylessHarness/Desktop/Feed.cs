@@ -12,6 +12,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
+using static KeylessHarness.Desktop.RawText;
 
 namespace KeylessHarness.Desktop;
 
@@ -53,7 +54,7 @@ public sealed class CommandCard
         var body = new StackPanel();
         body.Children.Add(head);
         if (!string.IsNullOrEmpty(agent)) cwd = $"{agent} · {cwd}";
-        if (!string.IsNullOrEmpty(cwd)) { var c = T(cwd, 11, Text3); c.FontFamily = Mono; c.Margin = new Thickness(18, 2, 0, 0); body.Children.Add(c); }
+        if (!string.IsNullOrEmpty(cwd)) { var c = Raw(cwd, 11, Text3); c.FontFamily = Mono; c.Margin = new Thickness(18, 2, 0, 0); body.Children.Add(c); }
         body.Children.Add(_scroll);
         _flushTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FlushIntervalMs) };
         _flushTimer.Tick += (_, _) => Safe(FlushOutput);
@@ -203,11 +204,11 @@ public static class Feed
             case "board":
                 {
                     var act = Js.Str(ev["action"]); var st = Js.Str(ev["status"]); var who = Js.Str(ev["assignee"]);
-                    var what = act switch { "add" => "added", "claim" => "took", "remove" => "removed", _ => "→ " + Loc.T(st) };
+                    var what = UiText.BoardAction(act, st);
                     var byPart = Js.Str(ev["by"]) is { Length: > 0 } by ? " · " + Loc.F("by {0}", by) : "";
-                    return (Mini(Ic.Check, Loc.F("Board #{0} {1}", Js.Str(ev["id"]), Loc.T(what)), Js.Str(ev["title"]) + (who.Length > 0 ? $" · {who}" : "") + byPart, null, null, st == "done" ? Green : st == "blocked" ? Red : Text3), null);
+                    return (Mini(Ic.Check, Loc.F("Board #{0} {1}", Js.Str(ev["id"]), what), Js.Str(ev["title"]) + (who.Length > 0 ? $" · {who}" : "") + byPart, null, null, st == "done" ? Green : st == "blocked" ? Red : Text3), null);
                 }
-            case "claims": return (Mini(Ic.Shield, (Js.Truthy(ev["release"]) ? "Released files" : "Claimed files") + " · " + Js.Str(ev["agent"]), Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
+            case "claims": return (Mini(Ic.Shield, Loc.T(Js.Truthy(ev["release"]) ? "Released files" : "Claimed files") + " · " + Js.Str(ev["agent"]), Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
             case "agent": return (Agent(ev, time, cb), null);
             case "thought": return (Thought(ev, time), null);
             case "command": { var c = new CommandCard(Js.Str(ev["command"]), Js.Str(ev["cwd"]), Js.Str(ev["agent"]), cb.AgentColor(Js.Str(ev["agent"]))); return (c.Root, c); }
@@ -575,7 +576,7 @@ public static class Feed
                     var isDone = i < done; var cur = i == done;
                     var g = new Grid { ColumnDefinitions = new ColumnDefinitions("22,*") };
                     g.Children.Add(isDone ? Icon(Ic.Check, 13, Green) : cur ? Icon(Ic.Chevron, 13, Blue) : (Control)T("·", 13, Text3));
-                    var tx = T(Js.Str(plan[i]), 12.5, isDone ? Text3 : cur ? Text : Text2, cur ? FontWeight.SemiBold : FontWeight.Normal, true);
+                    var tx = Raw(Js.Str(plan[i]), 12.5, isDone ? Text3 : cur ? Text : Text2, cur ? FontWeight.SemiBold : FontWeight.Normal, true);
                     Grid.SetColumn(tx, 1);
                     g.Children.Add(tx);
                     body.Children.Add(g);
@@ -595,7 +596,7 @@ public static class Feed
         var read = Js.Str(ev["action"]) == "read";
         var chgId = Js.Str(ev["changeId"]);
         var isUndo = Js.Truthy(ev["undo"]);
-        var label = char.ToUpperInvariant(verb[0]) + verb[1..];
+        var label = UiText.VerbTitle(verb);
         if (diff.Length == 0 && preview.Length == 0)
         {
             if (chgId.Length > 0 && !isUndo && !read && cb.UndoFile != null)
@@ -607,7 +608,7 @@ public static class Feed
                 macts.Margin = new Thickness(8, 0, 0, 0);
                 DockPanel.SetDock(macts, Dock.Right);
                 md.Children.Add(macts);
-                var mpath = T(path + (info.Length > 0 ? " · " + info : ""), 12, Text3);
+                var mpath = Raw(path + (info.Length > 0 ? " · " + info : ""), 12, Text3);
                 md.Children.Add(FlexRow(mpath, Icon(isUndo ? Ic.Undo : read ? Ic.File : Ic.Pencil, 13, Text3), T(label, 12.5, Text2, FontWeight.Medium), mpath));
                 return md;
             }
@@ -637,7 +638,7 @@ public static class Feed
         hActions.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(hActions, Dock.Right);
         header.Children.Add(hActions);
-        var pathT = T(path, 12.5, Text, FontWeight.Medium); pathT.FontFamily = Mono;
+        var pathT = Raw(path, 12.5, Text, FontWeight.Medium); pathT.FontFamily = Mono;
         header.Children.Add(FlexRow(pathT, Icon(diff.Length > 0 ? Ic.Pencil : Ic.Code, 14, diff.Length > 0 ? Amber : Green), T(label, 12.5, Text2, FontWeight.Medium), pathT,
             langLabel.Length > 0 ? Pill(langLabel, Accent, AccentBg) : null, stat));
 
@@ -671,7 +672,7 @@ public static class Feed
         var q = Js.Str(ev["query"]);
         var res = ev["results"] as JsonArray;
         if (res is not { Count: > 0 }) return Mini(fetch ? Ic.Globe : Ic.Search, fetch ? "Opened page" : "Web search", q);
-        var qT = T(q, 12, Text3);
+        var qT = Raw(q, 12, Text3);
         var header = FlexRow(qT, Icon(fetch ? Ic.Globe : Ic.Search, 14, Blue), T(fetch ? "Opened page" : Loc.F("Web search · {0} sources", res.Count), 12.5, Text2, FontWeight.Medium), qT);
         return Collapsible(header, () =>
         {
@@ -680,9 +681,9 @@ public static class Feed
             {
                 var item = new StackPanel { Spacing = 2 };
                 var title = Js.Str(Js.Get(r, "title")); var url = Js.Str(Js.Get(r, "url")); var snip = Js.Str(Js.Get(r, "snippet"));
-                item.Children.Add(T(title.Length > 0 ? title : url, 12.5, Text, FontWeight.Medium, true));
+                item.Children.Add(Raw(title.Length > 0 ? title : url, 12.5, Text, FontWeight.Medium, true));
                 if (url.Length > 0) item.Children.Add(Sel(url, 11.5, Blue));
-                if (snip.Length > 0) item.Children.Add(T(snip, 12, Text2, wrap: true));
+                if (snip.Length > 0) item.Children.Add(Raw(snip, 12, Text2, wrap: true));
                 sp.Children.Add(item);
             }
             return sp;
@@ -723,7 +724,7 @@ public static class Feed
         DockPanel.SetDock(btns, Dock.Right);
         d.Children.Add(btns);
         var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(T(Js.Str(ev["name"]), 13.5, Text, FontWeight.SemiBold));
+        info.Children.Add(Raw(Js.Str(ev["name"]), 13.5, Text, FontWeight.SemiBold));
         info.Children.Add(T(KeylessHarness.App.FmtSize(Js.NumOr(ev["size"], 0)), 11.5, Text3));
         var left = FlexRow(info, Icon(Ic.Download, 18, Text2), info);
         d.Children.Add(left);
@@ -762,7 +763,7 @@ public static class Feed
             d.Children.Add(b);
         }
         var titleT = T(title, 12.5, Text2, FontWeight.Medium);
-        var detailT = detail.Length > 0 ? T(detail, 12, Text3) : null;
+        var detailT = detail.Length > 0 ? Raw(detail, 12, Text3) : null;
         d.Children.Add(FlexRow(detailT ?? titleT, Icon(icon, 13, iconColor ?? Text3), titleT, detailT));
         return d;
     }

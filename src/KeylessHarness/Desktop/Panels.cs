@@ -9,6 +9,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
+using static KeylessHarness.Desktop.RawText;
 
 namespace KeylessHarness.Desktop;
 
@@ -773,7 +774,7 @@ public static class Panels
         {
             var d = new DockPanel();
             if (size.Length > 0) { var s = T(size, 11.5, Text3); DockPanel.SetDock(s, Dock.Right); d.Children.Add(s); }
-            d.Children.Add(Row(Icon(icon, 15, Text3), T(name, 13, Text)));
+            d.Children.Add(Row(Icon(icon, 15, Text3), Raw(name, 13, Text)));
             var b = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 6) };
             b.Classes.Add("nav");
             b.Click += (_, _) => Safe(click);
@@ -850,15 +851,15 @@ public static class Panels
                 DockPanel.SetDock(right, Dock.Right);
                 d.Children.Add(right);
                 var info = new StackPanel { Spacing = 4 };
-                var nm = T(sk.Name, 11.5, Text3); nm.FontFamily = Mono;
-                info.Children.Add(Row(T("/" + (sk.Title ?? sk.Name), 13.5, Text, FontWeight.SemiBold), nm, Pill(sk.Source, Text3), sk.Overrides != null ? Pill(Loc.F("overrides {0}", sk.Overrides), Amber) : null));
-                info.Children.Add(T(string.IsNullOrEmpty(sk.Description) ? "No description" : sk.Description, 12, Text2, wrap: true));
+                var nm = Raw(sk.Name, 11.5, Text3); nm.FontFamily = Mono;
+                info.Children.Add(Row(Raw("/" + (sk.Title ?? sk.Name), 13.5, Text, FontWeight.SemiBold), nm, Pill(sk.Source, Text3), sk.Overrides != null ? Pill(Loc.F("overrides {0}", sk.Overrides), Amber) : null));
+                info.Children.Add(string.IsNullOrEmpty(sk.Description) ? T("No description", 12, Text2, wrap: true) : Raw(sk.Description, 12, Text2, wrap: true));
                 if (sk.Triggers.Count > 0 || sk.Globs.Count > 0)
                 {
                     var wp = new WrapPanel();
                     foreach (var tr in sk.Triggers.Take(14).Concat(sk.Globs.Take(6)))
                     {
-                        var c = T(tr.StartsWith("re:") ? "regex" : tr, 10.5, Text3); c.FontFamily = Mono;
+                        var c = tr.StartsWith("re:") ? T("regex", 10.5, Text3) : Raw(tr, 10.5, Text3); c.FontFamily = Mono;
                         wp.Children.Add(new Border { Background = Surface2, CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1), Margin = new Thickness(0, 0, 4, 4), Child = c });
                     }
                     if (sk.Triggers.Count > 14) wp.Children.Add(T($"+{sk.Triggers.Count - 14}", 10.5, Text3));
@@ -1008,7 +1009,7 @@ public static class Panels
                     j.Running ? Btn("Stop", () => SafeAsync(async () => { await Core.Do(() => app.KillJob(j.Id)); host.Toast(Loc.F("Job #{0} stopped", j.Id)); content.Content = await Jobs(); }), "danger") : null);
                 DockPanel.SetDock(btns, Dock.Right);
                 d.Children.Add(btns);
-                d.Children.Add(Row(Pill(j.Running ? "running" : Loc.F("exit {0}", j.ExitCode), j.Running ? Green : Text3), T($"#{j.Id}  {j.Command}", 12.5, Text)));
+                d.Children.Add(Row(Pill(j.Running ? "running" : Loc.F("exit {0}", j.ExitCode), j.Running ? Green : Text3), Raw($"#{j.Id}  {j.Command}", 12.5, Text)));
                 sp.Children.Add(Card(d, Surface, Edge, 10));
             }
             if (jobs.Count == 0) sp.Children.Add(T("No background jobs.", 13, Text3));
@@ -1078,7 +1079,7 @@ public static class Panels
                 DockPanel.SetDock(undo, Dock.Right);
                 d.Children.Add(undo);
                 var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(Row(Pill(c.Action, Accent, AccentBg), T(c.Rel, 12.5, Text, FontWeight.Medium)));
+                info.Children.Add(Row(Pill(c.Action, Accent, AccentBg), Raw(c.Rel, 12.5, Text, FontWeight.Medium)));
                 info.Children.Add(T(KeylessHarness.App.Hhmm(c.Time) + " · " + Loc.T(c.ExistedBefore ? "snapshot saved" : "created file"), 11, Text3));
                 d.Children.Add(info);
                 sp.Children.Add(Card(d, Surface, Edge, 10));
@@ -1209,7 +1210,7 @@ public static class Panels
             npHead.Children.Add(npAct);
             var npInfo = new StackPanel { Spacing = 2 };
             npInfo.Children.Add(Row(Icon(Ic.Folder, 14, Text2), T("No Project", 13, Text, FontWeight.SemiBold)));
-            npInfo.Children.Add(T(defDir, 11.5, Text3));
+            npInfo.Children.Add(Raw(defDir, 11.5, Text3));
             npHead.Children.Add(npInfo);
             listHost.Children.Add(Card(npHead, Surface, activeId.Length == 0 ? AccentLine : Edge, 10));
 
@@ -1228,8 +1229,8 @@ public static class Panels
                 DockPanel.SetDock(acts, Dock.Right);
                 d.Children.Add(acts);
                 var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(Row(Icon(Ic.Folder, 14, Accent), T(Js.Str(p["name"]), 13, Text, FontWeight.SemiBold), Js.Str(p["codeMode"]).Length > 0 ? Pill(Js.Str(p["codeMode"]), Accent, AccentBg) : null));
-                info.Children.Add(T(Js.Str(p["root"]), 11.5, Text3));
+                info.Children.Add(Row(Icon(Ic.Folder, 14, Accent), Raw(Js.Str(p["name"]), 13, Text, FontWeight.SemiBold), Js.Str(p["codeMode"]).Length > 0 ? Pill(Js.Str(p["codeMode"]), Accent, AccentBg) : null));
+                info.Children.Add(Raw(Js.Str(p["root"]), 11.5, Text3));
                 d.Children.Add(info);
                 listHost.Children.Add(Card(d, Surface, on ? AccentLine : Edge, 10));
             }
@@ -1353,7 +1354,7 @@ public static class Panels
                 DockPanel.SetDock(revoke, Dock.Right); d.Children.Add(revoke);
                 var info = new StackPanel { Spacing = 2 };
                 var pre = T(Js.Str(Js.Get(k, "prefix")) + "…", 11.5, Text3); pre.FontFamily = Mono;
-                info.Children.Add(Row(T(name, 13, Text, FontWeight.SemiBold), Pill(Js.Str(Js.Get(k, "scope")) == "read" ? "read only" : "full access", Js.Str(Js.Get(k, "scope")) == "read" ? Text2 : Amber),
+                info.Children.Add(Row(Raw(name, 13, Text, FontWeight.SemiBold), Pill(Js.Str(Js.Get(k, "scope")) == "read" ? "read only" : "full access", Js.Str(Js.Get(k, "scope")) == "read" ? Text2 : Amber),
                     Pill(Js.Truthy(Js.Get(k, "internet")) ? "internet + this PC" : "this PC only", Text3), pre));
                 info.Children.Add(T(Loc.F("created {0} · last used {1}", Fmt((long)Js.NumOr(Js.Get(k, "created"), 0)), Fmt((long)Js.NumOr(Js.Get(k, "lastUsed"), 0))), 11, Text3));
                 d.Children.Add(info);
