@@ -212,7 +212,13 @@ public class OpenAiProviderTests
                     Role = "assistant",
                     Text = "from openai",
                     RawProvider = "openai",
-                    Raw = new JsonObject { ["role"] = "assistant", ["content"] = "from openai", ["reasoning_content"] = "secret thought" },
+                    Raw = new JsonObject
+                    {
+                        ["role"] = "assistant",
+                        ["content"] = "from openai",
+                        ["refusal"] = "none",
+                        ["reasoning_content"] = "must be dropped on replay",
+                    },
                 },
                 new() { Role = "user", Text = "step 2" },
                 new()
@@ -228,9 +234,43 @@ public class OpenAiProviderTests
 
         await provider.Complete(req, CancellationToken.None);
         var msgs = (JsonArray)JsonNode.Parse(h.Calls[0].Body)!["messages"]!;
-        Assert.Equal("secret thought", Js.Str(msgs[1]!["reasoning_content"]));
+        Assert.Equal("none", Js.Str(msgs[1]!["refusal"]));
+        Assert.Null(msgs[1]!["reasoning_content"]); // stripped so DeepSeek / compatible servers never 400
         Assert.Equal("from anthropic", Js.Str(msgs[3]!["content"]));
         Assert.Null(msgs[3]!["signature"]);
+    }
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("https://api.openai.com/v1", true)]
+    [InlineData("https://API.OPENAI.COM/v1/", true)]
+    [InlineData("https://openrouter.ai/api/v1", false)]
+    [InlineData("http://localhost:11434/v1", false)]
+    [InlineData("http://localhost:1234/v1", false)]
+    public async Task Sends_max_completion_tokens_only_for_api_openai_com(string baseUrl, bool wantCompletionTokens)
+    {
+        var h = new FakeHandler((_, _, _) =>
+            JsonResp(HttpStatusCode.OK, """{"choices":[{"finish_reason":"stop","message":{"role":"assistant","content":"ok"}}]}"""));
+        using var provider = new OpenAiProvider(new LlmEndpoint { BaseUrl = baseUrl, Key = "k", Handler = h });
+
+        await provider.Complete(new LlmRequest
+        {
+            Model = "gpt-5",
+            MaxOutputTokens = 2048,
+            Messages = new() { new() { Role = "user", Text = "hi" } },
+        }, CancellationToken.None);
+
+        var sent = (JsonObject)JsonNode.Parse(h.Calls[0].Body)!;
+        if (wantCompletionTokens)
+        {
+            Assert.Equal(2048, (int)Js.Num(sent["max_completion_tokens"]));
+            Assert.Null(sent["max_tokens"]);
+        }
+        else
+        {
+            Assert.Equal(2048, (int)Js.Num(sent["max_tokens"]));
+            Assert.Null(sent["max_completion_tokens"]);
+        }
     }
 
     [Fact]

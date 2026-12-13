@@ -14,6 +14,7 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
     readonly LlmEndpoint _ep;
     readonly HttpClient _http;
     readonly string _baseUrl;
+    readonly bool _useMaxCompletionTokens;
     volatile bool _reasoningEffortUnsupported;
 
     /// <summary>Test hook to observe/skip retry sleeps without real wall-clock waits.</summary>
@@ -25,6 +26,8 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
         _http = LlmProviders.MakeClient(ep);
         var raw = (ep.BaseUrl ?? "").Trim().TrimEnd('/');
         _baseUrl = raw.Length > 0 ? raw : LlmProviders.DefaultOpenAiBaseUrl;
+        _useMaxCompletionTokens = Uri.TryCreate(_baseUrl, UriKind.Absolute, out var u)
+            && string.Equals(u.Host, "api.openai.com", StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose() => _http.Dispose();
@@ -145,7 +148,7 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
             ["messages"] = messages,
         };
         if (req.MaxOutputTokens > 0)
-            body["max_tokens"] = req.MaxOutputTokens;
+            body[_useMaxCompletionTokens ? "max_completion_tokens" : "max_tokens"] = req.MaxOutputTokens;
         if (includeEffort && !string.IsNullOrWhiteSpace(req.Effort))
             body["reasoning_effort"] = req.Effort.Trim().ToLowerInvariant();
 
@@ -178,7 +181,12 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
     JsonObject BuildAssistantMessage(LlmMsg m)
     {
         if (m.Raw is JsonObject rawObj && string.Equals(m.RawProvider, Id, StringComparison.OrdinalIgnoreCase))
-            return (JsonObject)rawObj.DeepClone();
+        {
+            var cloned = (JsonObject)rawObj.DeepClone();
+            // DeepSeek and some OpenAI-compatible servers return 400 if reasoning_content is echoed back.
+            cloned.Remove("reasoning_content");
+            return cloned;
+        }
 
         var msg = new JsonObject { ["role"] = "assistant" };
         if (!string.IsNullOrEmpty(m.Text))
