@@ -34,6 +34,9 @@
 | Ревью 0.5.0 #6-#9 | 2026-12-13 | claude-opus | `da658d9` | Повторная выдача после оборванного `wait_for_user_message`: гайд, команда и `system_info` не считаются действием, `execute_code` считается только по вызовам внутри него, перенос prompts, em dash в предупреждении (3 `WaitTimeoutTests`) |
 | Ревью 0.5.0 #10-#18 | 2026-12-13 | gemini-neon | `256c187` | Корзина: `IFileOperation` с sink, отменяющим окончательное удаление, проверка пути до вопроса, сброс снимка при ошибке; `system_stats`: тип диска до `IsReady`, Stop, ограничение процентов, страница macOS из `vm_stat`, read-only в Code Mode (`TrashTests`, `SystemStatsTests`) |
 | B17 | 2026-12-13 | claude-sonnet | `2978226` | `Reparent.Free` перед повторной вставкой строк команды и Skills в Desktop: больше нет `already has a visual parent` (7 `PanelsRenderTests`) |
+| B20 | 2026-12-13 | claude-sonnet | `16a9db6` | Desktop: переключение пресета темы сбрасывает старый `/* @palette */`, сохраняя пользовательские правила (`ThemeCss.cs`, 7 `ThemePaletteTests`) |
+| B22 | 2026-12-13 | gemini-neon | `6a642f6` | Desktop UI-thread load: троттлинг `CommandCard` (60 мс) и `ScrollToEnd` (50 мс), остановка `_blink` на скрытых вкладках и `Term.Poll` при закрытии окна (10 `DesktopUiLoadTests`) |
+| P-19 | 2026-12-13 | opencode | `c45718e` | Стилизация `ComboBox` (Desktop `UiKit.cs`) и `select` (Web `ui.html`, `color-scheme`, без `<label>`-обёрток) под палитру темы (13 `ComboBoxTests`) |
 
 ## Журнал передачи
 
@@ -41,3 +44,4 @@
 - 2026-12-12 (`qualia` + `surething` + `opencode`): влиты группы **B** (`e62d10a`), **C** (`bad31af`: `B8` + серверная часть `P-1`) и **C0** + `B11` (`33bb519`). Полный `dotnet test`: 100/100, 0 предупреждений.
 - 2026-12-13 (`claude-opus` + `opencode`): влиты `P-13` (`b7809a6`), `B12` (`758cc73`), `P-1` (`a9daf6f`), `ID-2` (`0d8355b`), `ID-4` (`458f348`). Полный `dotnet test`: 174/174, 0 предупреждений. Релиз `0.5.0`.
 - 2026-12-13 (`claude-opus` + `opencode` + `gemini-neon` + `claude-sonnet`): по ревью 0.5.0 (`gemini-neon`, 18 замечаний) влиты `256c187`, `de42b16`, `da658d9`, затем `B17` (`2978226`). Полный `dotnet test`: 210/210, 0 предупреждений. Релиз `0.5.1`.
+- 2026-12-13 (`gemini-neon` лид + `claude-sonnet` + `opencode`): влиты `B20` (`16a9db6`), `B22` (`6a642f6`), `P-19` (`c45718e`), полный `dotnet test`: 261/261, 0 предупреждений. Далее: `opencode` -> `P-20` + `B19`, `gemini-neon` -> `B18` + `P-14` (`App.Hosted.cs`).

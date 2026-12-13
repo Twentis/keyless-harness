@@ -37,11 +37,9 @@
 
 | # | Приоритет | Что не так | Где | Статус |
 |---|-----------|-----------|-----|--------|
-| B18 | P1 | Бейдж статуса в `CommandCard` наезжает на текст команды; `UiKit.Row` (`StackPanel`) ломает `TextTrimming` в заголовках, переполнение `BuildWelcome`, `LivePane` (при `MinWidth = 820`), `FitSheet` (при `_uiScale > 1`) и узких `ComboBox`/gutter | `Desktop/Feed.cs`, `UiKit.cs`, `MainWindow.cs`, `LivePane.cs`, `Panels.cs` | новая |
-| B19 | P1 | В Web UI модалка `#team` отсутствует в селекторе оверлеев (сжимается сбоку в flex-`<body>`); сохранение скилла затирает `title`/`triggers`/`files`/`mode`; `openInstructions` не блокирует Save при загрузке | `Web/ui.html` | новая |
-| B20 | P2 | Переключение пресета темы в Настройках перезаписывается старым `/* @palette */` из custom CSS | `Desktop/Panels.cs` | новая |
+| B18 | P1 | Бейдж статуса в `CommandCard` наезжает на текст команды; `UiKit.Row` (`StackPanel`) ломает `TextTrimming` в заголовках, переполнение `BuildWelcome`, `LivePane` (при `MinWidth = 820`), `FitSheet` (при `_uiScale > 1`) и узких `ComboBox`/gutter | `Desktop/Feed.cs`, `UiKit.cs`, `MainWindow.cs`, `LivePane.cs`, `Panels.cs` | в работе (gemini-neon) |
+| B19 | P1 | В Web UI модалка `#team` отсутствует в селекторе оверлеев (сжимается сбоку в flex-`<body>`); сохранение скилла затирает `title`/`triggers`/`files`/`mode`; `openInstructions` не блокирует Save при загрузке | `Web/ui.html` | в работе (opencode) |
 | B21 | P2 | Утечка фокуса из-под модалок в `_input`, `Esc` в под-экранах закрывает весь лист вместо возврата; нет `DragOverEvent` для drag-and-drop файлов | `Desktop/MainWindow.cs`, `Panels.cs`, `Web/ui.html` | новая |
-| B22 | P2 | Нагрузка/фризы UI-потока: нет троттлинга `ScrollToEnd` и переразметки 30k символов в `CommandCard`, `_stream._blink` перерисовывает скрытую вкладку каждые 530 мс, `Term.Poll` не останавливается при закрытии окна | `Desktop/Feed.cs`, `MainWindow.cs`, `Live.cs`, `LivePane.cs` | новая |
 | B23 | P2 | Нестилизованные `MenuFlyoutPresenter`/`ContextMenu`/`MenuItem`, `:pressed`/`:disabled` у `Button`, `CaretBrush`/`SelectionBrush`, `GridSplitter` в Desktop; в Web нет `color-scheme` и битые `--code`/`--red`/`.s-h` в блоке обновлений | `Desktop/UiKit.cs`, `Web/ui.html` | новая |
 | B24 | P2 | Пробелы локализации: `" · {0} s"`, `"→ lead"`, `cmVal`, регистр глаголов (`created`/`Created`), случайный перевод имён проектов/путей через `UiKit.T`; в Web `Loc.Json` всегда отдаёт `ru.json` и не переведены `#lanPair`/`"Remote access is on: {0}"` | `Desktop/MainWindow.cs`, `Feed.cs`, `Panels.cs`, `LivePane.cs`, `Loc.cs`, `Web/ui.html` | новая |
 
@@ -54,11 +52,10 @@
 | P-8 | P2 | UI / Темы | Редактирование и создание тем интерфейса на уровне тем Antigravity, в том числе через чат | новая |
 | P-11 | P3 | Архитектура | Декомпозиция крупных UI-файлов: `Web/ui.html` (~159 KB), `Desktop/Panels.cs` (~75 KB), `Desktop/MainWindow.cs` (~74 KB), `Desktop/LivePane.cs` (~57 KB) | новая |
 | P-12 | P3 | Инфра / Доки | Синхронизировать `AGENT_PROMPT.md` в корне и `src/KeylessHarness/Resources/AgentPrompt.md`, обновить `graphify-out` (`graphify update .`) после коммитов | новая |
-| P-14 | P2 | Агенты / API | Подключение постоянных агентов через API и локальных моделей: выбор и использование как MCP-агентов, постоянная доступность, точные данные контекста, расход токенов, настраиваемый effort и модели | в работе (claude-opus, gemini-neon) |
+| P-14 | P2 | Агенты / API | Подключение постоянных агентов через API и локальных моделей: выбор и использование как MCP-агентов, постоянная доступность, точные данные контекста, расход токенов, настраиваемый effort и модели | в работе (gemini-neon) |
 | P-15 | P2 | Комфорт / UI | Добавить прокрутку списков и горизонтальных/вертикальных областей зажатием или нажатием СКМ (средней кнопки мыши) | в работе (opencode) |
 | P-16 | P2 | Комфорт / UI | Добавить контрольные точки (якоря/навигацию) в UI на местах сообщений пользователя, как в Antigravity | в работе (opencode) |
 | P-18 | P2 | UI / Дизайн | Синхронизировать внешний вид и возможности `Web/ui.html` и Desktop UI | в работе (opencode) |
-| P-19 | P2 | UI / Дизайн | Исправить стилизацию и смену выпадающих списков (`ComboBox` / `select`) в Desktop и Web UI | в работе (opencode) |
 | P-20 | P2 | UI / Дизайн | Заменить везде, где уместно, чекбоксы / области нажатия (`task`-переключатели) на тумблеры | в работе (opencode) |
 | P-21 | P2 | Агенты / MCP | Добавить возможность распределять подключение нескольких нейросетей по одному и тому же MCP-ключу по моделям (по аналогии с API: разные модели под одним MCP-ключом в пределах одного Keyless-агента) | новая |
 
