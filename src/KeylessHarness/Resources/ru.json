@@ -935,5 +935,14 @@
   "Question": "Вопрос",
   "Other (optional)…": "Другое (необязательно)…",
   "Send answer": "Отправить ответ",
-  "Please choose an option or enter an answer": "Выберите вариант или введите ответ"
+  "Please choose an option or enter an answer": "Выберите вариант или введите ответ",
+  "Telemetry & Turn Inspector": "Телеметрия и Turn Inspector",
+  "Timing & traffic": "Время и нагрузка",
+  "Cache & cost": "Кеш и стоимость",
+  "MCP Context I/O Ledger": "Журнал MCP Context I/O",
+  "Heaviest tool calls": "Самые тяжёлые вызовы",
+  "Turn Inspector": "Инспектор ходов",
+  "No tool steps recorded yet.": "Шагов инструментов пока нет.",
+  "Copy wake prompt": "Скопировать промпт пробуждения",
+  "Wake prompt copied": "Промпт пробуждения скопирован"
 }

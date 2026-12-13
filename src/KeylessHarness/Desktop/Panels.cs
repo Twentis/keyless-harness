@@ -1083,6 +1083,106 @@ public static class Panels
         return new PanelSpec { Title = "Settings", Width = 620, Body = body, Footer = Footer(Btn("Cancel", host.ClosePanel), save) };
     }
 
+    // ───────────── P-40 & P-41: Telemetry HUD & Turn Inspector ─────────────
+    public static PanelSpec Telemetry(KeylessHarness.App app, IPanelHost host)
+    {
+        var body = new StackPanel { Spacing = 14 };
+        static Control SectionTitle(string title) => T(title, 13, Text, FontWeight.SemiBold);
+        static Control KeyValueGrid((string k, string v)[] rows)
+        {
+            var sp = new StackPanel { Spacing = 4 };
+            foreach (var (k, v) in rows)
+            {
+                var d = new DockPanel();
+                var val = Raw(v, 12.5, Text);
+                val.FontFamily = Mono;
+                DockPanel.SetDock(val, Dock.Right);
+                d.Children.Add(val);
+                d.Children.Add(T(k, 12.5, Text2));
+                sp.Children.Add(d);
+            }
+            return Card(sp, Surface, Edge, 10, 8);
+        }
+        var tel = app.TelemetrySnapshot();
+        var io = tel["io"] as JsonObject ?? new JsonObject();
+        var timing = tel["timing"] as JsonObject ?? new JsonObject();
+        var usage = tel["usage"] as JsonObject ?? new JsonObject();
+
+        // 1. Timing & traffic rates (P-40)
+        body.Children.Add(SectionTitle("Timing & traffic"));
+        var thinkMs = (long)Js.NumOr(timing["modelThinkTimeMs"], 0);
+        var toolMs = (long)Js.NumOr(timing["toolTimeMs"], 0);
+        body.Children.Add(KeyValueGrid(new[]
+        {
+            ("Model Think Time", $"{thinkMs / 1000.0:0.00} s"),
+            ("Tool Time", $"{toolMs / 1000.0:0.00} s"),
+            ("In flight", ((int)Js.NumOr(timing["inFlight"], 0)).ToString()),
+            ("Rate (10s / 60s)", $"{(int)Js.NumOr(timing["rate10s"], 0)} / {(int)Js.NumOr(timing["rate60s"], 0)} calls"),
+        }));
+
+        // 2. Cache Hit %, cached/uncached/output & session cost (P-41)
+        body.Children.Add(SectionTitle("Cache & cost"));
+        var inp = (long)Js.NumOr(usage["inputTokens"], 0);
+        var cached = (long)Js.NumOr(usage["cachedTokens"], 0);
+        var uncached = (long)Js.NumOr(usage["uncachedTokens"], 0);
+        var outp = (long)Js.NumOr(usage["outputTokens"], 0);
+        var hit = Js.NumOr(usage["cacheHitPct"], 0);
+        var cost = Js.NumOr(usage["estimatedCostUsd"], 0);
+        body.Children.Add(KeyValueGrid(new[]
+        {
+            ("Cache Hit %", $"{hit:0.#}%"),
+            ("Input (cached / uncached)", $"{cached:N0} / {uncached:N0} ({inp:N0} total)"),
+            ("Output tokens", $"{outp:N0}"),
+            ("Estimated session cost", $"${cost:0.####}"),
+        }));
+
+        // 3. MCP Context I/O Ledger (P-40)
+        body.Children.Add(SectionTitle("MCP Context I/O Ledger"));
+        var listB = (long)Js.NumOr(io["toolsListBytes"], 0);
+        var fullB = (long)Js.NumOr(io["fullToolsBytes"], 0);
+        var savedB = (long)Js.NumOr(io["savedByCodeModeBytes"], 0);
+        var instrB = (long)Js.NumOr(io["instructionsBytes"], 0);
+        var callB = (long)Js.NumOr(io["totalCallBytes"], 0);
+        var calls = (int)Js.NumOr(io["callsCount"], 0);
+        body.Children.Add(KeyValueGrid(new[]
+        {
+            ("tools/list payload", $"{listB:N0} B (full {fullB:N0} B, Code Mode saves {savedB:N0} B)"),
+            ("get_instructions", $"{instrB:N0} B"),
+            ("CallTool total", $"{calls} calls · {callB:N0} B (~{(long)Js.NumOr(io["totalCallTokens"], 0):N0} tok)"),
+        }));
+
+        if (io["topHeavy"] is JsonArray heavy && heavy.Count > 0)
+        {
+            body.Children.Add(T("Heaviest tool calls", 12, Text2, FontWeight.SemiBold));
+            var hList = new StackPanel { Spacing = 4 };
+            foreach (var h in heavy.OfType<JsonObject>())
+                hList.Children.Add(Raw($"#{Js.Num(h["seq"]):0} {Js.Str(h["tool"])} — {Js.Num(h["bytes"]):N0} B (~{Js.Num(h["tokens"]):N0} tok) · {Js.Num(h["durationMs"]):0} ms", 12, Text2));
+            body.Children.Add(Card(hList, Surface, Edge, 10, 8));
+        }
+
+        // 4. Turn Inspector chronology (P-41)
+        body.Children.Add(SectionTitle("Turn Inspector"));
+        var turns = tel["turns"] as JsonArray ?? new JsonArray();
+        if (turns.Count == 0)
+        {
+            body.Children.Add(T("No tool steps recorded yet.", 12.5, Text3));
+        }
+        else
+        {
+            var tList = new StackPanel { Spacing = 4 };
+            foreach (var step in turns.OfType<JsonObject>().Reverse().Take(25))
+            {
+                var err = Js.Truthy(step["isError"]) ? " [ERR]" : "";
+                var th = (long)Js.NumOr(step["thinkBeforeMs"], 0);
+                var thTxt = th > 0 ? $"think {th}ms -> " : "";
+                tList.Children.Add(Raw($"#{Js.Num(step["seq"]):0} {thTxt}{Js.Str(step["tool"])}{err} · {Js.Num(step["durationMs"]):0}ms · in {Js.Num(step["reqBytes"]):N0}B / out {Js.Num(step["resBytes"]):N0}B", 11.5, Js.Truthy(step["isError"]) ? Red : Text2));
+            }
+            body.Children.Add(Card(tList, Surface, Edge, 10, 8));
+        }
+
+        return new PanelSpec { Title = "Telemetry & Turn Inspector", Width = 680, Body = body, Footer = Footer(Btn("Close", host.ClosePanel, "primary")) };
+    }
+
     // ───────────── Files ─────────────
     public static PanelSpec Files(KeylessHarness.App app, IPanelHost host, string openFile)
     {

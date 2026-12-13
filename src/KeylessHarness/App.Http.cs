@@ -655,6 +655,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await HandleQuestionsApi(ctx, method, sub, body);
             return;
         }
+        if (method == "GET" && sub == "/api/telemetry")
+        {
+            await SendJson(ctx, 200, TelemetrySnapshot());
+            return;
+        }
 
         switch (sub)
         {

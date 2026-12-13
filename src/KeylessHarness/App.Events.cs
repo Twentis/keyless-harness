@@ -194,6 +194,8 @@ public partial class App
         ["context"] = ContextSnapshot(),
         ["hostedAgents"] = HostedSnapshot(),
         ["questions"] = QuestionsSnapshot(),
+        ["telemetry"] = TelemetrySnapshot(),
+        ["handoff"] = HandoffSnapshot(Cur).ToJson(),
         ["themes"] = ThemesSnapshot(),
         ["activeUserTheme"] = ActiveUserThemeId(),
     };

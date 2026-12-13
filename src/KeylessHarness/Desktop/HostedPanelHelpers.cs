@@ -123,6 +123,30 @@ public static class HostedPanelHelpers
     }
 
     /// <summary>P-25: human phase label ("thinking", "streaming", "tool: read_file", or fallback state).</summary>
+    /// <summary>P-40/P-41: Compact 1-line HUD summary for Desktop &amp; Web topbar pill.</summary>
+    public static string FormatTelemetryHud(JsonObject tel)
+    {
+        if (tel == null) return "";
+        var timing = tel["timing"] as JsonObject;
+        var usage = tel["usage"] as JsonObject;
+        var io = tel["io"] as JsonObject;
+        var parts = new List<string>();
+        var thinkMs = (long)Js.NumOr(timing?["modelThinkTimeMs"], 0);
+        var toolMs = (long)Js.NumOr(timing?["toolTimeMs"], 0);
+        var rate60 = (int)Js.NumOr(timing?["rate60s"], 0);
+        var inFl = (int)Js.NumOr(timing?["inFlight"], 0);
+        var cachePct = Js.NumOr(usage?["cacheHitPct"], 0);
+        var cost = Js.NumOr(usage?["estimatedCostUsd"], 0);
+        var calls = (int)Js.NumOr(io?["callsCount"], 0);
+        if (inFl > 0) parts.Add($"{inFl} active");
+        if (thinkMs > 0 || toolMs > 0) parts.Add($"Think {thinkMs / 1000.0:0.0}s · Tools {toolMs / 1000.0:0.0}s");
+        else if (calls > 0) parts.Add($"{calls} calls");
+        if (rate60 > 0) parts.Add($"{rate60}/m");
+        if (cachePct > 0) parts.Add($"Cache {cachePct:0.#}%");
+        if (cost >= 0.0005) parts.Add($"${cost:0.###}");
+        return string.Join(" · ", parts);
+    }
+
     public static string FormatPhase(string phase, string currentTool, string fallbackState)
     {
         var p = (phase ?? "").Trim().ToLowerInvariant();

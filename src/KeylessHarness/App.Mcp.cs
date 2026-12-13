@@ -225,18 +225,23 @@ public partial class App
         if (thought.Length > 0) Emit("thought", new JsonObject { ["text"] = thought, ["tool"] = name });
         if (name != "wait_for_user_message") SetAgentState("working");
         if (!tool.Quiet) Emit("tool", new JsonObject { ["name"] = name, ["summary"] = SummarizeArgs(input) });
+        var tel = BeginToolTelemetry(name, input);
         try
         {
             var r = await tool.Handler(input, ctx);
             if (!NEUTRAL_TOOLS.Contains(name)) lastWork = Js.Now();
-            var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = BRIEF + r.Text + AfterCall(name) });
+            var finalText = BRIEF + r.Text + AfterCall(name);
+            EndToolTelemetry(tel, finalText, r.IsError);
+            var content = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = finalText });
             if (r.Image is { } img) content.Add(new JsonObject { ["type"] = "image", ["data"] = img.data, ["mimeType"] = img.mimeType });
             return new JsonObject { ["content"] = content, ["isError"] = r.IsError };
         }
         catch (Exception e)
         {
+            var errText = $"{BRIEF}Error: {e.Message}{AfterCall(name)}";
+            EndToolTelemetry(tel, errText, true);
             Emit("error", new JsonObject { ["text"] = $"{name}: {e.Message}" });
-            return TextResult($"{BRIEF}Error: {e.Message}{AfterCall(name)}", true);
+            return TextResult(errText, true);
         }
     }
 
@@ -291,6 +296,7 @@ public partial class App
                 case "ping": result = new JsonObject(); break;
                 case "tools/list":
                     result = new JsonObject { ["tools"] = Js.Arr(VisibleMcpTools().Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["description"] = t.Description, ["inputSchema"] = t.InputSchema.DeepClone() })) };
+                    RecordToolsListIo(result);
                     break;
                 case "tools/call":
                     if (ctx != null && ctx.ProgressToken == null && p?["_meta"] is JsonObject meta && meta["progressToken"] is not null)

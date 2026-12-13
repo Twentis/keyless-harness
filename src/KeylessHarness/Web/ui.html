@@ -617,6 +617,7 @@ select option{background:var(--panel);color:var(--text)}
     <button class="iconbtn" id="searchBtn" title="Search in this chat" data-ic="search"></button>
     <span class="hpills" id="hostedPills" hidden></span>
     <button class="pill ctx-pill" id="ctxPill" type="button" hidden><i></i><span id="ctxText">~0 tok · 0%</span></button>
+    <button class="pill ctx-pill" id="hudPill" type="button" hidden title="Telemetry &amp; Turn Inspector"><span id="hudText"></span></button>
     <span class="pill st-offline" id="status"><i></i><span id="statusText">not connected</span></span>
   </div>
   <div id="feed"><div class="inner" id="inner"></div></div>
@@ -642,6 +643,7 @@ select option{background:var(--panel);color:var(--text)}
     </div>
   </div>
   <div id="live" hidden><span class="gs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="lt">Thinking…</span><span class="atm" id="lm">0.000 s</span></div>
+  <div id="asleepBanner" class="banner warn" hidden style="max-width:860px;margin:8px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px"><span>The connected agent looks asleep — Handoff summary is ready on reconnect.</span><button class="btn primary" id="copyWakeBtn" type="button">Copy wake prompt</button></div>
   <div id="questions"></div>
   <div id="approvals"></div>
   <div class="composer">
@@ -687,6 +689,10 @@ select option{background:var(--panel);color:var(--text)}
     <div class="sec"><h3>Thoughts <span class="n" id="tCount"></span></h3><div id="thoughtsList"><div class="empty">The agent has not written anything yet.</div></div></div>
     <div class="sec"><h3>Jobs</h3><div id="jobs"><div class="empty">No jobs.</div></div></div>
     <div class="sec"><h3>Recent file changes <span class="n" id="chgCount"></span></h3><div id="changesList"><div class="empty">No recorded changes yet.</div></div></div>
+    <div class="sec" id="telemetrySec"><h3>Telemetry &amp; Turn Inspector</h3>
+      <div id="telKv" style="display:grid;gap:4px;font-size:12.5px"></div>
+      <div id="telTurns" style="margin-top:8px;max-height:200px;overflow:auto;font:11.5px/1.45 var(--mono);display:grid;gap:3px"></div>
+    </div>
     <div class="sec" id="ctxSec"><h3>Context</h3>
       <div class="hint" id="ctxHint"></div>
       <div class="ctx-bar" id="ctxBarWrap"><i id="ctxBar"></i></div>
@@ -1101,6 +1107,38 @@ select option{background:var(--panel);color:var(--text)}
     if (stick) feed.scrollTop = feed.scrollHeight;
     return el;
   }
+  // P-40/P-41 HUD + Turn Inspector & P-28 asleep banner
+  function updateTelemetryHud(tel, handoff) {
+    const ab = $('#asleepBanner');
+    if (ab) ab.hidden = !(handoff && handoff.asleep);
+    const pill = $('#hudPill'), txt = $('#hudText');
+    if (!tel || !pill || !txt) return;
+    const tm = tel.timing || {}, us = tel.usage || {}, io = tel.io || {};
+    const parts = [];
+    if (tm.inFlight > 0) parts.push(`${tm.inFlight} active`);
+    if (tm.modelThinkTimeMs > 0 || tm.toolTimeMs > 0) parts.push(`Think ${(tm.modelThinkTimeMs / 1000).toFixed(1)}s \u00b7 Tools ${(tm.toolTimeMs / 1000).toFixed(1)}s`);
+    else if (io.callsCount > 0) parts.push(`${io.callsCount} calls`);
+    if (tm.rate60s > 0) parts.push(`${tm.rate60s}/m`);
+    if (us.cacheHitPct > 0) parts.push(`Cache ${us.cacheHitPct}%`);
+    if (us.estimatedCostUsd >= 0.0005) parts.push('$' + Number(us.estimatedCostUsd).toFixed(3));
+    txt.textContent = parts.join(' \u00b7 ');
+    pill.hidden = parts.length === 0;
+    const kv = $('#telKv'), tl = $('#telTurns');
+    if (kv) {
+      kv.innerHTML =
+        `<div><b>Think / Tool:</b> ${(Number(tm.modelThinkTimeMs || 0) / 1000).toFixed(2)} s / ${(Number(tm.toolTimeMs || 0) / 1000).toFixed(2)} s \u00b7 <b>Rate:</b> ${tm.rate10s || 0}/10s, ${tm.rate60s || 0}/60s (in-flight ${tm.inFlight || 0})</div>` +
+        `<div><b>Cache Hit:</b> ${us.cacheHitPct || 0}% \u00b7 <b>Tokens:</b> ${Number(us.cachedTokens || 0).toLocaleString()} cached / ${Number(us.uncachedTokens || 0).toLocaleString()} uncached / ${Number(us.outputTokens || 0).toLocaleString()} out \u00b7 <b>Cost:</b> $${Number(us.estimatedCostUsd || 0).toFixed(4)}</div>` +
+        `<div><b>MCP I/O:</b> tools/list ${Number(io.toolsListBytes || 0).toLocaleString()} B (Code Mode saves ${Number(io.savedByCodeModeBytes || 0).toLocaleString()} B) \u00b7 instructions ${Number(io.instructionsBytes || 0).toLocaleString()} B \u00b7 ${io.callsCount || 0} calls (${Number(io.totalCallBytes || 0).toLocaleString()} B)</div>`;
+    }
+    if (tl) {
+      const turns = (tel.turns || []).slice(-20).reverse();
+      tl.innerHTML = turns.length
+        ? turns.map((e) => `<div style="${e.isError ? 'color:var(--bad)' : ''}">#${e.seq} ${e.thinkBeforeMs ? 'think ' + e.thinkBeforeMs + 'ms -> ' : ''}${esc(e.tool)} \u00b7 ${e.durationMs}ms \u00b7 ${e.reqBytes}B/${e.resBytes}B</div>`).join('')
+        : `<div class="hint">${esc(tr('No tool steps recorded yet.'))}</div>`;
+    }
+  }
+  if ($('#hudPill')) $('#hudPill').onclick = () => { $('#info').hidden = false; const s = $('#telemetrySec'); if (s) s.scrollIntoView({ behavior: 'smooth' }); };
+  if ($('#copyWakeBtn')) $('#copyWakeBtn').onclick = () => { navigator.clipboard?.writeText('Reconnect to Keyless Harness MCP and continue listening (wait_for_user_message); check the Handoff packet.').then(() => toast(tr('Wake prompt copied'))).catch(() => {}); };
   // P-22: interactive ask_user poll cards (single/multi-select, Other, batches)
   function syncQuestions(list) {
     const qbox = $('#questions'); if (!qbox) return;
@@ -1400,6 +1438,7 @@ select option{background:var(--panel);color:var(--text)}
     }
     maybeWelcome(s); $('#openConnect').hidden = !!s.remote;
     syncQuestions(s.questions || []);
+    updateTelemetryHud(s.telemetry, s.handoff);
     const box = $('#approvals');
     const regular = s.approvals || [];
     const oauth = (s.oauthApprovals || []).map((a) => ({ ...a, aid: 'oauth:' + a.id, oauthId: a.id }));

@@ -110,6 +110,8 @@ public sealed class MainWindow : Window, IPanelHost
     Border _cpFlash; IBrush _cpFlashBrush; // the message that is lit up after a jump, and the background it gets back
     const double CheckpointGap = 12; // a jump leaves this much room above the message
     readonly StackPanel _hostedPills;
+    readonly Border _hudPill;
+    readonly TextBlock _hudLabel;
     string _hostedPillsKey = "";
     // P-25: transient live streaming bubble for hosted agents
     Border _streamCard; TextBlock _streamHead, _streamThink, _streamBody;
@@ -282,7 +284,12 @@ public sealed class MainWindow : Window, IPanelHost
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _cpPrev, cpMid, _cpNext } },
         };
         _hostedPills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
-        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hostedPills, statusPill);
+        _hudLabel = Raw("", 11, Text2, FontWeight.Medium);
+        _hudLabel.FontFamily = Mono;
+        _hudPill = new Border { IsVisible = false, Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 3), Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = _hudLabel };
+        ToolTip.SetTip(_hudPill, Loc.T("Telemetry & Turn Inspector"));
+        _hudPill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(_hudPill).Properties.IsLeftButtonPressed) Safe(ShowTelemetry); };
+        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hudPill, _hostedPills, statusPill);
         var top = new DockPanel { Height = 52, Margin = new Thickness(14, 0, 16, 0) };
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
@@ -918,6 +925,9 @@ public sealed class MainWindow : Window, IPanelHost
         _lastApprovalCount = uiApprovals.Count;
         SyncApprovals(uiApprovals);
         SyncQuestions(s["questions"] as JsonArray ?? new JsonArray());
+        var hudTxt = HostedPanelHelpers.FormatTelemetryHud(s["telemetry"] as JsonObject);
+        _hudLabel.Text = hudTxt;
+        _hudPill.IsVisible = hudTxt.Length > 0;
         RenderBanner();
         Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — Keyless Harness") : Loc.T("Keyless Harness");
 
@@ -1074,8 +1084,9 @@ public sealed class MainWindow : Window, IPanelHost
         var uCanInstall = Js.Truthy(u?["canInstall"]);
         var showUpdate = u != null && ((uState == "available" && uLatest.Length > 0 && uLatest != _dismissedUpdateVer) || uState is "downloading" or "installing");
 
+        var asleep = Js.Truthy((_state["handoff"] as JsonObject)?["asleep"]);
         var key = online
-            ? (showUpdate ? $"upd:{uState}:{uLatest}:{(int)Js.NumOr(u?["progress"], 0)}" : "online")
+            ? (showUpdate ? $"upd:{uState}:{uLatest}:{(int)Js.NumOr(u?["progress"], 0)}" : asleep ? "asleep" : "online")
             : _tunnelError != null ? "err:" + _tunnelError
             : tunnel ? (showUpdate ? $"upd:{uState}:{uLatest}:{(int)Js.NumOr(u?["progress"], 0)}" : "ready")
             : (prov == "ngrok" && !hasTok) ? "token" : "starting";
@@ -1105,6 +1116,8 @@ public sealed class MainWindow : Window, IPanelHost
         _banner.Content = key switch
         {
             "online" => null,
+            "asleep" => Banner(Ic.Activity, Amber, AmberBg, AmberLine, "The connected agent looks asleep — messages or tasks are waiting. Reconnect or nudge it; the Handoff summary is ready.",
+                Btn("Copy wake prompt", () => SafeAsync(async () => { await UiKit.Copy(this, "Reconnect to Keyless Harness MCP and continue listening (wait_for_user_message); check the Handoff packet."); Toast("Wake prompt copied"); }), "primary")),
             "ready" => Banner(Ic.Link, Text2, Surface, Edge, "This PC is reachable. Add it to your AI agent as a custom MCP server and tell the agent to connect.",
                 Btn("Connection details", ShowConnect, "primary"), Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)))),
             "token" => TokenBanner(),
@@ -1935,6 +1948,7 @@ public sealed class MainWindow : Window, IPanelHost
     // ───────────── panels ─────────────
     void ShowHostedAgents() => OpenPanel(Panels.HostedAgents(_app, this));
     void ShowConnect() => OpenPanel(Panels.Connect(_app, this, ShowSettings));
+    void ShowTelemetry() => OpenPanel(Panels.Telemetry(_app, this));
     void ShowSettings() => OpenPanel(Panels.Settings(_app, this, _state, _fontSize, fs =>
     {
         _fontSize = fs;
