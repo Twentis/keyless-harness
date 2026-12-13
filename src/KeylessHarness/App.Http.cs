@@ -534,7 +534,9 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             {
                 ["skills"] = Js.Arr(LoadSkills().Values.Select(s => (JsonNode)new JsonObject
                 {
-                    ["name"] = s.Name, ["description"] = s.Description, ["body"] = s.Body, ["source"] = s.Source, ["overrides"] = s.Overrides, ["enabled"] = s.Enabled,
+                    ["name"] = s.Name, ["title"] = s.Title ?? "", ["description"] = s.Description, ["body"] = s.Body,
+                    ["triggers"] = Js.StrArr(s.Triggers), ["files"] = Js.StrArr(s.Globs), ["mode"] = s.Mode,
+                    ["source"] = s.Source, ["overrides"] = s.Overrides, ["enabled"] = s.Enabled,
                 })),
             });
             return;

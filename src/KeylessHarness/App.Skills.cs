@@ -249,13 +249,17 @@ public partial class App
         if (RESERVED_NAMES.Contains(name)) throw new Exception($"\"{name}\" is a command name, pick another name");
         if (body.Trim().Length == 0) throw new Exception("The instructions are empty");
         if (body.Length > 100_000) throw new Exception("The instructions are too long (100 000 characters at most)");
-        if (name != was && LoadSkills().TryGetValue(name, out var existing) && existing.Source == "user") throw new Exception($"A skill named \"{name}\" already exists");
+        var skills = LoadSkills();
+        if (name != was && skills.TryGetValue(name, out var existing) && existing.Source == "user") throw new Exception($"A skill named \"{name}\" already exists");
+        Skill prev = null;
+        if (was.Length > 0) skills.TryGetValue(was, out prev);
+        if (prev == null) skills.TryGetValue(name, out prev);
         // the same name as a built-in or project skill: the user's copy overrides it (delete the copy to go back)
         var dir = Path.Combine(USER_SKILLS, name);
         var old = Path.Combine(USER_SKILLS, was);
         if (was.Length > 0 && was != name && SKILL_NAME_RE.IsMatch(was) && File.Exists(Path.Combine(old, "SKILL.md"))) Directory.Move(old, dir);
         // a new copy of a built-in or project skill takes its extra files (templates, add-ons) along
-        if (!Directory.Exists(dir) && LoadSkills().TryGetValue(name, out var orig) && orig.Source != "user" && orig.Dir != null)
+        if (!Directory.Exists(dir) && skills.TryGetValue(name, out var orig) && orig.Source != "user" && orig.Dir != null)
         {
             foreach (var f in Directory.EnumerateFiles(orig.Dir, "*", SearchOption.AllDirectories))
             {
@@ -273,10 +277,14 @@ public partial class App
             var items = (v is JsonArray a ? a.Select(x => Js.Str(x)) : Js.Str(v).Split(',')).Select(x => Regex.Replace(x, @"[\r\n,]+", " ").Trim()).Where(x => x.Length > 0).Distinct().Take(80).ToList();
             return items.Count > 0 ? $"{key}: {string.Join(", ", items)}\n" : "";
         }
-        var mode = Js.Str(b["mode"]) is "auto" or "suggest" ? $"mode: {Js.Str(b["mode"])}\n" : "";
-        var title = Js.Str(b["title"]).Trim();
+        // B19: preserve existing metadata when a partial caller omits the key (explicit "" or [] still clears it)
+        var title = (b.ContainsKey("title") && b["title"] is not null ? Js.Str(b["title"]) : (prev?.Title ?? "")).Trim();
+        var triggersNode = b.ContainsKey("triggers") && b["triggers"] is not null ? b["triggers"] : (prev is { Triggers.Count: > 0 } ? Js.StrArr(prev.Triggers) : null);
+        var filesNode = b.ContainsKey("files") && b["files"] is not null ? b["files"] : (prev is { Globs.Count: > 0 } ? Js.StrArr(prev.Globs) : null);
+        var modeVal = b.ContainsKey("mode") && b["mode"] is not null ? Js.Str(b["mode"]) : (prev?.Mode ?? "");
+        var mode = modeVal is "auto" or "suggest" ? $"mode: {modeVal}\n" : "";
         File.WriteAllText(Path.Combine(dir, "SKILL.md"),
-            $"---\nname: {name}\n{(title.Length > 0 ? $"title: {Js.Slice(title, 0, 60)}\n" : "")}description: {desc}\n{Line("triggers", b["triggers"])}{Line("files", b["files"])}{mode}---\n\n{body.Trim()}\n", Js.Utf8);
+            $"---\nname: {name}\n{(title.Length > 0 ? $"title: {Js.Slice(title, 0, 60)}\n" : "")}description: {desc}\n{Line("triggers", triggersNode)}{Line("files", filesNode)}{mode}---\n\n{body.Trim()}\n", Js.Utf8);
         ScheduleState();
     }
 

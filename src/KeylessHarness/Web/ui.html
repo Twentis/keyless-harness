@@ -390,7 +390,7 @@ body.fresh #acMenu{left:20px;right:20px}
 #pv.drag iframe{pointer-events:none}
 
 /* ── Modals & Forms ── */
-#info,#memory,#settings,#skills,#viewer,#welcome,#projects,#instructions{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.62);display:grid;place-items:center;padding:16px}
+#info,#memory,#settings,#skills,#viewer,#welcome,#projects,#instructions,#team{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.62);display:grid;place-items:center;padding:16px}
 .sheet{width:min(580px,94vw);max-height:86vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:16px}
 #viewer .sheet{width:min(900px,94vw);height:86vh}
 #instructions .sheet{width:min(700px,94vw)}
@@ -400,7 +400,7 @@ body.fresh #acMenu{left:20px;right:20px}
 .sh-ft{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .col{display:block;padding:8px 0;font-size:13.5px}.col span{display:block;margin-bottom:6px}
-.sh-body input[type=number],.sh-body input[type=text],.sh-body input[type=password],.sh-body select,.sh-body textarea,#skName,#skDesc,#skBody,#memIn{width:100%;background-color:var(--term);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:7px 10px;font:13px var(--sans)}
+.sh-body input[type=number],.sh-body input[type=text],.sh-body input[type=password],.sh-body select,.sh-body textarea,#skName,#skTitle,#skDesc,#skTriggers,#skFiles,#skBody,#memIn{width:100%;background-color:var(--term);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:7px 10px;font:13px var(--sans)}
 .sh-body .row select{width:auto;max-width:56%;min-width:140px}
 .sh-body select{padding-right:30px}
 .sh-body input[type=number]{width:84px}.sh-body input[type=text],.sh-body input[type=password],.sh-body textarea{font-family:var(--mono)}.sh-body textarea{resize:vertical}
@@ -715,7 +715,11 @@ select option{background:var(--panel);color:var(--text)}
     <div id="skillList"></div>
     <div id="skillEdit" hidden>
       <label for="skName">Name (you call it with /name)</label><input id="skName" maxlength="40" placeholder="release-notes" autocomplete="off" spellcheck="false">
+      <label for="skTitle">Title (optional)</label><input id="skTitle" maxlength="60" placeholder="Title shown in the window (optional)">
       <label for="skDesc">When to use it (the agent sees this line with every request)</label><input id="skDesc" maxlength="300" placeholder="Write release notes from the git history since the last tag">
+      <label for="skTriggers">Triggers (comma-separated words or re:regex)</label><input id="skTriggers" placeholder="release, changelog, re:v\d+\.\d+" autocomplete="off" spellcheck="false">
+      <label for="skFiles">Files (comma-separated globs)</label><input id="skFiles" placeholder="*.md, CHANGELOG*" autocomplete="off" spellcheck="false">
+      <div class="col"><span>Mode</span><select id="skMode"><option value="auto">Auto: add it when it fits</option><option value="suggest">Agent decides</option></select></div>
       <label for="skBody">Instructions</label><textarea id="skBody" placeholder="Step by step: what to do, what to check, and what the answer should look like."></textarea>
       <div id="skNote"></div>
       <div class="btns" style="justify-content:flex-end"><button class="btn dng" id="skDelete" hidden>Delete</button><span style="flex:1"></span><button class="btn" id="skCancel">Cancel</button><button class="btn pri" id="skSave">Save</button></div>
@@ -1695,7 +1699,20 @@ select option{background:var(--panel);color:var(--text)}
     else if (a === 'stop') { if (confirm(tr('End the agent session?'))) send('/stop'); }
   });
   document.addEventListener('click', (e) => { if (!e.target.closest('.pop') && !e.target.closest('.proj-wrap')) closePops(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePops(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    closePops();
+    if (!$('#skills').hidden) {
+      if (!$('#skillEdit').hidden) listSkills();
+      else $('#skills').hidden = true;
+      return;
+    }
+    if (!$('#settings').hidden) { closeS(); return; }
+    for (const id of ['team', 'projects', 'instructions', 'viewer', 'memory', 'info', 'welcome']) {
+      const el = $('#' + id);
+      if (el && !el.hidden) { el.hidden = true; return; }
+    }
+  });
 
   // ── helpers for the panels below ──
   const fmtSize = (n) => (n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB');
@@ -1846,7 +1863,7 @@ select option{background:var(--panel);color:var(--text)}
   const cbox = document.querySelector('.cbox');
   cbox.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); cbox.classList.add('drop'); } });
   cbox.addEventListener('dragleave', () => cbox.classList.remove('drop'));
-  cbox.addEventListener('drop', (e) => { cbox.classList.remove('drop'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+  cbox.addEventListener('drop', (e) => { e.preventDefault(); cbox.classList.remove('drop'); const fs = [...(e.dataTransfer?.files || [])]; if (fs.length) addFiles(fs); });
 
   // ── skills ──
   let skills = [], editing = null;
@@ -1866,7 +1883,13 @@ select option{background:var(--panel);color:var(--text)}
   }
   function editSkill(s) {
     editing = s;
-    $('#skName').value = s ? s.name : ''; $('#skDesc').value = s ? s.description : ''; $('#skBody').value = s ? s.body : '';
+    $('#skName').value = s ? s.name : '';
+    $('#skTitle').value = s ? (s.title || '') : '';
+    $('#skDesc').value = s ? s.description : '';
+    $('#skTriggers').value = s && Array.isArray(s.triggers) ? s.triggers.join(', ') : '';
+    $('#skFiles').value = s && Array.isArray(s.files) ? s.files.join(', ') : '';
+    $('#skMode').value = s && (s.mode === 'auto' || s.mode === 'suggest') ? s.mode : 'auto';
+    $('#skBody').value = s ? s.body : '';
     $('#skDelete').hidden = !s || s.source !== 'user';
     $('#skNote').textContent = !s ? tr('The agent sees the name and description with every request and loads the instructions when they fit. You can also call a skill yourself: /name your request.')
       : s.source !== 'user' ? tr('This is a {0} skill. Saving makes your own copy, which is used instead of it.', tr(s.source))
@@ -1880,7 +1903,17 @@ select option{background:var(--panel);color:var(--text)}
   $('#skNew').onclick = () => editSkill(null);
   $('#skCancel').onclick = listSkills;
   $('#skSave').onclick = async () => {
-    if (await api('/api/skill/save', { name: $('#skName').value, description: $('#skDesc').value, body: $('#skBody').value, was: editing ? editing.name : '' })) { toast(tr('Skill saved')); listSkills(); }
+    const payload = {
+      name: $('#skName').value,
+      title: $('#skTitle').value,
+      description: $('#skDesc').value,
+      triggers: $('#skTriggers').value,
+      files: $('#skFiles').value,
+      mode: $('#skMode').value,
+      body: $('#skBody').value,
+      was: editing ? editing.name : '',
+    };
+    if (await api('/api/skill/save', payload)) { toast(tr('Skill saved')); listSkills(); }
   };
   $('#skDelete').onclick = async () => { if (editing && confirm(tr('Delete the skill /{0}?', editing.name)) && await api('/api/skill/delete', { name: editing.name })) listSkills(); };
   $('#skillList').addEventListener('click', async (e) => {
@@ -1984,10 +2017,17 @@ select option{background:var(--panel);color:var(--text)}
     if (await api('/api/projects/delete', { id: editingProjId })) { $('#projects').hidden = true; toast(tr('Project removed')); }
   };
 
+  let insLoadSeq = 0;
   async function openInstructions() {
+    const seq = ++insLoadSeq;
+    $('#insSave').disabled = true;
+    $('#insGlobal').disabled = true;
+    $('#insProj').disabled = true;
+    $('#insClaude').disabled = true;
     $('#instructions').hidden = false;
     try {
       const j = await getJson('/api/instructions');
+      if (seq !== insLoadSeq) return;
       const d = j.instructions || j;
       $('#insGlobal').value = d.globalText || '';
       $('#insProj').value = d.projectText != null ? d.projectText : (d.projectFileText || '');
@@ -2000,7 +2040,11 @@ select option{background:var(--panel);color:var(--text)}
         d.rulesCount > 0 ? `<span class="ftag">${esc(tr('Rules:'))} <b>${esc(d.rulesCount)}</b></span>` : '',
       ].filter(Boolean).join('');
       $('#insMeta').innerHTML = badges;
-    } catch (e) { toast(e.message); }
+      $('#insGlobal').disabled = false;
+      $('#insProj').disabled = false;
+      $('#insClaude').disabled = false;
+      $('#insSave').disabled = false;
+    } catch (e) { if (seq === insLoadSeq) toast(e.message); }
   }
   sheet('instructions');
   $('#openInstructions').onclick = openInstructions;

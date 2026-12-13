@@ -119,4 +119,101 @@ public class WebUiFeatureTests
         Assert.DoesNotContain("\uFFFD", Ui());
         Assert.DoesNotContain("\uFFFD", File.ReadAllText(T.RepoFile("src/KeylessHarness/Resources/ru.json")));
     }
+
+    [Fact]
+    public void B19_team_modal_is_in_the_fixed_overlay_selector()
+    {
+        var ui = Ui();
+        Assert.Contains("#info,#memory,#settings,#skills,#viewer,#welcome,#projects,#instructions,#team{position:fixed;inset:0;", ui);
+    }
+
+    [Fact]
+    public void B19_web_skill_editor_exposes_and_sends_title_triggers_files_and_mode()
+    {
+        var ui = Ui();
+        foreach (var id in new[] { "skTitle", "skTriggers", "skFiles", "skMode" })
+        {
+            Assert.Contains($"id=\"{id}\"", ui);
+            Assert.Contains($"$('#{id}').value", ui);
+        }
+        Assert.Contains("title: $('#skTitle').value,", ui);
+        Assert.Contains("triggers: $('#skTriggers').value,", ui);
+        Assert.Contains("files: $('#skFiles').value,", ui);
+        Assert.Contains("mode: $('#skMode').value,", ui);
+    }
+
+    [Fact]
+    public void B19_SaveSkill_preserves_omitted_metadata_and_clears_explicit_empty()
+    {
+        using var env = new TestApp();
+        env.SaveSkill(new JsonObject
+        {
+            ["name"] = "demo-b19",
+            ["title"] = "Demo Title",
+            ["description"] = "Initial description",
+            ["triggers"] = "deploy, release",
+            ["files"] = "*.yml, Dockerfile",
+            ["mode"] = "auto",
+            ["body"] = "Step 1: run checks.",
+        });
+
+        // Partial update omitting title/triggers/files/mode must NOT clobber them
+        env.SaveSkill(new JsonObject
+        {
+            ["name"] = "demo-b19",
+            ["was"] = "demo-b19",
+            ["description"] = "Updated description",
+            ["body"] = "Step 1: run checks.\nStep 2: ship.",
+        });
+
+        var kept = env.LoadSkills()["demo-b19"];
+        Assert.Equal("Demo Title", kept.Title);
+        Assert.Equal(new[] { "deploy", "release" }, kept.Triggers);
+        Assert.Equal(new[] { "*.yml", "Dockerfile" }, kept.Globs);
+        Assert.Equal("auto", kept.Mode);
+        Assert.Equal("Updated description", kept.Description);
+
+        // Explicit empty values DO clear metadata
+        env.SaveSkill(new JsonObject
+        {
+            ["name"] = "demo-b19",
+            ["was"] = "demo-b19",
+            ["title"] = "",
+            ["description"] = "Cleared",
+            ["triggers"] = "",
+            ["files"] = "",
+            ["mode"] = "suggest",
+            ["body"] = "Body",
+        });
+
+        var cleared = env.LoadSkills()["demo-b19"];
+        Assert.True(string.IsNullOrEmpty(cleared.Title));
+        Assert.Empty(cleared.Triggers);
+        Assert.Empty(cleared.Globs);
+        Assert.Equal("suggest", cleared.Mode);
+    }
+
+    [Fact]
+    public void B19_openInstructions_locks_save_while_loading_with_race_guard()
+    {
+        var ui = Ui();
+        var start = ui.IndexOf("async function openInstructions()", StringComparison.Ordinal);
+        var end = ui.IndexOf("sheet('instructions');", start, StringComparison.Ordinal);
+        Assert.True(start > 0 && end > start);
+        var body = ui[start..end];
+        var lockPos = body.IndexOf("$('#insSave').disabled = true;", StringComparison.Ordinal);
+        var fetchPos = body.IndexOf("await getJson('/api/instructions')", StringComparison.Ordinal);
+        var unlockPos = body.IndexOf("$('#insSave').disabled = false;", StringComparison.Ordinal);
+        Assert.True(lockPos > 0 && fetchPos > lockPos && unlockPos > fetchPos);
+        Assert.Contains("if (seq !== insLoadSeq) return;", body);
+    }
+
+    [Fact]
+    public void B21_web_escape_closes_subscreens_and_modals_and_drop_prevents_default()
+    {
+        var ui = Ui();
+        Assert.Contains("if (!$('#skillEdit').hidden) listSkills();", ui);
+        Assert.Contains("for (const id of ['team', 'projects', 'instructions', 'viewer', 'memory', 'info', 'welcome'])", ui);
+        Assert.Contains("cbox.addEventListener('drop', (e) => { e.preventDefault();", ui);
+    }
 }
