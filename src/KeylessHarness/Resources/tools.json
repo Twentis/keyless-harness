@@ -1259,13 +1259,17 @@
       "quiet": false,
       "noThought": false,
       "noReminder": false,
-      "description": "Windows: save a screenshot of all monitors to a PNG file.",
+      "description": "Windows: save a screenshot of all monitors (or a specific window when window= is set) to a PNG file.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "path": {
             "type": "string",
             "description": "Where to save (default: screenshot-<time>.png in the working directory)"
+          },
+          "window": {
+            "type": "string",
+            "description": "Optional window title substring, process name, or PID to capture instead of the entire screen"
           }
         }
       }
@@ -1601,6 +1605,115 @@
         },
         "required": [
           "query"
+        ]
+      }
+    },
+    {
+      "name": "read_file_base64",
+      "description": "Read a binary (or text) file in base64 chunks using offset and max_bytes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File path to read"
+          },
+          "offset": {
+            "type": "number",
+            "description": "Byte offset to start from (default 0)"
+          },
+          "max_bytes": {
+            "type": "number",
+            "description": "Maximum bytes to read in this chunk (1..524288, default 65536)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "write_file_base64",
+      "description": "Write or append raw bytes decoded from base64 to a file (up to 2 MB per chunk).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Target file path"
+          },
+          "base64": {
+            "type": "string",
+            "description": "Base64-encoded bytes"
+          },
+          "mode": {
+            "type": "string",
+            "description": "overwrite (default), append, or create"
+          }
+        },
+        "required": [
+          "path",
+          "base64"
+        ]
+      }
+    },
+    {
+      "name": "make_zip",
+      "description": "Create a .zip archive from one or more files or folders inside the workspace.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "output_path": {
+            "type": "string",
+            "description": "Output .zip file path"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "List of file/folder paths to include"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Overwrite output_path if it already exists"
+          }
+        },
+        "required": [
+          "output_path",
+          "sources"
+        ]
+      }
+    },
+    {
+      "name": "extract_zip",
+      "description": "Safely extract a .zip archive with Zip-Slip path traversal and Zip-Bomb size limits.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "zip_path": {
+            "type": "string",
+            "description": "Path to the .zip archive"
+          },
+          "dest_dir": {
+            "type": "string",
+            "description": "Destination folder (default '.')"
+          },
+          "overwrite": {
+            "type": "boolean",
+            "description": "Overwrite existing files (default false)"
+          },
+          "max_files": {
+            "type": "number",
+            "description": "Max files allowed (default 5000)"
+          },
+          "max_bytes": {
+            "type": "number",
+            "description": "Max total extracted bytes (default 268435456)"
+          }
+        },
+        "required": [
+          "zip_path"
         ]
       }
     }

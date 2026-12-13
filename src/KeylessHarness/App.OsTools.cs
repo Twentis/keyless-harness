@@ -372,21 +372,54 @@ public partial class App
         ["win_screenshot"] = async (a, _) =>
         {
             var file = ShotFile(a);
-            await Approve("Take a screenshot", file, "write");
+            var win = Arg(a, "window").Trim();
+            await Approve(win.Length > 0 ? $"Take a window screenshot ({win})" : "Take a screenshot", file, "write");
+            if (win.Length == 0)
+            {
+                return ArgvRes(await Pwsh(new[]
+                {
+                    "Add-Type -AssemblyName System.Windows.Forms, System.Drawing",
+                    // without this a scaled display (125%, 150%) gives only part of the screen
+                    "Add-Type -Name Dpi -Namespace NC -MemberDefinition \"[DllImport(\"\"user32.dll\"\")] public static extern bool SetProcessDPIAware();\"",
+                    "[NC.Dpi]::SetProcessDPIAware() | Out-Null",
+                    "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen",
+                    "$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height",
+                    "$g = [System.Drawing.Graphics]::FromImage($bmp)",
+                    "$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)",
+                    "$bmp.Save($env:NC_FILE, [System.Drawing.Imaging.ImageFormat]::Png)",
+                    "$g.Dispose(); $bmp.Dispose()",
+                    "\"Saved: $($env:NC_FILE) ($($b.Width)x$($b.Height))\"",
+                }, new Dictionary<string, string> { ["NC_FILE"] = file }));
+            }
+            // P-42: Capture a specific top-level window by title substring, process name, or PID
             return ArgvRes(await Pwsh(new[]
             {
                 "Add-Type -AssemblyName System.Windows.Forms, System.Drawing",
-                // without this a scaled display (125%, 150%) gives only part of the screen
-                "Add-Type -Name Dpi -Namespace NC -MemberDefinition \"[DllImport(\"\"user32.dll\"\")] public static extern bool SetProcessDPIAware();\"",
-                "[NC.Dpi]::SetProcessDPIAware() | Out-Null",
-                "$b = [System.Windows.Forms.SystemInformation]::VirtualScreen",
-                "$bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height",
+                "Add-Type -Namespace NC -Name WinShot -MemberDefinition '",
+                "  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }",
+                "  [DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();",
+                "  [DllImport(\"user32.dll\")] public static extern bool GetWindowRect(IntPtr h, out RECT r);",
+                "  [DllImport(\"user32.dll\")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);",
+                "  [DllImport(\"dwmapi.dll\")] public static extern int DwmGetWindowAttribute(IntPtr h, int attr, out RECT r, int sz);",
+                "'",
+                "[NC.WinShot]::SetProcessDPIAware() | Out-Null",
+                "$q = $env:NC_WIN",
+                "$procs = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle }",
+                "$hit = $procs | Where-Object { $_.Id.ToString() -eq $q -or $_.ProcessName -like \"*$q*\" -or $_.MainWindowTitle -like \"*$q*\" } | Select-Object -First 1",
+                "if (-not $hit) { $avail = ($procs | Select-Object -First 12 | ForEach-Object { \"$($_.ProcessName): $($_.MainWindowTitle)\" }) -join '; '; throw \"Window not found: $q. Visible: $avail\" }",
+                "$h = $hit.MainWindowHandle",
+                "$r = New-Object NC.WinShot+RECT",
+                "$hr = [NC.WinShot]::DwmGetWindowAttribute($h, 9, [ref]$r, [System.Runtime.InteropServices.Marshal]::SizeOf($r))",
+                "if ($hr -ne 0 -or ($r.Right - $r.Left) -le 0) { [NC.WinShot]::GetWindowRect($h, [ref]$r) | Out-Null }",
+                "$w = [Math]::Max(1, $r.Right - $r.Left); $ht = [Math]::Max(1, $r.Bottom - $r.Top)",
+                "$bmp = New-Object System.Drawing.Bitmap $w, $ht",
                 "$g = [System.Drawing.Graphics]::FromImage($bmp)",
-                "$g.CopyFromScreen($b.Left, $b.Top, 0, 0, $bmp.Size)",
+                "$hdc = $g.GetHdc(); $ok = [NC.WinShot]::PrintWindow($h, $hdc, 2); $g.ReleaseHdc($hdc)",
+                "if (-not $ok) { $g.CopyFromScreen($r.Left, $r.Top, 0, 0, $bmp.Size) }",
                 "$bmp.Save($env:NC_FILE, [System.Drawing.Imaging.ImageFormat]::Png)",
                 "$g.Dispose(); $bmp.Dispose()",
-                "\"Saved: $($env:NC_FILE) ($($b.Width)x$($b.Height))\"",
-            }, new Dictionary<string, string> { ["NC_FILE"] = file }));
+                "\"Saved: $($env:NC_FILE) ($($w)x$($ht)) · window: $($hit.MainWindowTitle)\"",
+            }, new Dictionary<string, string> { ["NC_FILE"] = file, ["NC_WIN"] = win }));
         },
         ["win_clipboard"] = async (a, _) =>
         {

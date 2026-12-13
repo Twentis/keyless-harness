@@ -944,5 +944,13 @@
   "Turn Inspector": "Инспектор ходов",
   "No tool steps recorded yet.": "Шагов инструментов пока нет.",
   "Copy wake prompt": "Скопировать промпт пробуждения",
-  "Wake prompt copied": "Промпт пробуждения скопирован"
+  "Wake prompt copied": "Промпт пробуждения скопирован",
+  "Append": "Дописать",
+  "zipped": "упакован",
+  "Zipped": "Упакован",
+  "extracted": "распакован",
+  "Extracted": "Распакован",
+  "{0:0.00} s": "{0:0.00} с",
+  "updated": "обновлён",
+  "Updated": "Обновлён"
 }

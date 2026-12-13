@@ -1114,8 +1114,8 @@ public static class Panels
         var toolMs = (long)Js.NumOr(timing["toolTimeMs"], 0);
         body.Children.Add(KeyValueGrid(new[]
         {
-            ("Model Think Time", $"{thinkMs / 1000.0:0.00} s"),
-            ("Tool Time", $"{toolMs / 1000.0:0.00} s"),
+            ("Model Think Time", Loc.F("{0:0.00} s", thinkMs / 1000.0)),
+            ("Tool Time", Loc.F("{0:0.00} s", toolMs / 1000.0)),
             ("In flight", ((int)Js.NumOr(timing["inFlight"], 0)).ToString()),
             ("Rate (10s / 60s)", $"{(int)Js.NumOr(timing["rate10s"], 0)} / {(int)Js.NumOr(timing["rate60s"], 0)} calls"),
         }));
