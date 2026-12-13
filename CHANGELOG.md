@@ -8,6 +8,7 @@ Hotfix for Desktop startup crash in `0.6.0`.
 
 ### Fixed
 - **Desktop startup crash (`InvalidCastException` in `ScrollBar`):** `ScrollBarTrackBorderThemeThickness` in `UiKit.ApplyStyles` was set to `new Thickness(0)` instead of `0.0` (`double`), crashing Avalonia's `Shape.StrokeThickness` binding during the initial layout pass. Added a regression guard in `ScrollbarTests`.
+- **Linux/CI reliability (`ChildProc.Closed` & `FormatDriveName`):** Drain queued `EventLoop` stdout/stderr callbacks before completing `ChildProc.Closed` so fast commands never lose output; strip both `\` and `/` in `App.FormatDriveName` on Unix.
 
 ## [0.6.0] - 2026-12-13
 
