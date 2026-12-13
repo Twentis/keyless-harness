@@ -869,5 +869,9 @@
   "Give this agent a new key? Its old link will stop working.": "Выдать агенту новый ключ? Старая ссылка перестанет работать.",
   "Remove agent {0} from the team?": "Удалить агента «{0}» из команды?",
   "Pasted {0}": "Вставлено {0}",
-  "Pasted {0} files": "Вставлено файлов: {0}"
+  "Pasted {0} files": "Вставлено файлов: {0}",
+  "Proxy for the internet": "Прокси для интернета",
+  "Proxy for the internet (empty: system default)": "Прокси для интернета (пусто — как в системе)",
+  "http://host:port, https://host:port or socks5://host:port. Used by the web tools, the update check and the tunnels (ngrok, cloudflared, tailscale).": "http://хост:порт, https://хост:порт или socks5://хост:порт. Используется веб-инструментами, проверкой обновлений и туннелями (ngrok, cloudflared, tailscale).",
+  "http://host:port, https://host:port or socks5://host:port. Used by the web tools (fetch_url, http_request, download_file), the update check, the tool downloads and the tunnels (ngrok, cloudflared, tailscale). Empty: the system proxy of Windows, or a direct connection when it has none.": "http://хост:порт, https://хост:порт или socks5://хост:порт. Используется веб-инструментами (fetch_url, http_request, download_file), проверкой обновлений, загрузкой инструментов и туннелями (ngrok, cloudflared, tailscale). Пусто — системный прокси Windows, а если его нет — прямое подключение."
 }

@@ -9,10 +9,8 @@ namespace KeylessHarness;
 
 public partial class App
 {
-    static readonly HttpClient Web = new(new SocketsHttpHandler
-    {
-        AllowAutoRedirect = false, UseCookies = false, AutomaticDecompression = DecompressionMethods.All,
-    }) { Timeout = Timeout.InfiniteTimeSpan };
+    // P-13: rebuilt by ApplyProxy when the proxy address changes
+    internal static HttpClient Web = MakeWebHttp(null);
 
     /// <summary>The URL checks shared by all web tools: http(s) only, never the local network.</summary>
     Uri PublicUrl(string url)

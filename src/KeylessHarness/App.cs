@@ -173,7 +173,7 @@ public partial class App
         ["mode"] = _globalMode ?? MODE, ["confirmCommands"] = S.ConfirmCommands, ["confirmWrites"] = S.ConfirmWrites, ["autoSafe"] = S.AutoSafe, ["memory"] = S.Memory,
         ["approveTimeout"] = args.ApproveTimeout, ["waitSeconds"] = args.WaitSeconds, ["commandTimeout"] = S.CommandTimeout,
         ["allowAnywhere"] = args.AllowAnywhere, ["fullAccess"] = S.FullAccess, ["showThoughts"] = showThoughts, ["systemInChat"] = systemInChat, ["autoCheckUpdates"] = autoCheckUpdates,
-        ["themePreset"] = themePreset, ["useSystemAccent"] = useSystemAccent, ["uiScale"] = uiScale,
+        ["themePreset"] = themePreset, ["useSystemAccent"] = useSystemAccent, ["uiScale"] = uiScale, ["proxy"] = proxy,
         ["codeMode"] = _globalCodeMode ?? codeMode, ["readClaudeMd"] = readClaudeMd, ["defaultWorkspaceDir"] = defaultWorkspaceDir ?? "",
         ["denyPatterns"] = Js.StrArr(S.DenyPatterns), ["disabledSkills"] = Js.StrArr(S.DisabledSkills),
     };
@@ -198,6 +198,7 @@ public partial class App
         var tp = Js.StrOrNull(o["themePreset"])?.Trim();
         if (!string.IsNullOrEmpty(tp) && tp.Length <= 40) themePreset = tp;
         if (o.ContainsKey("useSystemAccent")) useSystemAccent = Js.Truthy(o["useSystemAccent"]);
+        if (o.ContainsKey("proxy")) ApplyProxy(Js.Str(o["proxy"])); // P-13: web tools, updates and tunnels
         if (o.ContainsKey("uiScale")) uiScale = Math.Round(Math.Max(0.75, Math.Min(Js.NumOr(o["uiScale"], 1.0), 1.50)), 2);
         var cm = Js.StrOrNull(o["codeMode"])?.Trim().ToLowerInvariant();
         if (cm is "off" or "hybrid" or "strict") { _globalCodeMode = cm; codeMode = ActiveProject?.CodeMode is "off" or "hybrid" or "strict" ? ActiveProject.CodeMode : cm; }

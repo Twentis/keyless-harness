@@ -157,7 +157,7 @@ public partial class App
     HttpClient MakeUpdateHttp(int timeoutSeconds)
     {
         if (UpdateHttpOverride != null) return UpdateHttpOverride;
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
+        var client = new HttpClient(SimpleHandler(proxy)) { Timeout = TimeSpan.FromSeconds(timeoutSeconds) };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("KeylessHarness", EffectiveCurrentVersion));
         client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
         return client;

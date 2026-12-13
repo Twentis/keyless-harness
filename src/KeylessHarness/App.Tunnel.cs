@@ -79,7 +79,7 @@ public partial class App
     {
         var dir = Path.GetDirectoryName(NGROK_LOCAL)!;
         Directory.CreateDirectory(dir);
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var http = new HttpClient(SimpleHandler(proxy)) { Timeout = TimeSpan.FromMinutes(5) };
         var r = await http.GetAsync($"https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-{NGROK_PKG}");
         if (!r.IsSuccessStatusCode) throw new Exception($"HTTP {(int)r.StatusCode}");
         var bytes = await r.Content.ReadAsByteArrayAsync();
@@ -97,7 +97,7 @@ public partial class App
     async Task DownloadCloudflared()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(CloudflaredLocal)!);
-        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var http = new HttpClient(SimpleHandler(proxy)) { Timeout = TimeSpan.FromMinutes(5) };
         var r = await http.GetAsync($"https://github.com/cloudflare/cloudflared/releases/latest/download/{CLOUDFLARED_PKG}");
         if (!r.IsSuccessStatusCode) throw new Exception($"HTTP {(int)r.StatusCode}");
         var tmp = CloudflaredLocal + ".part";
@@ -169,7 +169,7 @@ public partial class App
             });
             return;
         }
-        var env = ChildProc.BaseEnv(extraEnv);
+        var env = ChildProc.BaseEnv(ProxyEnv(extraEnv));
         Sys("info", fixedUrl != null || (provider == "ngrok" && !string.IsNullOrEmpty(args.PublicUrl)) ? $"Starting the {label} at {args.PublicUrl}…" : $"Starting the {label}…");
         var announced = false; var errorShown = false; var authFailed = false;
         var buf = "";

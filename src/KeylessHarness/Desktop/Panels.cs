@@ -502,6 +502,7 @@ public static class Panels
         var tunnel = new ComboBox { ItemsSource = new[] { "ngrok", "Cloudflare Tunnel", "Tailscale Funnel", "Automatic (sets itself up)" }.Select(Loc.T).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(tunnelIds, Js.Str(snap["tunnelProvider"], "ngrok"))), Width = 200 };
         var cfTok = Input("", Js.Truthy(snap["hasCloudflareToken"]) ? "Saved. Paste a new token to replace it, - to remove it" : "Empty: a quick tunnel (*.trycloudflare.com)", true, true);
         var pubUrl = Input(Js.Str(snap["publicUrl"]), "https://… (optional)", false, true);
+        var proxyBox = Input(Js.Str(s["proxy"]), "http://127.0.0.1:7890 (empty: system default)", false, true);
         var pairOut = Sel("", 12.5, Green, mono: true);
 
         var browse = Btn("Browse…", () => SafeAsync(async () =>
@@ -538,6 +539,7 @@ public static class Panels
         body.Children.Add(Field("ngrok authtoken", ngrok, "Free account at dashboard.ngrok.com → Your Authtoken. The tunnel restarts as soon as you save."));
         body.Children.Add(Field("Cloudflare tunnel token", cfTok, "Optional. Empty: a quick tunnel without an account, at a new *.trycloudflare.com address on every start. A token of a named tunnel (Cloudflare dashboard → Networks → Tunnels) gives a fixed address: put it in Public address."));
         body.Children.Add(Field("Public address", pubUrl, "Optional fixed https address: your ngrok domain, or the hostname of the named Cloudflare tunnel. Tailscale Funnel uses this PC's *.ts.net name by itself. Automatic: Tailscale if it is installed (installs and signs in by itself on Windows, opens the sign-in page), otherwise ngrok with a token, otherwise a Cloudflare quick tunnel."));
+        body.Children.Add(Field("Proxy for the internet", proxyBox, "http://host:port, https://host:port or socks5://host:port. Used by the web tools (fetch_url, http_request, download_file), the update check, the tool downloads and the tunnels (ngrok, cloudflared, tailscale). Empty: the system proxy of Windows, or a direct connection when it has none."));
         body.Children.Add(Field("Working folder", rootRow, "Active workspace folder (applies immediately)."));
         body.Children.Add(Field("Default workspace (\"No Project\" folder)", defWsRow, "Used when no project is selected (default: ~/.keyless/workspace)."));
         body.Children.Add(Section("Confirmations"));
@@ -686,6 +688,7 @@ public static class Panels
                 ["tunnelProvider"] = tunnelIds[Math.Clamp(tunnel.SelectedIndex, 0, tunnelIds.Length - 1)],
                 ["cloudflareToken"] = (cfTok.Text ?? "").Trim(),
                 ["publicUrl"] = (pubUrl.Text ?? "").Trim(),
+                ["proxy"] = (proxyBox.Text ?? "").Trim(),
             };
             var (ok, err) = await Core.GetAsync(() => app.UpdateSettingsFromUi(patch, true));
             if (!ok) { host.Toast(err); return; }

@@ -660,6 +660,7 @@ body.fresh #acMenu{left:20px;right:20px}
     <label class="col"><span>Tunnel for MCP</span><select id="s_tunnel"><option value="ngrok">ngrok</option><option value="cloudflare">Cloudflare Tunnel</option><option value="tailscale">Tailscale Funnel</option><option value="auto">Automatic (sets itself up)</option></select></label>
     <label class="col"><span>Cloudflare tunnel token (optional: a named tunnel with a fixed address; empty — a quick *.trycloudflare.com tunnel)</span><input type="password" id="s_cftoken" autocomplete="off" spellcheck="false"></label>
     <label class="col"><span>Public address (optional: your ngrok domain or the hostname of a named Cloudflare tunnel)</span><input type="text" id="s_puburl" autocomplete="off" spellcheck="false" placeholder="https://…"></label>
+    <label class="col"><span>Proxy for the internet (empty: system default)</span><input type="text" id="s_proxy" autocomplete="off" spellcheck="false" placeholder="http://127.0.0.1:7890"><div class="hint">http://host:port, https://host:port or socks5://host:port. Used by the web tools, the update check and the tunnels (ngrok, cloudflared, tailscale).</div></label>
     <label class="col" id="s_root_row"><span>Working folder (active workspace)</span><input type="text" id="s_root" spellcheck="false"></label>
     <label class="col" id="s_defws_row"><span>Default workspace ("No Project" folder)</span><input type="text" id="s_defws" spellcheck="false" placeholder="~/.keyless/workspace"></label>
     <h5>Interface</h5>
@@ -1494,7 +1495,8 @@ body.fresh #acMenu{left:20px;right:20px}
     refreshPalSwatches();
     S$('s_ngrok').value = ''; S$('s_ngrok').placeholder = state.hasNgrokToken ? 'saved — paste a new one to replace it' : 'paste your token here';
     S$('s_tunnel').value = state.tunnelProvider || 'ngrok'; S$('s_sys').checked = !!(state.settings && state.settings.systemInChat); S$('s_cftoken').value = ''; S$('s_cftoken').placeholder = state.hasCloudflareToken ? 'saved — paste a new one to replace it, - to remove it' : 'empty: quick tunnel'; S$('s_puburl').value = state.publicUrl || '';
-    S$('s_tunnel').disabled = S$('s_cftoken').disabled = S$('s_puburl').disabled = !!state.remote;
+    S$('s_proxy').value = state.remote ? '' : (c.proxy || '');
+    S$('s_tunnel').disabled = S$('s_cftoken').disabled = S$('s_puburl').disabled = S$('s_proxy').disabled = !!state.remote;
     S$('s_root').value = state.root || ''; S$('s_root_row').hidden = !state.app;
     S$('s_defws').value = state.defaultWorkspaceDir || c.defaultWorkspaceDir || ''; S$('s_defws_row').hidden = !state.app;
     S$('s_lan').checked = !!state.lan; S$('s_remote').checked = !!state.remoteAccess; S$('s_dev_sec').hidden = !!state.remote;
@@ -1561,6 +1563,7 @@ body.fresh #acMenu{left:20px;right:20px}
       showThoughts: S$('s_th').checked, systemInChat: S$('s_sys').checked, themePreset: S$('s_theme').value, useSystemAccent: S$('s_sys_accent').checked, uiScale: curScale, customCss: S$('s_css').value, denyPatterns: S$('s_deny').value.split('\n'),
       lan: state.remote ? undefined : S$('s_lan').checked, remoteAccess: state.remote ? undefined : S$('s_remote').checked,
       ngrokToken: S$('s_ngrok').value.trim() || undefined,
+      proxy: state.remote ? undefined : S$('s_proxy').value.trim(),
       tunnelProvider: state.remote ? undefined : S$('s_tunnel').value, cloudflareToken: state.remote ? undefined : (S$('s_cftoken').value.trim() || undefined), publicUrl: state.remote ? undefined : S$('s_puburl').value.trim(),
       autoCheckUpdates: S$('s_autoupd').checked,
       root: state.app ? S$('s_root').value.trim() : undefined,

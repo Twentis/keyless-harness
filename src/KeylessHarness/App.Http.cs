@@ -421,6 +421,16 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             else { WriteConfig(new JsonObject { ["root"] = dir, ["defaultWorkspaceDir"] = dir }); ApplyWorkspaceDir(dir); }
         }
         var tunnelChanged = false;
+        var proxyChanged = false;
+        // the proxy is a setting of this PC: a phone or a LAN view cannot change it
+        if (allowNetworkChanges && body.ContainsKey("proxy"))
+        {
+            var np = NormalizeProxy(Js.Str(body["proxy"]), out var perr);
+            if (np == null) return (false, perr);
+            proxyChanged = np != proxy;
+            body["proxy"] = np;
+        }
+        else body.Remove("proxy");
         var ng = Js.StrOrNull(body["ngrokToken"]);
         if (ng != null && ng.Trim().Length > 0 && ng.Trim() != args.NgrokToken)
         {
@@ -459,6 +469,7 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         if (allowNetworkChanges && Js.IsBool(body["lan"])) await SetLan(Js.Truthy(body["lan"]));
         if (allowNetworkChanges && Js.IsBool(body["remoteAccess"])) SetRemote(Js.Truthy(body["remoteAccess"]));
         ApplySettings(body, true);
+        if (proxyChanged && args.Tunnel) RestartTunnel(); // the tunnels talk through the proxy too
         Sys("success", "Settings saved");
         return (true, null);
     }
