@@ -1,0 +1,91 @@
+using System.Text.Json.Nodes;
+
+namespace KeylessHarness.Llm;
+
+// P-14: the provider-neutral conversation of a hosted agent (docs/hosted-agents.md). The providers turn it into
+// their own JSON and back; the agent loop in App.Hosted.cs only sees these types.
+
+/// <summary>A tool the model may call: the same name, description and JSON schema the MCP agents see.</summary>
+public sealed record LlmTool(string Name, string Description, JsonObject Schema);
+
+public sealed class LlmToolCall
+{
+    public string Id = "";
+    public string Name = "";
+    public JsonObject Args = new();
+}
+
+public sealed class LlmImage
+{
+    public string Data = "";          // base64, no data: prefix
+    public string MimeType = "image/png";
+}
+
+/// <summary>One message of the conversation.</summary>
+public sealed class LlmMsg
+{
+    public string Role = "user";                 // user | assistant | tool
+    public string Text = "";
+    public List<LlmToolCall> ToolCalls = new();  // assistant: the calls it made
+    public string ToolCallId;                    // tool: the call this answers
+    public bool IsError;                         // tool: the call failed
+    public List<LlmImage> Images = new();        // user or tool
+    /// <summary>Assistant: the provider's own message as received. The same provider replays it as is (this keeps
+    /// Anthropic thinking blocks and their signatures); another provider, or a null Raw, rebuilds it from the fields.</summary>
+    public JsonNode Raw;
+    public string RawProvider;                   // "openai" | "anthropic": who produced Raw
+}
+
+public sealed class LlmUsage
+{
+    public long InputTokens, OutputTokens, CachedInputTokens;
+}
+
+public sealed class LlmRequest
+{
+    public string Model = "";
+    public string System = "";
+    public List<LlmMsg> Messages = new();
+    public List<LlmTool> Tools = new();
+    public string Effort;                        // null | low | medium | high
+    public int MaxOutputTokens = 4096;
+}
+
+public sealed class LlmReply
+{
+    public string Text = "";
+    public List<LlmToolCall> ToolCalls = new();
+    public JsonNode Raw;
+    public LlmUsage Usage = new();
+    public string StopReason = "";               // as the provider says it: stop, tool_calls, length, end_turn, tool_use, max_tokens
+
+    /// <summary>The assistant message to add to the conversation.</summary>
+    public LlmMsg ToMessage(string provider) => new() { Role = "assistant", Text = Text, ToolCalls = ToolCalls, Raw = Raw, RawProvider = provider };
+}
+
+/// <summary>An error of the model's server. Status 0: no answer at all (network, timeout).</summary>
+public sealed class LlmException : Exception
+{
+    public readonly int Status;
+    public LlmException(int status, string message) : base(message) { Status = status; }
+    public bool Auth => Status is 401 or 403;
+}
+
+/// <summary>Where a provider connects, built from the agent's settings with the key already decrypted.</summary>
+public sealed class LlmEndpoint
+{
+    public string BaseUrl = "";
+    public string Key;                           // null: no key (local servers)
+    public HttpMessageHandler Handler;           // null: a plain handler; the app passes the proxy-aware one
+    public TimeSpan Timeout = TimeSpan.FromSeconds(300);
+    public int MaxRetries = 3;                   // on 429 and 5xx, honouring Retry-After
+}
+
+public interface ILlmProvider
+{
+    /// <summary>"openai" or "anthropic".</summary>
+    string Id { get; }
+    Task<LlmReply> Complete(LlmRequest req, CancellationToken ct);
+    /// <summary>Model ids the server offers (for the settings test button).</summary>
+    Task<List<string>> ListModels(CancellationToken ct);
+}
