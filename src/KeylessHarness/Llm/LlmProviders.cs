@@ -179,4 +179,159 @@ public static class LlmProviders
         }
         return list;
     }
+
+    /// <summary>
+    /// P-25: Sends an HTTP request with ResponseHeadersRead and retries on 429/5xx before streaming starts.
+    /// </summary>
+    internal static async Task<T> SendStreamWithRetries<T>(
+        HttpClient http,
+        Func<HttpRequestMessage> buildRequest,
+        int maxRetries,
+        Func<TimeSpan, CancellationToken, Task> delayFn,
+        Func<HttpResponseMessage, CancellationToken, Task<T>> readResponse,
+        CancellationToken ct)
+    {
+        var retries = Math.Max(0, maxRetries);
+        delayFn ??= static (d, c) => Task.Delay(d, c);
+
+        for (int attempt = 0; ; attempt++)
+        {
+            using var req = buildRequest();
+            HttpResponseMessage resp;
+            try
+            {
+                resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                throw new LlmException(0, "Request timed out");
+            }
+            catch (HttpRequestException ex)
+            {
+                var msg = ex.InnerException?.Message is { Length: > 0 } inner && inner != ex.Message
+                    ? $"{ex.Message}: {inner}"
+                    : ex.Message;
+                throw new LlmException(0, $"Network error: {msg}");
+            }
+
+            using (resp)
+            {
+                var status = (int)resp.StatusCode;
+                if (status is >= 200 and < 300)
+                {
+                    try
+                    {
+                        return await readResponse(resp, ct).ConfigureAwait(false);
+                    }
+                    catch (LlmException)
+                    {
+                        throw;
+                    }
+                    catch (OperationCanceledException) when (ct.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw new LlmException(0, "Stream timed out");
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new LlmException(0, $"Stream read failed: {ex.Message}");
+                    }
+                }
+
+                string errBody;
+                try { errBody = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false); }
+                catch { errBody = ""; }
+
+                var retryable = status == 429 || (status >= 500 && status <= 599);
+                if (retryable && attempt < retries)
+                {
+                    var wait = ComputeRetryDelay(resp, attempt);
+                    if (wait > TimeSpan.Zero)
+                        await delayFn(wait, ct).ConfigureAwait(false);
+                    continue;
+                }
+
+                throw new LlmException(status, ExtractErrorMessage(status, errBody));
+            }
+        }
+    }
+
+    /// <summary>P-25: Incrementally parses Server-Sent Events into (eventName, data) tuples.</summary>
+    internal static async IAsyncEnumerable<(string eventName, string data)> ReadSseEventsAsync(
+        Stream stream,
+        [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 4096, leaveOpen: true);
+        string evName = "";
+        var dataLines = new List<string>();
+
+        while (!ct.IsCancellationRequested)
+        {
+            var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+            if (line == null)
+            {
+                if (dataLines.Count > 0)
+                    yield return (evName, string.Join("\n", dataLines));
+                yield break;
+            }
+            if (line.Length == 0)
+            {
+                if (dataLines.Count > 0)
+                {
+                    var payload = string.Join("\n", dataLines);
+                    var curEv = evName;
+                    evName = "";
+                    dataLines.Clear();
+                    yield return (curEv, payload);
+                }
+                else
+                {
+                    evName = "";
+                }
+                continue;
+            }
+            if (line[0] == ':') continue;
+            var colon = line.IndexOf(':');
+            var field = colon >= 0 ? line[..colon] : line;
+            var val = colon >= 0 ? line[(colon + 1)..] : "";
+            if (val.Length > 0 && val[0] == ' ') val = val[1..];
+            if (field == "event") evName = val;
+            else if (field == "data") dataLines.Add(val);
+        }
+    }
+
+    /// <summary>Extracts native tok/s from Ollama (eval_count/eval_duration ns) or LM Studio (timings.predicted_per_second).</summary>
+    internal static double ExtractProviderTokensPerSec(JsonObject obj)
+    {
+        if (obj == null) return 0;
+        if (obj["timings"] is JsonObject tm)
+        {
+            var pps = Js.NumOr(tm["predicted_per_second"], 0);
+            if (pps > 0) return Math.Round(pps, 2);
+            var pn = Js.NumOr(tm["predicted_n"], 0);
+            var pm = Js.NumOr(tm["predicted_ms"], 0);
+            if (pn > 0 && pm > 0) return Math.Round(pn / (pm / 1000.0), 2);
+        }
+        var evalCount = Js.NumOr(obj["eval_count"], 0);
+        var evalDurNs = Js.NumOr(obj["eval_duration"], 0);
+        if (evalCount > 0 && evalDurNs > 0)
+            return Math.Round(evalCount / (evalDurNs / 1_000_000_000.0), 2);
+        return 0;
+    }
+
+    internal static double ComputeTokensPerSec(long outputTokens, long ttftMs, long durationMs, double providerTokPerSec)
+    {
+        if (providerTokPerSec > 0) return Math.Round(providerTokPerSec, 2);
+        if (outputTokens <= 0) return 0;
+        var genMs = ttftMs > 0 && durationMs > ttftMs ? (durationMs - ttftMs) : durationMs;
+        if (genMs < 20) genMs = Math.Max(1, durationMs);
+        return Math.Round(outputTokens / (genMs / 1000.0), 2);
+    }
 }

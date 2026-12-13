@@ -1,3 +1,6 @@
+using System.Diagnostics;
+using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json.Nodes;
 using KeylessHarness.Core;
 
@@ -50,6 +53,228 @@ public sealed class AnthropicProvider : ILlmProvider, IDisposable
             DelayOverride,
             ct).ConfigureAwait(false);
         return ParseReply(body, status);
+    }
+
+    public async Task<LlmReply> CompleteStream(LlmRequest req, Action<LlmStreamDelta> onDelta, CancellationToken ct)
+    {
+        if (req == null) throw new ArgumentNullException(nameof(req));
+        var sw = Stopwatch.StartNew();
+        var payload = BuildRequestBody(req);
+        payload["stream"] = true;
+
+        return await LlmProviders.SendStreamWithRetries(
+            _http,
+            () =>
+            {
+                var msg = new HttpRequestMessage(HttpMethod.Post, $"{_v1Base}/messages")
+                {
+                    Content = LlmProviders.JsonBody(payload),
+                };
+                msg.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+                ApplyHeaders(msg);
+                return msg;
+            },
+            _ep.MaxRetries,
+            DelayOverride,
+            async (resp, token) =>
+            {
+                var ctHeader = resp.Content.Headers.ContentType?.MediaType ?? "";
+                if (ctHeader.Contains("json", StringComparison.OrdinalIgnoreCase) && !ctHeader.Contains("event-stream", StringComparison.OrdinalIgnoreCase))
+                {
+                    var jsonBody = await resp.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+                    var parsed = ParseReply(jsonBody, (int)resp.StatusCode);
+                    parsed.Usage.DurationMs = Math.Max(1, sw.ElapsedMilliseconds);
+                    if (parsed.Usage.TtftMs <= 0) parsed.Usage.TtftMs = parsed.Usage.DurationMs;
+                    if (parsed.Usage.TokensPerSec <= 0)
+                        parsed.Usage.TokensPerSec = LlmProviders.ComputeTokensPerSec(parsed.Usage.OutputTokens, parsed.Usage.TtftMs, parsed.Usage.DurationMs, 0);
+                    if (!string.IsNullOrEmpty(parsed.Thinking)) onDelta?.Invoke(new LlmStreamDelta("thinking", parsed.Thinking));
+                    if (!string.IsNullOrEmpty(parsed.Text)) onDelta?.Invoke(new LlmStreamDelta("text", parsed.Text));
+                    return parsed;
+                }
+                await using var stream = await resp.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+                return await ParseSseStreamAsync(stream, sw, onDelta, token).ConfigureAwait(false);
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    sealed class AnthropicBlockAcc
+    {
+        public string Type = "";
+        public string Id = "";
+        public string Name = "";
+        public readonly StringBuilder Text = new();
+        public readonly StringBuilder Signature = new();
+        public readonly StringBuilder InputJson = new();
+    }
+
+    internal static async Task<LlmReply> ParseSseStreamAsync(Stream stream, Stopwatch sw, Action<LlmStreamDelta> onDelta, CancellationToken ct)
+    {
+        var blocks = new SortedDictionary<int, AnthropicBlockAcc>();
+        var usage = new LlmUsage();
+        string stopReason = "";
+        long ttftMs = 0;
+
+        void MarkFirst()
+        {
+            if (ttftMs == 0) ttftMs = Math.Max(1, sw.ElapsedMilliseconds);
+        }
+
+        await foreach (var (evName, data) in LlmProviders.ReadSseEventsAsync(stream, ct).ConfigureAwait(false))
+        {
+            var trimmed = data.Trim();
+            if (trimmed.Length == 0 || trimmed == "[DONE]") continue;
+            if (Js.Parse(trimmed) is not JsonObject ev) continue;
+            var type = Js.Str(ev["type"], evName);
+
+            switch (type)
+            {
+                case "message_start":
+                    if (ev["message"] is JsonObject mStart && mStart["usage"] is JsonObject mu)
+                    {
+                        var inp = (long)Js.NumOr(mu["input_tokens"], 0);
+                        var cached = (long)Js.NumOr(mu["cache_read_input_tokens"], 0);
+                        var outp = (long)Js.NumOr(mu["output_tokens"], 0);
+                        if (inp > 0) usage.InputTokens = inp;
+                        if (cached > 0) usage.CachedInputTokens = cached;
+                        if (outp > 0) usage.OutputTokens = outp;
+                    }
+                    break;
+
+                case "content_block_start":
+                    {
+                        var idx = ev["index"] is not null ? (int)Js.Num(ev["index"]) : blocks.Count;
+                        var cb = ev["content_block"] as JsonObject;
+                        var b = new AnthropicBlockAcc
+                        {
+                            Type = Js.Str(cb?["type"]),
+                            Id = Js.Str(cb?["id"]),
+                            Name = Js.Str(cb?["name"]),
+                        };
+                        var initText = Js.StrOrNull(cb?["text"]);
+                        if (!string.IsNullOrEmpty(initText)) b.Text.Append(initText);
+                        var initThink = Js.StrOrNull(cb?["thinking"]);
+                        if (!string.IsNullOrEmpty(initThink)) b.Text.Append(initThink);
+                        var initSig = Js.StrOrNull(cb?["signature"]);
+                        if (!string.IsNullOrEmpty(initSig)) b.Signature.Append(initSig);
+                        blocks[idx] = b;
+                        if (b.Type == "tool_use" && b.Name.Length > 0)
+                        {
+                            MarkFirst();
+                            onDelta?.Invoke(new LlmStreamDelta("tool_start", ToolName: b.Name));
+                        }
+                        break;
+                    }
+
+                case "content_block_delta":
+                    {
+                        var idx = ev["index"] is not null ? (int)Js.Num(ev["index"]) : 0;
+                        if (!blocks.TryGetValue(idx, out var b)) blocks[idx] = b = new AnthropicBlockAcc();
+                        var delta = ev["delta"] as JsonObject;
+                        var dType = Js.Str(delta?["type"]);
+                        if (dType == "text_delta")
+                        {
+                            var t = Js.StrOrNull(delta?["text"]);
+                            if (!string.IsNullOrEmpty(t))
+                            {
+                                MarkFirst();
+                                b.Type = string.IsNullOrEmpty(b.Type) ? "text" : b.Type;
+                                b.Text.Append(t);
+                                onDelta?.Invoke(new LlmStreamDelta("text", t));
+                            }
+                        }
+                        else if (dType == "thinking_delta")
+                        {
+                            var th = Js.StrOrNull(delta?["thinking"]);
+                            if (!string.IsNullOrEmpty(th))
+                            {
+                                MarkFirst();
+                                b.Type = string.IsNullOrEmpty(b.Type) ? "thinking" : b.Type;
+                                b.Text.Append(th);
+                                onDelta?.Invoke(new LlmStreamDelta("thinking", th));
+                            }
+                        }
+                        else if (dType == "signature_delta")
+                        {
+                            var sig = Js.StrOrNull(delta?["signature"]);
+                            if (!string.IsNullOrEmpty(sig)) b.Signature.Append(sig);
+                        }
+                        else if (dType == "input_json_delta")
+                        {
+                            var pj = Js.StrOrNull(delta?["partial_json"]);
+                            if (!string.IsNullOrEmpty(pj)) b.InputJson.Append(pj);
+                        }
+                        break;
+                    }
+
+                case "message_delta":
+                    {
+                        if (ev["delta"] is JsonObject md)
+                        {
+                            var sr = Js.StrOrNull(md["stop_reason"]);
+                            if (!string.IsNullOrEmpty(sr)) stopReason = sr;
+                        }
+                        if (ev["usage"] is JsonObject mdu)
+                        {
+                            var outp = (long)Js.NumOr(mdu["output_tokens"], 0);
+                            if (outp > 0) usage.OutputTokens = outp;
+                        }
+                        break;
+                    }
+
+                case "error":
+                    {
+                        var errObj = ev["error"] as JsonObject;
+                        var msg = Js.Str(errObj?["message"], "Anthropic stream error");
+                        throw new LlmException(500, msg);
+                    }
+            }
+        }
+
+        var durationMs = Math.Max(1, sw.ElapsedMilliseconds);
+        usage.TtftMs = ttftMs;
+        usage.DurationMs = durationMs;
+        usage.TokensPerSec = LlmProviders.ComputeTokensPerSec(usage.OutputTokens, ttftMs, durationMs, 0);
+
+        var reply = new LlmReply { StopReason = stopReason, Usage = usage };
+        var rawContent = new JsonArray();
+        var texts = new List<string>();
+        var thinks = new List<string>();
+
+        foreach (var kv in blocks)
+        {
+            var b = kv.Value;
+            if (b.Type == "thinking")
+            {
+                var th = b.Text.ToString();
+                if (th.Length > 0) thinks.Add(th);
+                var obj = new JsonObject { ["type"] = "thinking", ["thinking"] = th };
+                if (b.Signature.Length > 0) obj["signature"] = b.Signature.ToString();
+                rawContent.Add(obj);
+            }
+            else if (b.Type == "text")
+            {
+                var t = b.Text.ToString();
+                if (t.Length > 0) texts.Add(t);
+                rawContent.Add(new JsonObject { ["type"] = "text", ["text"] = t });
+            }
+            else if (b.Type == "tool_use")
+            {
+                var parsedInput = Js.Parse(b.InputJson.ToString()) as JsonObject ?? new JsonObject();
+                reply.ToolCalls.Add(new LlmToolCall { Id = b.Id, Name = b.Name, Args = parsedInput });
+                rawContent.Add(new JsonObject
+                {
+                    ["type"] = "tool_use",
+                    ["id"] = b.Id,
+                    ["name"] = b.Name,
+                    ["input"] = parsedInput.DeepClone(),
+                });
+            }
+        }
+
+        reply.Text = string.Join("\n", texts);
+        reply.Thinking = string.Join("\n", thinks);
+        reply.Raw = rawContent;
+        return reply;
     }
 
     public async Task<List<string>> ListModels(CancellationToken ct)

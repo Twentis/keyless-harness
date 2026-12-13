@@ -39,7 +39,16 @@ public sealed class LlmMsg
 public sealed class LlmUsage
 {
     public long InputTokens, OutputTokens, CachedInputTokens;
+    /// <summary>P-25: time from request start to first streamed token/delta (ms), 0 when unavailable.</summary>
+    public long TtftMs;
+    /// <summary>P-25: total completion wall-clock duration (ms).</summary>
+    public long DurationMs;
+    /// <summary>P-25: output generation speed (tokens/sec), from provider timings or measured stream rate.</summary>
+    public double TokensPerSec;
 }
+
+/// <summary>P-25: incremental event pushed during SSE streaming ("thinking" | "text" | "tool_start").</summary>
+public sealed record LlmStreamDelta(string Kind, string Text = "", string ToolName = "");
 
 public sealed class LlmRequest
 {
@@ -54,6 +63,7 @@ public sealed class LlmRequest
 public sealed class LlmReply
 {
     public string Text = "";
+    public string Thinking = "";
     public List<LlmToolCall> ToolCalls = new();
     public JsonNode Raw;
     public LlmUsage Usage = new();
@@ -86,6 +96,8 @@ public interface ILlmProvider
     /// <summary>"openai" or "anthropic".</summary>
     string Id { get; }
     Task<LlmReply> Complete(LlmRequest req, CancellationToken ct);
+    /// <summary>P-25: streaming completion pushing incremental deltas as tokens arrive. Defaults to non-streaming Complete.</summary>
+    Task<LlmReply> CompleteStream(LlmRequest req, Action<LlmStreamDelta> onDelta, CancellationToken ct) => Complete(req, ct);
     /// <summary>Model ids the server offers (for the settings test button).</summary>
     Task<List<string>> ListModels(CancellationToken ct);
 }

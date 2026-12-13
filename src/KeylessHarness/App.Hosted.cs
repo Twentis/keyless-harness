@@ -46,6 +46,10 @@ public partial class App
         public readonly HostedUsage Usage = new();
         public long LastInputTokens;
         public string State = "stopped";        // stopped | starting | listening | thinking | working | error
+        public string Phase = "stopped";        // P-25: stopped | idle | thinking | streaming | tool | error
+        public string CurrentTool;
+        public long LastTtftMs, LastDurationMs;
+        public double LastTokensPerSec;
         public string LastError;
         public readonly List<LlmMsg> Messages = new();
         public readonly List<int> TurnStarts = new();
@@ -142,6 +146,14 @@ public partial class App
         ["enabled"] = rt.Config.Enabled,
         ["hasKey"] = !string.IsNullOrEmpty(rt.Config.SealedKey),
         ["state"] = rt.State,
+        ["phase"] = rt.Phase,
+        ["currentTool"] = rt.CurrentTool,
+        ["telemetry"] = new JsonObject
+        {
+            ["ttftMs"] = rt.LastTtftMs,
+            ["durationMs"] = rt.LastDurationMs,
+            ["tokensPerSec"] = rt.LastTokensPerSec,
+        },
         ["context"] = new JsonObject
         {
             ["used"] = rt.LastInputTokens,
@@ -440,6 +452,8 @@ public partial class App
         }
         DisposeHostedClient(rt);
         rt.State = "stopped";
+        rt.Phase = "stopped";
+        rt.CurrentTool = null;
         if (saveUsage) SaveHostedUsageIfDue(rt, force: true);
     }
 
@@ -541,6 +555,8 @@ public partial class App
             while (!ct.IsCancellationRequested && !shuttingDown)
             {
                 rt.State = "listening";
+                rt.Phase = "idle";
+                rt.CurrentTool = null;
                 ScheduleState();
 
                 SetCurrentAgent(rt.Slot);
@@ -702,13 +718,86 @@ public partial class App
             };
 
             rt.State = "thinking";
+            rt.Phase = "thinking";
+            rt.CurrentTool = null;
             ScheduleState();
+
+            // P-25: stream deltas off the EventLoop and push throttled agent_stream updates (~60 ms) onto the loop.
+            var streamId = $"{rt.Config.Name}:{Js.Now()}:{steps}";
+            var streamGate = new object();
+            var streamText = new System.Text.StringBuilder();
+            var streamThink = new System.Text.StringBuilder();
+            string streamPhase = "thinking";
+            string streamTool = null;
+            long lastStreamEmit = 0;
+            bool emittedStream = false;
+
+            void PostStreamUpdate(bool force, bool done)
+            {
+                string snapText, snapThink, snapPhase, snapTool;
+                lock (streamGate)
+                {
+                    var now = Js.Now();
+                    if (!force && now - lastStreamEmit < 60) return;
+                    lastStreamEmit = now;
+                    snapText = streamText.ToString();
+                    snapThink = streamThink.ToString();
+                    snapPhase = streamPhase;
+                    snapTool = streamTool;
+                    if (!done && snapText.Length == 0 && snapThink.Length == 0 && snapTool == null) return;
+                    emittedStream = true;
+                }
+                Loop.Post(() =>
+                {
+                    var phaseChanged = rt.Phase != snapPhase || rt.CurrentTool != snapTool;
+                    if (!done) { rt.Phase = snapPhase; rt.CurrentTool = snapTool; }
+                    Emit("agent_stream", new JsonObject
+                    {
+                        ["id"] = streamId,
+                        ["agent"] = rt.Config.Name,
+                        ["phase"] = snapPhase,
+                        ["tool"] = snapTool,
+                        ["text"] = snapText,
+                        ["thinking"] = snapThink,
+                        ["done"] = done,
+                    });
+                    if (phaseChanged) ScheduleState();
+                });
+            }
+
+            void OnDelta(LlmStreamDelta d)
+            {
+                if (d == null) return;
+                bool phaseSwitch = false;
+                lock (streamGate)
+                {
+                    if (d.Kind == "thinking" && !string.IsNullOrEmpty(d.Text))
+                    {
+                        streamThink.Append(d.Text);
+                        phaseSwitch = streamPhase != "thinking";
+                        streamPhase = "thinking";
+                    }
+                    else if (d.Kind == "text" && !string.IsNullOrEmpty(d.Text))
+                    {
+                        streamText.Append(d.Text);
+                        phaseSwitch = streamPhase != "streaming";
+                        streamPhase = "streaming";
+                    }
+                    else if (d.Kind == "tool_start" && !string.IsNullOrEmpty(d.ToolName))
+                    {
+                        phaseSwitch = streamPhase != "tool" || streamTool != d.ToolName;
+                        streamPhase = "tool";
+                        streamTool = d.ToolName;
+                    }
+                }
+                PostStreamUpdate(force: phaseSwitch, done: false);
+            }
 
             LlmReply reply;
             try
             {
-                // Run the HTTP call off the single-threaded EventLoop so UI, SSE and other agents never block.
-                reply = await Task.Run(() => provider.Complete(req, ct), ct);
+                // Run the HTTP stream off the single-threaded EventLoop so UI, SSE and other agents never block.
+                reply = await Task.Run(() => provider.CompleteStream(req, OnDelta, ct), ct);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -739,10 +828,15 @@ public partial class App
                 return HostedTurnOutcome.Ok;
             }
 
+            if (emittedStream) PostStreamUpdate(force: true, done: true);
+
             rt.LastError = null;
             if (reply.Usage != null)
             {
                 if (reply.Usage.InputTokens > 0) rt.LastInputTokens = reply.Usage.InputTokens;
+                if (reply.Usage.TtftMs > 0) rt.LastTtftMs = reply.Usage.TtftMs;
+                if (reply.Usage.DurationMs > 0) rt.LastDurationMs = reply.Usage.DurationMs;
+                if (reply.Usage.TokensPerSec > 0) rt.LastTokensPerSec = reply.Usage.TokensPerSec;
                 rt.Usage.InputTokens += reply.Usage.InputTokens;
                 rt.Usage.OutputTokens += reply.Usage.OutputTokens;
                 rt.Usage.CachedInputTokens += reply.Usage.CachedInputTokens;
@@ -788,6 +882,9 @@ public partial class App
                 }
 
                 steps++;
+                rt.Phase = "tool";
+                rt.CurrentTool = tc.Name;
+                ScheduleState();
                 SetCurrentAgent(rt.Slot);
                 var toolRes = await CallTool(tc.Name, tc.Args ?? new JsonObject(), new ToolCtx { Signal = ct });
                 var (text, images, isError) = ParseMcpToolResult(toolRes);
