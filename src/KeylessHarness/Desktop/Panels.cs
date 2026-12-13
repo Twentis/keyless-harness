@@ -149,7 +149,7 @@ public static class Panels
             for (int i = 0; i < draft.Count; i++)
             {
                 var idx = i;
-                var (_, n, r) = draft[i];
+                var (_, n, r) = draft[i]; Reparent.Free(n); Reparent.Free(r); // a kept control has one parent: take it out of the old row before the new row takes it
                 var d = new DockPanel();
                 var up = IconBtn(Ic.Up, "Move up (the first one is the lead)", () => { if (idx > 0) { (draft[idx - 1], draft[idx]) = (draft[idx], draft[idx - 1]); RenderRows(); } }, 13);
                 var del = IconBtn(Ic.Trash, "Remove", () => { draft.RemoveAt(idx); RenderRows(); }, 13);
@@ -815,8 +815,8 @@ public static class Panels
             sp.Children.Add(T("Skills are ready-made methods for a kind of task. You do not type commands: a skill whose words or file types fit your message is added to it by itself (you see it above the message box and can remove it), " +
                 "and the agent can load any other skill when it decides one fits. Use the Skills menu in the message box or type / to add one by hand.", 12, Text2, wrap: true));
             sp.Children.Add(Section("Try it"));
-            sp.Children.Add(tryBox);
-            sp.Children.Add(tryOut);
+            sp.Children.Add(Reparent.Free(tryBox));
+            sp.Children.Add(Reparent.Free(tryOut));
             sp.Children.Add(new DockPanel { Margin = new Thickness(0, 6, 0, 0), Children = { Section("Your skills and built-in ones") } });
             sp.Children.Add(Row(Btn("New skill", () => Edit(null), "primary", Ic.Plus)));
             foreach (var sk in skills)
