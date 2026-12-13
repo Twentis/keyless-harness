@@ -13,6 +13,7 @@
   "--approve-timeout <sec>  how long to wait for a confirmation (10–90, default 75)": "--approve-timeout <sec>  сколько ждать подтверждения (10–90, по умолчанию 75)",
   "--auto              do not ask for confirmation on commands and file writes": "--auto              не спрашивать подтверждения команд и записи файлов",
   "--cloudflare-token <tok>  token of a named Cloudflare tunnel (with --public-url)": "--cloudflare-token <tok>  токен именованного туннеля Cloudflare (с --public-url)",
+  "--code-mode <m>     MCP tool mode: off (default), hybrid (6 tools) or strict (2 tools)": "--code-mode <m>     режим инструментов MCP: off (по умолчанию), hybrid (6 инструментов) или strict (2 инструмента)",
   "--full-access       full access to the PC: any folder, no confirmations (dangerous)": "--full-access       полный доступ к ПК: любые папки, без подтверждений (опасно)",
   "--hide-thoughts     do not show the agent's thoughts in the console (/think on to enable)": "--hide-thoughts     не показывать мысли агента в консоли (/think on — включить)",
   "--lan               let devices on the same Wi-Fi/local network open the web UI (e.g. a phone)": "--lan               пусть устройства в той же сети открывают веб-интерфейс (например, телефон)",
