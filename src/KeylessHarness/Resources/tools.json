@@ -744,6 +744,18 @@
       }
     },
     {
+      "name": "system_stats",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Live numbers about the user's PC: CPU load %, RAM total/free, the fixed disks' total/free space, uptime, battery (percent and charging, when there is one), OS and version. Read-only, no administrator rights, answers in about a second.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "team_status",
       "platform": null,
       "quiet": false,

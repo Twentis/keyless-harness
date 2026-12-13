@@ -52,6 +52,7 @@ public partial class App
             ["set_model"] = (a, c) => Task.FromResult(new ToolResult($"Mode is {SetModel(Js.Str(a["model"]), true)}; the model is chosen in your agent platform.")),
             ["get_instructions"] = (a, c) => Task.FromResult(new ToolResult(Instructions())),
             ["system_info"] = ToolSystemInfo,
+            ["system_stats"] = ToolSystemStats,
             ["team_status"] = ToolTeamStatus,
             ["team_message"] = ToolTeamMessage,
             ["team_board"] = ToolTeamBoard,
