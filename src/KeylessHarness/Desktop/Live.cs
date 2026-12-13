@@ -240,11 +240,11 @@ public sealed class TypedView
         Control row = _cur;
         if (_gutter)
         {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("48,*") };
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
             g.Children.Add(new TextBlock
             {
                 Text = p.Gutter ?? "", FontFamily = Mono, FontSize = _fs - 0.5, LineHeight = Math.Round(_fs * 1.5), Foreground = p.GutterFg ?? Text3,
-                TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 12, 0),
+                TextAlignment = TextAlignment.Right, MinWidth = 52, Margin = new Thickness(6, 0, 10, 0),
             });
             Grid.SetColumn(_cur, 1);
             g.Children.Add(_cur);

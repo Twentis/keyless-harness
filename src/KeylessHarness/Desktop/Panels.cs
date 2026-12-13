@@ -64,7 +64,9 @@ public static class Panels
         var d = new DockPanel { Margin = new Thickness(0, 2) };
         DockPanel.SetDock(right, Dock.Right);
         d.Children.Add(right);
-        d.Children.Add(T(label, 13, Text));
+        var lbl = T(label, 13, Text);
+        lbl.Margin = new Thickness(0, 0, 12, 0);
+        d.Children.Add(lbl);
         return d;
     }
 
@@ -229,12 +231,12 @@ public static class Panels
                 var head = new DockPanel();
                 if (roleStr.Length > 0)
                 {
-                    var roleT = new TextBlock { Text = roleStr, FontSize = 11.5, Foreground = Text3, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260, VerticalAlignment = VerticalAlignment.Center };
+                    var roleT = new TextBlock { Text = roleStr, FontSize = 11.5, Foreground = Text3, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
                     DockPanel.SetDock(roleT, Dock.Right);
                     head.Children.Add(roleT);
                 }
-                var nameTb = new TextBlock { Text = n, FontSize = 12.5, FontFamily = Mono, Foreground = Text, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-                head.Children.Add(Row(
+                var nameTb = new TextBlock { Text = n, FontSize = 12.5, FontFamily = Mono, Foreground = Text, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                head.Children.Add(FlexRow(nameTb,
                     new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = st == "offline" ? Text3 : Green },
                     nameTb,
                     lead ? Pill("lead", Text2) : null,
@@ -375,7 +377,8 @@ public static class Panels
         {
             ItemsSource = new[] { "Off (all tools visible)", "Hybrid (chat + Code Mode)", "Strict (search_tools + execute_code)" }.Select(Loc.T).ToArray(),
             SelectedIndex = Math.Max(0, Array.IndexOf(codeModes, Js.Str(s["codeMode"], "off"))),
-            Width = 260,
+            MinWidth = 260,
+            MaxWidth = 360,
         };
         var full = new CheckBox { Content = "Full access: any folder, no confirmations (dangerous)", IsChecked = On("fullAccess", false) };
         var auto = new CheckBox { Content = "Do not ask for confirmations (auto mode)", IsChecked = Js.Str(s["mode"]) == "auto" };
@@ -395,9 +398,9 @@ public static class Panels
             AcceptsReturn = true, Height = 80, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "One per line, text or regex. Example: git push",
             Text = string.Join("\n", ((s["denyPatterns"] as JsonArray) ?? new JsonArray()).Select(x => Js.Str(x))),
         };
-        var font = new ComboBox { ItemsSource = new[] { "Small", "Normal", "Large" }.Select(Loc.T).ToArray(), SelectedIndex = fontSize <= 13 ? 0 : fontSize >= 16 ? 2 : 1, Width = 130 };
+        var font = new ComboBox { ItemsSource = new[] { "Small", "Normal", "Large" }.Select(Loc.T).ToArray(), SelectedIndex = fontSize <= 13 ? 0 : fontSize >= 16 ? 2 : 1, MinWidth = 150, MaxWidth = 240 };
         var themeIds = ThemePresetList.Select(t => t.id).ToArray();
-        var theme = new ComboBox { ItemsSource = ThemePresetList.Select(t => Loc.T(t.label)).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeIds, Js.Str(s["themePreset"], "keyless"))), Width = 200 };
+        var theme = new ComboBox { ItemsSource = ThemePresetList.Select(t => Loc.T(t.label)).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeIds, Js.Str(s["themePreset"], "keyless"))), MinWidth = 220, MaxWidth = 300 };
         var sysAccHex = Js.Str(snap["systemAccent"], "");
         var useSysAccent = new CheckBox
         {
@@ -407,7 +410,7 @@ public static class Panels
         var scaleVal = Math.Round(Math.Clamp(Js.NumOr(s["uiScale"], 1.0), 0.75, 1.50), 2);
         var scaleSteps = new[] { 0.80, 0.90, 1.00, 1.10, 1.25, 1.40 };
         var scaleIdx = Array.IndexOf(scaleSteps, scaleSteps.OrderBy(v => Math.Abs(v - scaleVal)).First());
-        var uiScale = new ComboBox { ItemsSource = scaleSteps.Select(v => $"{(int)Math.Round(v * 100)}%").ToArray(), SelectedIndex = Math.Max(0, scaleIdx), Width = 130 };
+        var uiScale = new ComboBox { ItemsSource = scaleSteps.Select(v => $"{(int)Math.Round(v * 100)}%").ToArray(), SelectedIndex = Math.Max(0, scaleIdx), MinWidth = 110, MaxWidth = 180 };
         var customCss = new TextBox
         {
             AcceptsReturn = true, Height = 100, TextWrapping = TextWrapping.Wrap, FontFamily = Mono,
@@ -499,7 +502,7 @@ public static class Panels
         var lan = new CheckBox { Content = "Phone over the same Wi-Fi", IsChecked = Js.Truthy(snap["lan"]) };
         var remote = new CheckBox { Content = "Phone over the internet (through the tunnel)", IsChecked = Js.Truthy(snap["remoteAccess"]) };
         var tunnelIds = KeylessHarness.App.TunnelProviders;
-        var tunnel = new ComboBox { ItemsSource = new[] { "ngrok", "Cloudflare Tunnel", "Tailscale Funnel", "Automatic (sets itself up)" }.Select(Loc.T).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(tunnelIds, Js.Str(snap["tunnelProvider"], "ngrok"))), Width = 200 };
+        var tunnel = new ComboBox { ItemsSource = new[] { "ngrok", "Cloudflare Tunnel", "Tailscale Funnel", "Automatic (sets itself up)" }.Select(Loc.T).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(tunnelIds, Js.Str(snap["tunnelProvider"], "ngrok"))), MinWidth = 240, MaxWidth = 340 };
         var cfTok = Input("", Js.Truthy(snap["hasCloudflareToken"]) ? "Saved. Paste a new token to replace it, - to remove it" : "Empty: a quick tunnel (*.trycloudflare.com)", true, true);
         var pubUrl = Input(Js.Str(snap["publicUrl"]), "https://… (optional)", false, true);
         var proxyBox = Input(Js.Str(s["proxy"]), "http://127.0.0.1:7890 (empty: system default)", false, true);
@@ -822,7 +825,7 @@ public static class Panels
             foreach (var sk in skills)
             {
                 var d = new DockPanel();
-                var mode = new ComboBox { ItemsSource = new[] { "Auto", "Agent decides", "Off" }.Select(Loc.T).ToArray(), SelectedIndex = !sk.Enabled ? 2 : sk.Mode == "auto" ? 0 : 1, Width = 150, VerticalAlignment = VerticalAlignment.Top };
+                var mode = new ComboBox { ItemsSource = new[] { "Auto", "Agent decides", "Off" }.Select(Loc.T).ToArray(), SelectedIndex = !sk.Enabled ? 2 : sk.Mode == "auto" ? 0 : 1, MinWidth = 160, MaxWidth = 220, VerticalAlignment = VerticalAlignment.Top };
                 ToolTip.SetTip(mode, Loc.T("Auto: added to a message by itself when it fits. Agent decides: only offered to the agent. Off: not used."));
                 mode.SelectionChanged += (_, _) =>
                 {
@@ -867,7 +870,7 @@ public static class Panels
             var desc = Input(sk?.Description ?? "", "What it is for — the agent reads this to decide when to use it");
             var trig = new TextBox { Text = string.Join(", ", sk?.Triggers ?? new List<string>()), AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, Watermark = "релиз, release notes, changelog, re:v\\d+\\.\\d+", FontFamily = Mono };
             var globs = Input(string.Join(", ", sk?.Globs ?? new List<string>()), "*.md, CHANGELOG*", false, true);
-            var mode = new ComboBox { ItemsSource = new[] { "Auto: add it when it fits", "Agent decides" }.Select(Loc.T).ToArray(), SelectedIndex = sk == null || sk.Mode == "auto" ? 0 : 1, Width = 260 };
+            var mode = new ComboBox { ItemsSource = new[] { "Auto: add it when it fits", "Agent decides" }.Select(Loc.T).ToArray(), SelectedIndex = sk == null || sk.Mode == "auto" ? 0 : 1, MinWidth = 260, MaxWidth = 380 };
             var text = new TextBox { Text = sk?.Body ?? Loc.T("# What to do\n\n1. …\n\nAnswer format: …"), AcceptsReturn = true, Height = 300, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = Loc.T("Step by step: what to do, what to check, what the answer should look like.") };
             var sp = new StackPanel { Spacing = 10 };
             if (custom) sp.Children.Add(Card(T(Loc.F("This is your copy of the {0} skill “{1}”. It replaces the original while it exists; delete it to go back to the original.", Loc.T(sk.Source), sk.Name), 12, Amber, wrap: true), AmberBg, AmberLine, 10, 8));
@@ -1106,9 +1109,9 @@ public static class Panels
         DockPanel.SetDock(browse, Dock.Right);
         rootRow.Children.Add(browse); rootRow.Children.Add(rootIn);
         var modes = new[] { "", "ask", "auto" };
-        var modeBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Ask before changes", "Auto (no confirmations)" }.Select(Loc.T).ToArray(), SelectedIndex = 0, Width = 240 };
+        var modeBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Ask before changes", "Auto (no confirmations)" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 240, MaxWidth = 360 };
         var cmModes = new[] { "", "off", "hybrid", "strict" };
-        var cmBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Off", "Hybrid", "Strict" }.Select(Loc.T).ToArray(), SelectedIndex = 0, Width = 240 };
+        var cmBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Off", "Hybrid", "Strict" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 240, MaxWidth = 360 };
         var instrIn = new TextBox { AcceptsReturn = true, Height = 120, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "Project instructions injected alongside KEYLESS.md / CLAUDE.md…" };
         string editingId = null;
         Button delBtn = null;
@@ -1341,7 +1344,7 @@ public static class Panels
         void OpenPanel(PanelSpec p) => host.OpenPanel(p);
 
         var name = Input("", "Name: what uses this key (e.g. “CI”, “my bot”)");
-        var scope = new ComboBox { ItemsSource = new[] { "Full access: messages, tools, commands", "Read only: status, chat, events, files" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 300 };
+        var scope = new ComboBox { ItemsSource = new[] { "Full access: messages, tools, commands", "Read only: status, chat, events, files" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
         var internet = new CheckBox { Content = "Also over the internet (through the tunnel)", IsChecked = false };
         var create = Btn("Create key", () => SafeAsync(async () =>
         {

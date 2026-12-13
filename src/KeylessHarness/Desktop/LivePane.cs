@@ -75,7 +75,7 @@ public sealed class LivePane
         var head = new DockPanel { Margin = new Thickness(12, 0, 6, 0), Height = 38 };
         DockPanel.SetDock(actions, Dock.Right);
         head.Children.Add(actions);
-        head.Children.Add(Row(Icon(Ic.Activity, 14, Accent), title, _stateDot, _stateText));
+        head.Children.Add(FlexRow(_stateText, Icon(Ic.Activity, 14, Accent), title, _stateDot, _stateText));
 
         // ── tabs ──
         var tabRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(4, 0) };
@@ -588,9 +588,10 @@ public sealed class LivePane
         ToolTip.SetTip(_termStop, "Stop this background job");
         var head = new DockPanel { Margin = new Thickness(12, 6, 8, 6) };
         var right = Row(_termStatus, _termStop);
+        right.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(right, Dock.Right);
         head.Children.Add(right);
-        head.Children.Add(Row(Icon(Ic.Terminal, 13, Green), _termTitle));
+        head.Children.Add(FlexRow(_termTitle, Icon(Ic.Terminal, 13, Green), _termTitle));
         _termEmpty = T("No terminal yet.\nWhen the agent runs a command, a terminal opens here\nand its output streams in live.", 12, Text3, wrap: true);
         _termEmpty.FontFamily = Mono; _termEmpty.TextAlignment = TextAlignment.Center;
         _termEmpty.HorizontalAlignment = HorizontalAlignment.Center; _termEmpty.VerticalAlignment = VerticalAlignment.Center; _termEmpty.Margin = new Thickness(24);
@@ -779,9 +780,10 @@ public sealed class LivePane
         _fileStat = T("", 11, Text3); _fileStat.FontFamily = Mono;
         var openBtn = Btn("Open", () => { if (_shownPath != null) Host.OpenFile?.Invoke(_shownPath); }, "link");
         var head = new DockPanel { Margin = new Thickness(12, 6, 8, 6) };
+        openBtn.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(openBtn, Dock.Right);
         head.Children.Add(openBtn);
-        head.Children.Add(Row(Icon(Ic.Code, 13, Accent), _fileTitle, _fileLang, _fileStat));
+        head.Children.Add(FlexRow(_fileTitle, Icon(Ic.Code, 13, Accent), _fileTitle, _fileLang, _fileStat));
         _codeEmpty = T("No file yet.\nFiles the agent creates, edits or reads open here.", 12, Text3, wrap: true);
         _codeEmpty.FontFamily = Mono; _codeEmpty.TextAlignment = TextAlignment.Center;
         _codeEmpty.HorizontalAlignment = HorizontalAlignment.Center; _codeEmpty.VerticalAlignment = VerticalAlignment.Center; _codeEmpty.Margin = new Thickness(24);
@@ -975,8 +977,9 @@ public sealed class LivePane
         var t = T(time, 10.5, Text3); t.FontFamily = Mono;
         var b = T(bar, 11.5, barColor ?? Syntax.Str); b.FontFamily = Mono;
         var d = new DockPanel();
+        t.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(t, Dock.Right); d.Children.Add(t);
-        d.Children.Add(Row(Icon(icon, 12, Text3), b));
+        d.Children.Add(FlexRow(b, Icon(icon, 12, Text3), b));
         var addr = new Border { Background = Surface2, CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 4), Child = d };
         var sp = new StackPanel { Spacing = 8 };
         sp.Children.Add(addr);
@@ -1019,9 +1022,10 @@ public sealed class LivePane
         var path = Js.Str(ev["path"]);
         var open = Btn("Open", () => Host.OpenFile?.Invoke(path), "link");
         var d = new DockPanel();
+        open.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(open, Dock.Right); d.Children.Add(open);
         var p = T(path, 12, UiKit.Text); p.FontFamily = Mono;
-        d.Children.Add(Row(Icon(Ic.Download, 13, Green), p, T(Js.Str(ev["info"]), 11, Text3)));
+        d.Children.Add(FlexRow(p, Icon(Ic.Download, 13, Green), p, T(Js.Str(ev["info"]), 11, Text3)));
         AddWeb(WebBox(Ic.Download, "downloaded", Time(ev), d, Text2));
         Activity(WEB, true);
     }
@@ -1153,9 +1157,10 @@ public sealed class LivePane
             var stColor = st == "working" ? Accent : st == "listening" ? Green : Text3;
             var top = new DockPanel();
             var stT = T(Loc.T(st) + (Js.NumOr(Js.Get(a, "queue"), 0) > 0 ? " · " + Loc.F("{0} waiting", Js.Str(Js.Get(a, "queue"))) : ""), 11, stColor); stT.FontFamily = Mono;
+            stT.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(stT, Dock.Right); top.Children.Add(stT);
-            var nm = new TextBlock { Text = name, FontSize = 12.5, FontFamily = Mono, Foreground = col, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-            top.Children.Add(Row(new Ellipse { Width = 8, Height = 8, Fill = stColor }, nm,
+            var nm = new TextBlock { Text = name, FontSize = 12.5, FontFamily = Mono, Foreground = col, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            top.Children.Add(FlexRow(nm, new Ellipse { Width = 8, Height = 8, Fill = stColor }, nm,
                 Js.Truthy(Js.Get(a, "lead")) ? Pill("lead", Text2) : null, Js.Truthy(Js.Get(a, "joined")) ? Pill("joined", Text3) : null));
             var c = new StackPanel { Spacing = 2 };
             c.Children.Add(top);
@@ -1191,7 +1196,7 @@ public sealed class LivePane
             var who = Js.Str(Js.Get(c, "agent"));
             var p = T(Js.Str(Js.Get(c, "path")), 11.5, Text2); p.FontFamily = Mono;
             var w = new TextBlock { Text = who + (Js.Truthy(Js.Get(c, "auto")) ? " (" + Loc.T("recent write") + ")" : ""), FontSize = 11, FontFamily = Mono, Foreground = AgentColor(who) ?? Text2, VerticalAlignment = VerticalAlignment.Center };
-            _teamClaims.Children.Add(Row(Icon(Ic.Shield, 11, Amber), p, w));
+            _teamClaims.Children.Add(FlexRow(p, Icon(Ic.Shield, 11, Amber), p, w));
         }
         if (_teamClaims.Children.Count == 0) _teamClaims.Children.Add(T("None.", 11.5, Text3));
     }

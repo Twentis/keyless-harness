@@ -233,6 +233,38 @@ public static class UiKit
         return sp;
     }
 
+    /// <summary>
+    /// B18: a horizontal row backed by a Grid where <paramref name="flexChild"/> gets a 1* (MinWidth=0) column
+    /// and all other items get Auto columns. Unlike StackPanel (Row), this gives flexChild a finite width so
+    /// TextTrimming.CharacterEllipsis and TextWrapping actually take effect in headers and cards.
+    /// </summary>
+    public static Grid FlexRow(Control flexChild, params Control[] items) => FlexRow(8, flexChild, items);
+
+    public static Grid FlexRow(double spacing, Control flexChild, params Control[] items)
+    {
+        var g = new Grid { VerticalAlignment = VerticalAlignment.Center };
+        int col = 0;
+        bool any = false;
+        foreach (var item in items)
+        {
+            if (item == null) continue;
+            if (any && spacing > 0)
+            {
+                g.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(spacing)));
+                col++;
+            }
+            bool isFlex = ReferenceEquals(item, flexChild);
+            g.ColumnDefinitions.Add(isFlex
+                ? new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 0 }
+                : new ColumnDefinition(GridLength.Auto));
+            Grid.SetColumn(item, col);
+            g.Children.Add(item);
+            col++;
+            any = true;
+        }
+        return g;
+    }
+
     public static Border Hr(double top = 8, double bottom = 8) => new() { Height = 1, Background = Edge, Margin = new Thickness(0, top, 0, bottom) };
 
     /// <summary>A header that toggles its body. Lighter and steadier than the Fluent Expander.</summary>

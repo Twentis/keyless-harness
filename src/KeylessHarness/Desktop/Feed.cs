@@ -33,20 +33,18 @@ public sealed class CommandCard
     {
         _badgeText = T("● running", 11, Accent, FontWeight.Medium);
         _badgeText.FontFamily = Mono;
-        _badge = new Border { Background = AccentBg, CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2), Child = _badgeText, VerticalAlignment = VerticalAlignment.Top };
+        _badge = new Border { Background = AccentBg, CornerRadius = new CornerRadius(6), Padding = new Thickness(7, 2), Child = _badgeText, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 0, 0, 0) };
 
         var head = new DockPanel();
         DockPanel.SetDock(_badge, Dock.Right);
         head.Children.Add(_badge);
-        var cmdRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var prompt = T("$", 12.5, Green, FontWeight.Bold);
         prompt.FontFamily = Mono;
         prompt.VerticalAlignment = VerticalAlignment.Top;
-        cmdRow.Children.Add(prompt);
         var cmd = new SelectableTextBlock { FontFamily = Mono, FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
         Syntax.Fill(cmd.Inlines!, Syntax.Lines(command, "sh"));
-        cmd.MaxWidth = 700;
-        cmdRow.Children.Add(cmd);
+        var cmdRow = FlexRow(cmd, prompt, cmd);
+        cmdRow.VerticalAlignment = VerticalAlignment.Top;
         head.Children.Add(cmdRow);
 
         _out = new SelectableTextBlock { FontFamily = Mono, FontSize = 12, Foreground = Text2, TextWrapping = TextWrapping.Wrap };
@@ -260,9 +258,9 @@ public static class Feed
         var d = new DockPanel();
         if (right != null) { DockPanel.SetDock(right, Dock.Right); d.Children.Add(right); }
         var m = T(mark, 12, color, FontWeight.Bold); m.FontFamily = Mono;
-        var n = new TextBlock { Text = literalName ? name : Loc.T(name), FontSize = 12, FontFamily = Mono, Foreground = color, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var n = new TextBlock { Text = literalName ? name : Loc.T(name), FontSize = 12, FontFamily = Mono, Foreground = color, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var t = T(time, 11, Text3); t.FontFamily = Mono;
-        d.Children.Add(Row(m, n, t));
+        d.Children.Add(FlexRow(n, m, n, t));
         return d;
     }
 
@@ -474,7 +472,7 @@ public static class Feed
                 var add = sign == "+"; var del = sign == "-";
                 var gtext = add ? (line > 0 ? $"{line + added} +" : "+") : del ? "−" : "";
                 if (add) added++;
-                var gut = new TextBlock { Text = gtext, FontFamily = Mono, FontSize = 12, Foreground = add ? DiffAdd : del ? DiffDel : Text3, Width = 52, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 10, 0) };
+                var gut = new TextBlock { Text = gtext, FontFamily = Mono, FontSize = 12, Foreground = add ? DiffAdd : del ? DiffDel : Text3, MinWidth = 56, TextAlignment = TextAlignment.Right, Margin = new Thickness(0, 0, 10, 0) };
                 var tb = new SelectableTextBlock { FontFamily = Mono, FontSize = 12, Foreground = add || del ? Text : Text3 };
                 foreach (var t in lines[i]) tb.Inlines!.Add(Syntax.RunOf(t, add || del ? Text : Text3));
                 var g = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
@@ -522,7 +520,7 @@ public static class Feed
         var parts = new List<Control> { dots, t };
         if (!string.IsNullOrEmpty(label)) parts.Add(Pill(label, Accent, AccentBg));
         if (meta != null) parts.Add(meta);
-        d.Children.Add(Row(parts.ToArray()));
+        d.Children.Add(FlexRow(t, parts.ToArray()));
         return new Border { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(9, 9, 0, 0), Child = d };
     }
 
@@ -559,9 +557,12 @@ public static class Feed
 
         var header = new DockPanel();
         var tm = T(time, 11, Text3);
+        tm.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(tm, Dock.Right);
         header.Children.Add(tm);
-        header.Children.Add(Row(Icon(Ic.Thought, 14, Text3), T(title, 12.5, Text2, FontWeight.Medium), hasPlan ? null : T(preview, 12, Text3)));
+        var titleT = T(title, 12.5, Text2, FontWeight.Medium);
+        var prevT = hasPlan ? null : T(preview, 12, Text3);
+        header.Children.Add(FlexRow(prevT ?? titleT, Icon(Ic.Thought, 14, Text3), titleT, prevT));
 
         return Collapsible(header, () =>
         {
@@ -603,9 +604,11 @@ public static class Feed
                 var undoMini = Btn("Undo", null, "link");
                 undoMini.Click += (_, _) => { undoMini.IsEnabled = false; undoMini.Content = Loc.T("Undone"); cb.UndoFile(chgId); };
                 var macts = Row(undoMini, verb == "deleted" ? null : Btn("Open", () => cb.OpenFile?.Invoke(path), "link"));
+                macts.Margin = new Thickness(8, 0, 0, 0);
                 DockPanel.SetDock(macts, Dock.Right);
                 md.Children.Add(macts);
-                md.Children.Add(Row(Icon(isUndo ? Ic.Undo : read ? Ic.File : Ic.Pencil, 13, Text3), T(label, 12.5, Text2, FontWeight.Medium), T(path + (info.Length > 0 ? " · " + info : ""), 12, Text3)));
+                var mpath = T(path + (info.Length > 0 ? " · " + info : ""), 12, Text3);
+                md.Children.Add(FlexRow(mpath, Icon(isUndo ? Ic.Undo : read ? Ic.File : Ic.Pencil, 13, Text3), T(label, 12.5, Text2, FontWeight.Medium), mpath));
                 return md;
             }
             return Mini(isUndo ? Ic.Undo : read ? Ic.File : Ic.Pencil, label, path + (info.Length > 0 ? " · " + info : ""), read ? null : () => cb.OpenFile?.Invoke(path), read ? null : "Open");
@@ -631,10 +634,11 @@ public static class Feed
         }
         var open = Btn("Open", () => cb.OpenFile?.Invoke(path), "link");
         var hActions = Row(undoBtn, open);
+        hActions.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(hActions, Dock.Right);
         header.Children.Add(hActions);
         var pathT = T(path, 12.5, Text, FontWeight.Medium); pathT.FontFamily = Mono;
-        header.Children.Add(Row(Icon(diff.Length > 0 ? Ic.Pencil : Ic.Code, 14, diff.Length > 0 ? Amber : Green), T(label, 12.5, Text2, FontWeight.Medium), pathT,
+        header.Children.Add(FlexRow(pathT, Icon(diff.Length > 0 ? Ic.Pencil : Ic.Code, 14, diff.Length > 0 ? Amber : Green), T(label, 12.5, Text2, FontWeight.Medium), pathT,
             langLabel.Length > 0 ? Pill(langLabel, Accent, AccentBg) : null, stat));
 
         var line = (int)Js.NumOr(ev["line"], 0);
@@ -667,7 +671,8 @@ public static class Feed
         var q = Js.Str(ev["query"]);
         var res = ev["results"] as JsonArray;
         if (res is not { Count: > 0 }) return Mini(fetch ? Ic.Globe : Ic.Search, fetch ? "Opened page" : "Web search", q);
-        var header = Row(Icon(fetch ? Ic.Globe : Ic.Search, 14, Blue), T(fetch ? "Opened page" : Loc.F("Web search · {0} sources", res.Count), 12.5, Text2, FontWeight.Medium), T(q, 12, Text3));
+        var qT = T(q, 12, Text3);
+        var header = FlexRow(qT, Icon(fetch ? Ic.Globe : Ic.Search, 14, Blue), T(fetch ? "Opened page" : Loc.F("Web search · {0} sources", res.Count), 12.5, Text2, FontWeight.Medium), qT);
         return Collapsible(header, () =>
         {
             var sp = new StackPanel { Spacing = 8 };
@@ -714,12 +719,13 @@ public static class Feed
         var fid = Js.Str(ev["fid"]);
         var d = new DockPanel();
         var btns = Row(Btn("Open", () => cb.OpenShared?.Invoke(fid, false), "primary"), Btn("Show in folder", () => cb.OpenShared?.Invoke(fid, true)));
+        btns.Margin = new Thickness(10, 0, 0, 0);
         DockPanel.SetDock(btns, Dock.Right);
         d.Children.Add(btns);
         var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(T(Js.Str(ev["name"]), 13.5, Text, FontWeight.SemiBold));
         info.Children.Add(T(KeylessHarness.App.FmtSize(Js.NumOr(ev["size"], 0)), 11.5, Text3));
-        var left = Row(Icon(Ic.Download, 18, Text2), info);
+        var left = FlexRow(info, Icon(Ic.Download, 18, Text2), info);
         d.Children.Add(left);
         return Card(d, Surface, Edge, 12);
     }
@@ -751,10 +757,13 @@ public static class Feed
         if (action != null)
         {
             var b = Btn(actionText ?? "Open", action, "link");
+            b.Margin = new Thickness(8, 0, 0, 0);
             DockPanel.SetDock(b, Dock.Right);
             d.Children.Add(b);
         }
-        d.Children.Add(Row(Icon(icon, 13, iconColor ?? Text3), T(title, 12.5, Text2, FontWeight.Medium), detail.Length > 0 ? T(detail, 12, Text3) : null));
+        var titleT = T(title, 12.5, Text2, FontWeight.Medium);
+        var detailT = detail.Length > 0 ? T(detail, 12, Text3) : null;
+        d.Children.Add(FlexRow(detailT ?? titleT, Icon(icon, 13, iconColor ?? Text3), titleT, detailT));
         return d;
     }
 

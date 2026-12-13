@@ -204,13 +204,13 @@ public sealed class MainWindow : Window, IPanelHost
         var agentInfo = new StackPanel { Spacing = 1 };
         _sideName = T("Agent", 13, Text, FontWeight.Medium);
         agentInfo.Children.Add(_sideName);
-        agentInfo.Children.Add(Row(_sideDot, _sideStatus));
+        agentInfo.Children.Add(FlexRow(_sideStatus, _sideDot, _sideStatus));
         var agentBadge = new Border { Width = 28, Height = 28, CornerRadius = new CornerRadius(7), Background = Surface2, BorderBrush = Edge2, BorderThickness = new Thickness(1), Child = Icon(Ic.Agent, 15, Accent) };
         var agentBtn = new Button
         {
-            Content = Row(agentBadge, agentInfo),
+            Content = FlexRow(agentInfo, agentBadge, agentInfo),
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
             Padding = new Thickness(10, 8),
             Margin = new Thickness(6, 4, 6, 10),
         };
@@ -251,9 +251,10 @@ public sealed class MainWindow : Window, IPanelHost
         var titleTab = new Border
         {
             BorderBrush = Accent, BorderThickness = new Thickness(0, 0, 0, 2), Padding = new Thickness(2, 0, 4, 0), Height = 52,
-            Child = Row(Icon(Ic.Code, 14, Accent), _title),
+            Margin = new Thickness(0, 0, 10, 0),
+            Child = FlexRow(_title, Icon(Ic.Code, 14, Accent), _title),
         };
-        top.Children.Add(Row(_showSide, titleTab));
+        top.Children.Add(FlexRow(titleTab, _showSide, titleTab));
         var topBar = new Border { BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), Child = top };
 
         // ── banner, feed, welcome ──
@@ -330,7 +331,7 @@ public sealed class MainWindow : Window, IPanelHost
 
         _folder = T("", 11.5, Text3);
         _mode = T("", 11.5, Text3);
-        var folderBtn = new Button { Content = Row(Icon(Ic.Folder, 13, Text3), _folder) };
+        var folderBtn = new Button { Content = FlexRow(_folder, Icon(Ic.Folder, 13, Text3), _folder), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         folderBtn.Classes.Add("link");
         folderBtn.Click += (_, _) => Safe(() => KeylessHarness.App.OpenInSystemShell(_app.ROOT));
         ToolTip.SetTip(folderBtn, "Open the working folder");
@@ -362,8 +363,9 @@ public sealed class MainWindow : Window, IPanelHost
         // ── live pane on the right, resizable ──
         _livePane = NewPane(false);
         _liveCol = new ColumnDefinition(new GridLength(_liveWidth)) { MinWidth = 0 };
-        var work = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star) { MinWidth = 420 }, new ColumnDefinition(GridLength.Auto), _liveCol } };
-        _splitter = new GridSplitter { Width = 4, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+        var work = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star) { MinWidth = DesktopLayout.MainMinWidth }, new ColumnDefinition(GridLength.Auto), _liveCol } };
+        _splitter = new GridSplitter { Width = DesktopLayout.SplitterWidth, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
+        _splitter.DragCompleted += (_, _) => Safe(() => { if (_liveCol.Width.Value > 0) _liveWidth = _liveCol.Width.Value; });
         Grid.SetColumn(_splitter, 1);
         Grid.SetColumn(_livePane.Root, 2);
         work.Children.Add(main);
@@ -405,9 +407,8 @@ public sealed class MainWindow : Window, IPanelHost
         _stCtx.Flyout = ctxFly;
         var stRight = Row(_stQueue, _stCtx, _stUpdate, liveSt, ver);
         ((StackPanel)stRight).Spacing = 2;
-        var stLeft = Row(_stChip, folderBtn, modeBtn);
-        ((StackPanel)stLeft).Spacing = 2;
-        ((StackPanel)stLeft).VerticalAlignment = VerticalAlignment.Stretch;
+        var stLeft = FlexRow(2, folderBtn, _stChip, folderBtn, modeBtn);
+        stLeft.VerticalAlignment = VerticalAlignment.Stretch;
         _stChip.VerticalAlignment = VerticalAlignment.Stretch;
         _stChipText.VerticalAlignment = VerticalAlignment.Center;
         var stDock = new DockPanel { Height = 24 };
@@ -469,7 +470,7 @@ public sealed class MainWindow : Window, IPanelHost
         AddHandler(DragDrop.DropEvent, (_, e) => SafeAsync(() => DropFiles(e)));
 
         KeyDown += OnWindowKey;
-        SizeChanged += (_, _) => Safe(FitSheet);
+        SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });
 
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
         _tick.Tick += (_, _) => Safe(() =>
@@ -635,6 +636,8 @@ public sealed class MainWindow : Window, IPanelHost
             _uiScale = s;
             _zoom.ScaleX = s;
             _zoom.ScaleY = s;
+            FitSheet();
+            FitLivePane();
         }
         if (persist)
         {
@@ -883,12 +886,15 @@ public sealed class MainWindow : Window, IPanelHost
         var sp = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 540, Margin = new Thickness(24) };
         var wsCard = new StackPanel { Spacing = 8 };
         var wsTop = new DockPanel();
+        _wProj.MaxWidth = 180;
         var wsBadges = Row(
             new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = _wProj },
             new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = Row(T("Code Mode:", 11.5, Text3), _wCm) });
+        wsBadges.Margin = new Thickness(8, 0, 0, 0);
         DockPanel.SetDock(wsBadges, Dock.Right);
         wsTop.Children.Add(wsBadges);
-        wsTop.Children.Add(Row(AppIcon(28), T("Keyless Harness", 18, Text, FontWeight.SemiBold)));
+        var brandTitle = T("Keyless Harness", 18, Text, FontWeight.SemiBold);
+        wsTop.Children.Add(FlexRow(brandTitle, AppIcon(28), brandTitle));
         wsCard.Children.Add(wsTop);
         wsCard.Children.Add(_wRoot);
         wsCard.Children.Add(T("Give your AI agent hands on this PC: files, terminal, the web. Free, over MCP.", 13, Text2, wrap: true));
@@ -913,14 +919,25 @@ public sealed class MainWindow : Window, IPanelHost
         }
         wsCard.Children.Add(steps);
         sp.Children.Add(Card(wsCard, Surface, Edge, 16, 12));
-        var btns = Row(
+        var btns = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+        foreach (var b in new[]
+        {
             Btn("Connect an agent", ShowConnect, "primary", Ic.Link),
             Btn("Projects", () => OpenPanel(Panels.Projects(_app, this)), null, Ic.Folder),
             Btn("Instructions", () => OpenPanel(Panels.Instructions(_app, this)), null, Ic.FileText),
-            Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy));
-        ((StackPanel)btns).HorizontalAlignment = HorizontalAlignment.Center;
+            Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy),
+        })
+        {
+            b.Margin = new Thickness(4);
+            btns.Children.Add(b);
+        }
         sp.Children.Add(btns);
-        return sp;
+        return new ScrollViewer
+        {
+            Content = sp,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
     }
 
     // ───────────── projects, chat filter, autocomplete & approvals ─────────────
@@ -1475,7 +1492,7 @@ public sealed class MainWindow : Window, IPanelHost
         _searchCount.Text = q.Length > 0 ? Loc.F("{0} found", hits) : "";
     }
 
-    void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; }
+    void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; FitLivePane(); }
 
     void OnWindowKey(object sender, KeyEventArgs e)
     {
@@ -1531,8 +1548,23 @@ public sealed class MainWindow : Window, IPanelHost
     void FitSheet()
     {
         if (_panel == null) return;
-        _sheet.MaxHeight = Math.Max(240, Bounds.Height - 60);
-        _sheet.Width = Math.Min(_panel.Width, Math.Max(360, Bounds.Width - 60));
+        var (w, h) = DesktopLayout.SheetSize(Bounds.Width, Bounds.Height, _uiScale, _panel.Width);
+        _sheet.MaxHeight = h;
+        _sheet.Width = w;
+    }
+
+    void FitLivePane()
+    {
+        var docked = _liveOn && _liveWin == null;
+        if (!docked)
+        {
+            _liveCol.MaxWidth = double.PositiveInfinity;
+            _liveCol.Width = new GridLength(0);
+            return;
+        }
+        var (w, maxW) = DesktopLayout.LivePaneWidth(Bounds.Width, _uiScale, _sidebar.IsVisible, _sidebar.Width, _liveWidth);
+        _liveCol.MaxWidth = maxW;
+        _liveCol.Width = new GridLength(w);
     }
 
     public void Toast(string text)
@@ -1573,13 +1605,12 @@ public sealed class MainWindow : Window, IPanelHost
 
     void SetLive(bool on, bool save = true)
     {
-        if (!on && _liveCol.Width.Value > 0) _liveWidth = _liveCol.Width.Value;
         _liveOn = on;
         var docked = on && _liveWin == null;
         _livePane.Root.IsVisible = docked;
         _livePane.SetVisible(docked);
         _splitter.IsVisible = docked;
-        _liveCol.Width = new GridLength(docked ? _liveWidth : 0);
+        FitLivePane();
         if (on && _liveWin != null) _liveWin.Activate();
         if (save) CoreDo(() => _app.WriteConfig(new JsonObject { ["desktopLivePane"] = on, ["desktopLiveWidth"] = Math.Round(_liveWidth) }));
     }
@@ -1587,7 +1618,6 @@ public sealed class MainWindow : Window, IPanelHost
     void PopOutLive()
     {
         if (_liveWin != null) { _liveWin.Activate(); return; }
-        if (_liveCol.Width.Value > 0) _liveWidth = _liveCol.Width.Value;
         var pane = NewPane(true);
         pane.Load(_liveRecent);
         _liveWin = new LiveWindow(pane);
