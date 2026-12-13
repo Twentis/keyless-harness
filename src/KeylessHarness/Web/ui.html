@@ -434,6 +434,13 @@ body.fresh #acMenu{left:20px;right:20px}
 .hcard-err{font:12px var(--mono);color:var(--bad);background:var(--del-bg);border-radius:8px;padding:6px 9px;word-break:break-word}
 .hcard-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .hgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* P-21: per-agent multi-model MCP routes inside Team sheet */
+.tmg{grid-column:1/-1;margin-top:6px;padding:8px 10px;border-top:1px solid var(--line);display:grid;gap:6px;background:var(--panel);border-radius:8px}
+.tmg-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.tmg-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:12px;padding:4px 6px;border-radius:6px;background:var(--panel2)}
+.tmg-row b{font:500 12px var(--mono);color:var(--text)}
+.tmg-add{display:flex;gap:6px;align-items:center}
+.tmg-add input{flex:1;min-width:120px;font:12px var(--mono)}
 @media(max-width:600px){.hgrid{grid-template-columns:1fr}}
 .sh-hd{display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line)}.sh-hd b{flex:1;font-size:15px}
 .sh-body{overflow:auto;padding:8px 18px 16px;flex:1}
@@ -1355,7 +1362,11 @@ select option{background:var(--panel);color:var(--text)}
   function renderTeam() {
     const t = teamData || {};
     const writable = !!t.writable;
-    const agents = (t.team && t.team.agents) || [];
+    const allAgents = (t.team && t.team.agents) || [];
+    // P-21: model sub-slots (a.parent) render inside their parent's model-group block, not as top-level editable rows.
+    const agents = allAgents.filter((a) => !a.parent);
+    const groupsByAgent = {};
+    for (const g of (state.modelGroups || [])) groupsByAgent[g.agent] = g;
     const links = {};
     for (const l of (t.links || [])) links[l.name] = l;
     $('#teamHint').textContent = writable
@@ -1365,8 +1376,75 @@ select option{background:var(--panel);color:var(--text)}
     $('#teamSave').hidden = !writable;
     const box = $('#teamList');
     box.replaceChildren();
-    for (const a of agents) box.append(teamRow(a, writable, links));
+    for (const a of agents) {
+      const row = teamRow(a, writable, links);
+      if (a.name && !a.hosted) {
+        const grp = groupsByAgent[a.name] || { agent: a.name, multiModel: !!a.multiModel, activeModel: a.activeModel || null, models: [] };
+        if (writable || grp.multiModel || (grp.models && grp.models.length)) row.append(teamModelGroup(a, grp, writable));
+      }
+      box.append(row);
+    }
     if (!agents.length) box.insertAdjacentHTML('beforeend', `<div class="empty">${esc(tr('No agents yet.'))}</div>`);
+  }
+  function teamModelGroup(a, grp, writable) {
+    const wrap = document.createElement('div'); wrap.className = 'tmg';
+    const hd = document.createElement('div'); hd.className = 'tmg-hd';
+    const lbl = document.createElement('label'); lbl.style.cssText = 'display:inline-flex;align-items:center;gap:8px;cursor:pointer';
+    const chk = document.createElement('input'); chk.type = 'checkbox'; chk.checked = !!grp.multiModel; chk.disabled = !writable; chk.dataset.multimodel = a.name;
+    chk.onchange = async () => {
+      const r = await api('/api/models/config', { agent: a.name, multiModel: chk.checked });
+      if (r && r.modelGroups) { state.modelGroups = r.modelGroups; await loadTeam(); }
+    };
+    const sp = document.createElement('span'); sp.textContent = tr('Multi-model MCP key (distribute models on one key)');
+    lbl.append(chk, sp); hd.append(lbl);
+    wrap.append(hd);
+    const models = grp.models || [];
+    for (const m of models) {
+      const mr = document.createElement('div'); mr.className = 'tmg-row';
+      const isAct = grp.activeModel === m.model;
+      mr.innerHTML = `<b data-no-i18n>${esc(m.model)}</b><span class="tstate">${esc(tr(m.state || 'offline'))}</span>${isAct ? `<span class="tbadge">${esc(tr('active'))}</span>` : ''}`;
+      if (writable && m.url) {
+        const cp = document.createElement('button'); cp.type = 'button'; cp.className = 'btn'; cp.textContent = tr('Copy link');
+        cp.onclick = () => copy(m.url);
+        mr.append(cp);
+      }
+      if (writable && !isAct) {
+        const sel = document.createElement('button'); sel.type = 'button'; sel.className = 'btn'; sel.textContent = tr('Set active');
+        sel.onclick = async () => {
+          const r = await api('/api/models/select', { agent: a.name, model: m.model });
+          if (r && r.modelGroups) { state.modelGroups = r.modelGroups; await loadTeam(); }
+        };
+        mr.append(sel);
+      }
+      if (writable) {
+        const rm = document.createElement('button'); rm.type = 'button'; rm.className = 'btn dng'; rm.textContent = tr('Remove');
+        rm.onclick = async () => {
+          const r = await fetch(BASE + `/api/models/${encodeURIComponent(a.name)}/${encodeURIComponent(m.model)}`, { method: 'DELETE' });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) { toast(j.error || 'Error'); return; }
+          if (j.modelGroups) state.modelGroups = j.modelGroups;
+          await loadTeam();
+        };
+        mr.append(rm);
+      }
+      wrap.append(mr);
+    }
+    if (writable && grp.multiModel) {
+      const addRow = document.createElement('div'); addRow.className = 'tmg-add';
+      const inp = document.createElement('input'); inp.type = 'text'; inp.placeholder = tr('Add model route (e.g. gpt-5, claude-opus)'); inp.dataset.addModel = a.name;
+      const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn'; btn.textContent = tr('Add model');
+      btn.onclick = async () => {
+        const mv = inp.value.trim().toLowerCase();
+        if (!mv) return;
+        const next = models.map((x) => x.model);
+        if (!next.includes(mv)) next.push(mv);
+        const r = await api('/api/models/config', { agent: a.name, multiModel: true, models: next });
+        if (r && r.modelGroups) { state.modelGroups = r.modelGroups; await loadTeam(); }
+      };
+      addRow.append(inp, btn);
+      wrap.append(addRow);
+    }
+    return wrap;
   }
   async function loadTeam() {
     try { teamData = await getJson('/api/team'); }

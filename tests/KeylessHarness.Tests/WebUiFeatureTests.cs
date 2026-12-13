@@ -269,5 +269,21 @@ public class WebUiFeatureTests
         foreach (var k in new[] { "API agents", "API & local agents", "Add API agent", "Test & fetch models", "User message checkpoints" })
             Assert.True(ru.ContainsKey(k), $"Missing ru.json key: {k}");
     }
+
+    [Fact]
+    public void P21_web_team_sheet_manages_multi_model_routes_without_exposing_sub_slots_as_top_level_rows()
+    {
+        var ui = Ui();
+        Assert.Contains("const agents = allAgents.filter((a) => !a.parent);", ui);
+        Assert.Contains("function teamModelGroup(a, grp, writable)", ui);
+        Assert.Contains("api('/api/models/config'", ui);
+        Assert.Contains("api('/api/models/select'", ui);
+        Assert.Contains("/api/models/${encodeURIComponent(a.name)}/${encodeURIComponent(m.model)}", ui);
+        Assert.Contains("Multi-model MCP key (distribute models on one key)", ui);
+        var ru = Ru();
+        foreach (var k in new[] { "Multi-model MCP key (distribute models on one key)", "Set active", "Add model" })
+            Assert.True(ru.ContainsKey(k), $"Missing ru.json key: {k}");
+    }
 }
+
 

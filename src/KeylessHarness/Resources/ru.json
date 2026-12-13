@@ -919,5 +919,9 @@
   "Previous checkpoint (Alt+Up)": "Предыдущая контрольная точка (Alt+Up)",
   "Next checkpoint (Alt+Down)": "Следующая контрольная точка (Alt+Down)",
   "User message checkpoints": "Контрольные точки (сообщения пользователя)",
-  "(attachment)": "(вложение)"
+  "(attachment)": "(вложение)",
+  "Multi-model MCP key (distribute models on one key)": "Мультимодельный MCP-ключ (распределение моделей по одному ключу)",
+  "Set active": "Сделать активной",
+  "Add model route (e.g. gpt-5, claude-opus)": "Добавить модель (напр. gpt-5, claude-opus)",
+  "Add model": "Добавить модель"
 }
