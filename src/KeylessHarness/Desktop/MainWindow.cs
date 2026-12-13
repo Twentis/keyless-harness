@@ -107,6 +107,8 @@ public sealed class MainWindow : Window, IPanelHost
     const double CheckpointGap = 12; // a jump leaves this much room above the message
     readonly StackPanel _hostedPills;
     string _hostedPillsKey = "";
+    // P-25: transient live streaming bubble for hosted agents
+    Border _streamCard; TextBlock _streamHead, _streamThink, _streamBody;
     CancellationTokenSource _toastCts;
 
     // live pane ("what the agent is writing"), status bar
@@ -575,7 +577,7 @@ public sealed class MainWindow : Window, IPanelHost
     {
         foreach (var c in _commands.Values) c.Stop();
         _feed.Children.Clear(); _items.Clear(); _commands.Clear(); _thoughts.Clear();
-        _checkpoints.Clear(); EndCheckpointFlash(); // P-16: the messages of the other chat are gone
+        _checkpoints.Clear(); EndCheckpointFlash(); ClearStreamBubble(); // P-16/P-25: reset transient state
         foreach (var ev in list.Skip(Math.Max(0, list.Count - REPLAY_MAX))) Append(ev, false, true);
         _liveRecent.Clear();
         _liveRecent.AddRange(list.Skip(Math.Max(0, list.Count - LIVE_MAX)));
@@ -613,6 +615,8 @@ public sealed class MainWindow : Window, IPanelHost
             if (_commands.TryGetValue((int)Js.NumOr(ev["cid"], 0), out var c)) c.Finish((int)Js.NumOr(ev["exit"], 0), Js.Str(ev["secs"], "0"), Js.Truthy(ev["killed"]));
             return;
         }
+        if (type == "agent_stream") { if (!replay) ApplyAgentStream(ev); return; }
+        if (type == "agent") ClearStreamBubble();
         if (type == "approval" || type == "connect") return;
 
         Control ctrl; CommandCard cmd;
@@ -920,13 +924,45 @@ public sealed class MainWindow : Window, IPanelHost
         }
     }
 
+    void ClearStreamBubble()
+    {
+        if (_streamCard != null) { _feed.Children.Remove(_streamCard); _streamCard = null; _streamHead = null; _streamThink = null; _streamBody = null; }
+    }
+
+    void ApplyAgentStream(JsonObject ev)
+    {
+        if (Js.Truthy(ev["done"])) { ClearStreamBubble(); return; }
+        var ag = Js.Str(ev["agent"], "Agent");
+        var phase = HostedPanelHelpers.FormatPhase(Js.Str(ev["phase"]), Js.Str(ev["tool"]), "streaming");
+        var txt = Js.Str(ev["text"]);
+        var th = Js.Str(ev["thinking"]);
+        if (_streamCard == null)
+        {
+            _streamHead = Raw("", 11.5, Accent, FontWeight.SemiBold); _streamHead.FontFamily = Mono;
+            _streamThink = Raw("", 12, Text3, wrap: true);
+            _streamBody = Raw("", _fontSize, Text, wrap: true);
+            var sp = new StackPanel { Spacing = 4, Children = { _streamHead, _streamThink, _streamBody } };
+            _streamCard = Card(sp, Surface, AccentLine, 12, 9);
+            _streamCard.Margin = new Thickness(0, 4, 0, 4);
+            _feed.Children.Add(_streamCard);
+            UpdateWelcome();
+        }
+        _streamHead.Text = $"{ag} \u00b7 {phase}";
+        _streamThink.Text = th;
+        _streamThink.IsVisible = _showThoughts && th.Length > 0;
+        _streamBody.Text = txt;
+        _streamBody.IsVisible = txt.Length > 0;
+        ScrollToEnd(false);
+    }
+
     void SyncHostedPills(JsonArray hosted)
     {
         var items = (hosted ?? new JsonArray()).OfType<JsonObject>().ToList();
         var key = items.Count == 0 ? "" : string.Join("|", items.Select(h =>
         {
             var c = HostedPanelHelpers.FormatContext(h);
-            return $"{Js.Str(h["name"])}:{Js.Str(h["state"])}:{c?.Text ?? ""}:{Js.Str(h["model"])}";
+            var tel = HostedPanelHelpers.FormatTelemetry(h["telemetry"] as JsonObject);
+            return $"{Js.Str(h["name"])}:{Js.Str(h["state"])}:{Js.Str(h["phase"])}:{Js.Str(h["currentTool"])}:{c?.Text ?? ""}:{tel}:{Js.Str(h["model"])}";
         }));
         if (key == _hostedPillsKey) return;
         _hostedPillsKey = key;
@@ -936,16 +972,23 @@ public sealed class MainWindow : Window, IPanelHost
         {
             var name = Js.Str(h["name"]);
             var st = Js.Str(h["state"], "stopped");
+            var phase = Js.Str(h["phase"]);
+            var curTool = Js.Str(h["currentTool"]);
+            var phaseLbl = HostedPanelHelpers.FormatPhase(phase, curTool, st);
+            var activePhase = phase is "thinking" or "streaming" or "tool";
             var ctx = HostedPanelHelpers.FormatContext(h);
-            var dotFill = st == "error" ? Red : st == "working" ? Accent : st == "idle" ? Green : Text3;
-            var fg = ctx?.Level == "hot" ? Red : ctx?.Level == "warn" ? Amber : Text2;
-            var text = ctx != null ? $"{name} \u00b7 {ctx.Value.Text}" : $"{name} \u00b7 {Loc.T(st)}";
+            var tel = HostedPanelHelpers.FormatTelemetry(h["telemetry"] as JsonObject);
+            var dotFill = st == "error" ? Red : activePhase ? Accent : st is "listening" or "idle" ? Green : Text3;
+            var fg = ctx?.Level == "hot" ? Red : ctx?.Level == "warn" ? Amber : activePhase ? Accent : Text2;
+            var text = activePhase
+                ? $"{name} \u00b7 {phaseLbl}"
+                : ctx != null ? $"{name} \u00b7 {ctx.Value.Text}" : $"{name} \u00b7 {phaseLbl}";
             var lbl = Raw(text, 11.5, fg);
             lbl.FontFamily = Mono;
             var pill = new Border
             {
                 Background = Surface,
-                BorderBrush = ctx?.Level == "hot" ? RedLine : ctx?.Level == "warn" ? AmberLine : Edge,
+                BorderBrush = ctx?.Level == "hot" ? RedLine : ctx?.Level == "warn" ? AmberLine : activePhase ? AccentLine : Edge,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(12),
                 Padding = new Thickness(8, 3),
@@ -954,7 +997,7 @@ public sealed class MainWindow : Window, IPanelHost
             };
             var usage = HostedPanelHelpers.FormatUsage(h["usage"] as JsonObject);
             var mod = Js.Str(h["model"]);
-            ToolTip.SetTip(pill, string.Join("\n", new[] { mod, usage }.Where(x => !string.IsNullOrEmpty(x))));
+            ToolTip.SetTip(pill, string.Join("\n", new[] { mod, phaseLbl, tel, usage }.Where(x => !string.IsNullOrEmpty(x))));
             pill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(pill).Properties.IsLeftButtonPressed) Safe(ShowHostedAgents); };
             _hostedPills.Children.Add(pill);
         }

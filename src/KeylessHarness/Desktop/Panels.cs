@@ -588,6 +588,8 @@ public static class Panels
                 var ctx = HostedPanelHelpers.FormatContext(h);
                 var ctxFg = ctx?.Level == "hot" ? Red : ctx?.Level == "warn" ? Amber : Text2;
                 var usageLine = HostedPanelHelpers.FormatUsage(h["usage"] as JsonObject);
+                var telLine = HostedPanelHelpers.FormatTelemetry(h["telemetry"] as JsonObject);
+                var phaseLbl = HostedPanelHelpers.FormatPhase(Js.Str(h["phase"]), Js.Str(h["currentTool"]), hSt);
 
                 var card = new StackPanel { Spacing = 6 };
                 var titleTb = Raw(hName, 13.5, Text, FontWeight.SemiBold); titleTb.FontFamily = Mono;
@@ -597,8 +599,9 @@ public static class Panels
                     RawPill(hProv, Text2),
                     hMod.Length > 0 ? RawPill(hMod, Accent, AccentBg) : null,
                     ctx != null ? RawPill(ctx.Value.Text, ctxFg) : null,
+                    telLine.Length > 0 ? RawPill(telLine, Text2) : null,
                     hasKey ? Pill("key saved", Text3) : null,
-                    T(hSt, 11, hSt == "error" ? Red : Text3)));
+                    Raw(phaseLbl, 11, hSt == "error" ? Red : Text3)));
 
                 var metaParts = new List<string>();
                 if (hUrl.Length > 0) metaParts.Add(hUrl);

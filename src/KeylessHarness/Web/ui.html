@@ -434,6 +434,11 @@ body.fresh #acMenu{left:20px;right:20px}
 .hcard-err{font:12px var(--mono);color:var(--bad);background:var(--del-bg);border-radius:8px;padding:6px 9px;word-break:break-word}
 .hcard-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .hgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* P-25: live SSE streaming bubble */
+.ev.stream{border:1px solid var(--accent-line);background:var(--panel);border-radius:10px;padding:10px 12px;margin:6px 0}
+.ev.stream .sh{font:600 11.5px var(--mono);color:var(--accent);margin-bottom:4px}
+.ev.stream .sth{font-size:12px;color:var(--faint);white-space:pre-wrap;margin-bottom:6px}
+.ev.stream .sb{white-space:pre-wrap;word-break:break-word}
 /* P-21: per-agent multi-model MCP routes inside Team sheet */
 .tmg{grid-column:1/-1;margin-top:6px;padding:8px 10px;border-top:1px solid var(--line);display:grid;gap:6px;background:var(--panel);border-radius:8px}
 .tmg-hd{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
@@ -1098,7 +1103,31 @@ select option{background:var(--panel);color:var(--text)}
         registerCheckpoint(uEl, ev.text, ev.at);
         break;
       }
+      case 'agent_stream': {
+        if (replaying) break;
+        const old = $('#agentStream');
+        if (ev.done) { if (old) old.remove(); break; }
+        const stick = nearBottom();
+        let el = old;
+        if (!el) {
+          el = document.createElement('div');
+          el.id = 'agentStream';
+          el.className = 'ev stream';
+          el.innerHTML = '<div class="sh" data-no-i18n></div><div class="sth" data-no-i18n hidden></div><div class="sb" data-no-i18n></div>';
+          inner.append(el);
+        }
+        const ph = ev.phase === 'tool' && ev.tool ? `${tr('tool')}: ${ev.tool}` : tr(ev.phase || 'streaming');
+        el.querySelector('.sh').textContent = `${ev.agent || 'Agent'} · ${ph}`;
+        const sth = el.querySelector('.sth');
+        const showTh = !!(state.settings && state.settings.showThoughts);
+        sth.hidden = !(showTh && ev.thinking);
+        sth.textContent = ev.thinking || '';
+        el.querySelector('.sb').textContent = ev.text || '';
+        if (stick) feed.scrollTop = feed.scrollHeight;
+        break;
+      }
       case 'agent': {
+        const sEl = $('#agentStream'); if (sEl) sEl.remove();
         actEnd(); pend = '';
         const el = add(`<div class="body">${md(ev.text)}</div><div class="foot"><span class="agm">${ic('cpu', 13)}</span><span>${t}</span><button data-copytext>${ic('copy', 12)}Copy</button></div>`, 'agent');
         el.querySelector('[data-copytext]').onclick = () => copy(ev.text);
@@ -2588,6 +2617,19 @@ select option{background:var(--panel);color:var(--text)}
     if (!u) return '';
     return tr('Tokens: in {0} · out {1} · cached {2} · reqs {3}', fmtTok(u.inputTokens), fmtTok(u.outputTokens), fmtTok(u.cachedInputTokens), u.requests || 0);
   }
+  function hostedTelemetryLine(tel) {
+    if (!tel) return '';
+    const parts = [];
+    if (tel.ttftMs > 0) parts.push(tel.ttftMs >= 1000 ? `TTFT ${(tel.ttftMs / 1000).toFixed(1)}s` : `TTFT ${Math.round(tel.ttftMs)}ms`);
+    if (tel.tokensPerSec > 0) parts.push(`${Number(tel.tokensPerSec).toFixed(1)} tok/s`);
+    return parts.join(' · ');
+  }
+  function hostedPhaseLabel(h) {
+    const p = (h && h.phase) || '';
+    if (p === 'tool' && h.currentTool) return `${tr('tool')}: ${h.currentTool}`;
+    if (p === 'thinking' || p === 'streaming' || p === 'tool') return tr(p);
+    return tr((h && h.state) || 'stopped');
+  }
   function renderHostedPills(list) {
     const box = $('#hostedPills');
     if (!box) return;
@@ -2600,8 +2642,11 @@ select option{background:var(--panel);color:var(--text)}
       b.type = 'button';
       b.className = 'pill hpill ' + (ci ? ci.lvl : '');
       b.dataset.noI18n = '';
-      b.textContent = ci ? `${h.name}: ${ci.short}` : `${h.name}: ${h.model || h.provider}`;
-      b.title = `${h.name} (${h.model || ''}) · ${h.state || ''}\n${hostedUsageLine(h.usage)}`;
+      const ph = hostedPhaseLabel(h);
+      const tel = hostedTelemetryLine(h.telemetry);
+      const busy = h.phase === 'thinking' || h.phase === 'streaming' || h.phase === 'tool';
+      b.textContent = busy ? `${h.name}: ${ph}` : ci ? `${h.name}: ${ci.short}` : `${h.name}: ${h.model || h.provider}`;
+      b.title = [ `${h.name} (${h.model || ''}) · ${ph}`, tel, hostedUsageLine(h.usage) ].filter(Boolean).join('\n');
       b.onclick = () => { if (!state.remote) openHosted(); };
       box.append(b);
     }
@@ -2618,7 +2663,9 @@ select option{background:var(--panel);color:var(--text)}
       const ci = hostedCtxInfo(h);
       const running = h.state && h.state !== 'stopped';
       const hd = document.createElement('div'); hd.className = 'hcard-hd';
-      hd.innerHTML = `<b data-no-i18n>${esc(h.name)}</b><span class="tbadge" data-no-i18n>${esc(h.provider)}</span><span class="tbadge" data-no-i18n>${esc(h.model || '—')}</span><span class="tstate">${esc(tr(h.state || 'stopped'))}</span>${ci ? `<span class="tctx ${ci.lvl}" data-no-i18n>${esc(ci.short)}</span>` : ''}${h.hasKey ? `<span class="tbadge">${esc(tr('key saved'))}</span>` : ''}`;
+      const tel = hostedTelemetryLine(h.telemetry);
+      const ph = hostedPhaseLabel(h);
+      hd.innerHTML = `<b data-no-i18n>${esc(h.name)}</b><span class="tbadge" data-no-i18n>${esc(h.provider)}</span><span class="tbadge" data-no-i18n>${esc(h.model || '—')}</span><span class="tstate" data-no-i18n>${esc(ph)}</span>${ci ? `<span class="tctx ${ci.lvl}" data-no-i18n>${esc(ci.short)}</span>` : ''}${tel ? `<span class="tbadge" data-no-i18n>${esc(tel)}</span>` : ''}${h.hasKey ? `<span class="tbadge">${esc(tr('key saved'))}</span>` : ''}`;
       const meta = document.createElement('div'); meta.className = 'hcard-meta';
       meta.textContent = (h.baseUrl || '') + (h.effort ? ` · effort: ${h.effort}` : '') + (h.usage ? ` · ${hostedUsageLine(h.usage)}` : '');
       card.append(hd, meta);

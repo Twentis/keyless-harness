@@ -136,4 +136,33 @@ public class HostedUiTests
         Assert.Contains("app.SelectActiveModel(", panels);
         Assert.Contains("app.RemoveModelSlot(", panels);
     }
+
+    [Fact]
+    public void FormatTelemetry_and_FormatPhase_handle_ms_seconds_toks_and_live_phases()
+    {
+        Assert.Equal("", HostedPanelHelpers.FormatTelemetry(null));
+        Assert.Equal("TTFT 85ms \u00b7 53.7 tok/s", HostedPanelHelpers.FormatTelemetry(new JsonObject { ["ttftMs"] = 85, ["tokensPerSec"] = 53.7 }));
+        Assert.Equal("TTFT 1.4s \u00b7 12.0 tok/s", HostedPanelHelpers.FormatTelemetry(new JsonObject { ["ttftMs"] = 1400, ["tokensPerSec"] = 12.0 }));
+
+        Assert.Contains("read_file", HostedPanelHelpers.FormatPhase("tool", "read_file", "working"));
+        Assert.False(string.IsNullOrWhiteSpace(HostedPanelHelpers.FormatPhase("streaming", null, "working")));
+        Assert.False(string.IsNullOrWhiteSpace(HostedPanelHelpers.FormatPhase("thinking", null, "working")));
+    }
+
+    [Fact]
+    public void Desktop_and_Web_wire_live_agent_stream_bubble_and_telemetry()
+    {
+        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var ui = File.ReadAllText(T.RepoFile("src/KeylessHarness/Web/ui.html"));
+
+        Assert.Contains("if (type == \"agent_stream\") { if (!replay) ApplyAgentStream(ev); return; }", mw);
+        Assert.Contains("if (type == \"agent\") ClearStreamBubble();", mw);
+        Assert.Contains("HostedPanelHelpers.FormatTelemetry(h[\"telemetry\"] as JsonObject)", mw);
+        Assert.Contains("HostedPanelHelpers.FormatTelemetry(h[\"telemetry\"] as JsonObject)", panels);
+        Assert.Contains("case 'agent_stream':", ui);
+        Assert.Contains("function hostedTelemetryLine(tel)", ui);
+        Assert.Contains("function hostedPhaseLabel(h)", ui);
+    }
 }
+

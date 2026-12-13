@@ -106,6 +106,33 @@ public static class HostedPanelHelpers
         return (body, null);
     }
 
+    /// <summary>P-25: formats TTFT and tokens/sec telemetry into a concise pill string (empty when unavailable).</summary>
+    public static string FormatTelemetry(JsonObject telemetry)
+    {
+        if (telemetry == null) return "";
+        var ttft = (long)Js.NumOr(telemetry["ttftMs"], 0);
+        var tps = Js.NumOr(telemetry["tokensPerSec"], 0);
+        var parts = new List<string>(2);
+        if (ttft > 0)
+            parts.Add(ttft >= 1000
+                ? "TTFT " + (ttft / 1000.0).ToString("0.0", CultureInfo.InvariantCulture) + "s"
+                : $"TTFT {ttft}ms");
+        if (tps > 0)
+            parts.Add(tps.ToString("0.0", CultureInfo.InvariantCulture) + " tok/s");
+        return string.Join(" \u00b7 ", parts);
+    }
+
+    /// <summary>P-25: human phase label ("thinking", "streaming", "tool: read_file", or fallback state).</summary>
+    public static string FormatPhase(string phase, string currentTool, string fallbackState)
+    {
+        var p = (phase ?? "").Trim().ToLowerInvariant();
+        if (p == "tool" && !string.IsNullOrWhiteSpace(currentTool))
+            return $"{Loc.T("tool")}: {currentTool}";
+        if (p is "thinking" or "streaming" or "tool")
+            return Loc.T(p);
+        return Loc.T(string.IsNullOrWhiteSpace(fallbackState) ? "stopped" : fallbackState);
+    }
+
     /// <summary>Filters top-level team agents, excluding P-21 model sub-slots (which belong under their parent's model-group block).</summary>
     public static List<JsonObject> TopLevelAgents(JsonArray agents) =>
         (agents ?? new JsonArray()).OfType<JsonObject>()

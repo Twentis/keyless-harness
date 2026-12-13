@@ -927,5 +927,7 @@
   "Connect persistent LLM agents via OpenAI-compatible or Anthropic APIs (cloud or local Ollama / LM Studio).": "Подключайте постоянных LLM-агентов через OpenAI-совместимый или Anthropic API (облако или локальные Ollama / LM Studio).",
   "No API or local agents yet. Click Add API agent to connect OpenAI, Anthropic, OpenRouter, Ollama or LM Studio.": "API- и локальных агентов пока нет. Нажмите «Добавить API-агента», чтобы подключить OpenAI, Anthropic, OpenRouter, Ollama или LM Studio.",
   "Language": "Язык",
-  "Language saved — restart app to apply everywhere": "Язык сохранён — перезапустите приложение для применения во всех элементах"
+  "Language saved — restart app to apply everywhere": "Язык сохранён — перезапустите приложение для применения во всех элементах",
+  "streaming": "печатает",
+  "tool": "инструмент"
 }
