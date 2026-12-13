@@ -111,7 +111,7 @@ public partial class App
 
     async Task<ToolResult> ToolWait(JsonObject a, ToolCtx ctx, bool fromAsk)
     {
-        var secs = WaitSecondsFor(a);
+        var secs = fromAsk ? WaitSecondsFor(a) : AdaptiveWaitSecondsFor(a); // P-28: adaptive when timeout_seconds is omitted
         var startedAt = Js.Now();
         SetAgentState("listening");
         if (!fromAsk)
@@ -137,6 +137,7 @@ public partial class App
             await AbortableSleep(Math.Max(0, MIN_POLL_MS - (int)(Js.Now() - startedAt)), ctx.Signal);
             return new ToolResult(NO_MESSAGES + " (this call was replaced by a newer wait_for_user_message call).");
         }
+        if (!fromAsk) NoteWaitResult(msgs.Count > 0); // P-28: silence stretches the next wait, a message resets it
         if (msgs.Count == 0)
         {
             if (!fromAsk && ResumeDue()) return ResumeReply();

@@ -169,7 +169,7 @@ public partial class App
     string ConnectedNotice() =>
         $"[keyless] Connected to the user's PC. Current keyless chat: \"{Js.Slice(ChatCur()?.Title ?? "", 0, 60)}\". " +
         "Usage guide and chat context: get_instructions." + QueuedNote() +
-        (TeamMode ? " " + TeamLine().TrimEnd() : "") + "\n\n";
+        (TeamMode ? " " + TeamLine().TrimEnd() : "") + "\n\n" + HandoffNotice(); // P-28: state kept from before a reconnect
 
     /// <summary>Status, not an instruction: how many window messages wait for this agent (P-1: the first call of any tool
     /// tells the agent there is something to pick up with wait_for_user_message).</summary>
@@ -215,6 +215,7 @@ public partial class App
         }
         lastTool = name;
         NoteToolCall(name);
+        NotePace(name); // P-28: real work makes the next adaptive wait short again
         var input = rawInput is JsonObject ro ? (JsonObject)ro.DeepClone() : new JsonObject();
         // "step_note" is the schema field; "thought" is still accepted from agents set up with older versions
         var noteNode = Js.IsString(input["step_note"]) ? input["step_note"] : input["thought"];
