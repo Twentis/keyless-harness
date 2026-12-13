@@ -678,12 +678,7 @@ public partial class App
         return new ToolResult(trash ? $"Moved to the Recycle Bin: {abs}" : $"Deleted: {abs}");
     }
 
-    Task<ToolResult> ToolAskUser(JsonObject a, ToolCtx ctx)
-    {
-        var opts = a["options"] is JsonArray o ? o.Select(x => Js.Str(x)).Where(x => x.Length > 0).Take(6).ToList() : new List<string>();
-        Emit("question", new JsonObject { ["text"] = Arg(a, "question", ""), ["options"] = Js.StrArr(opts) });
-        return ToolWait(new JsonObject(), ctx, true);
-    }
+    Task<ToolResult> ToolAskUser(JsonObject a, ToolCtx ctx) => ToolAskUserStructured(a, ctx);
 
     Task<ToolResult> ToolLogSearch(JsonObject a, ToolCtx ctx)
     {

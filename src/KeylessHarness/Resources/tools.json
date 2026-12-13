@@ -445,7 +445,7 @@
       "quiet": true,
       "noThought": true,
       "noReminder": false,
-      "description": "Shows a question with option buttons in the keyless window and waits for the answer.",
+      "description": "Shows an interactive questionnaire card (single-select, multi-select, optional 'Other' free text, or a batch of questions) in the keyless window and waits for the user's answer.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -457,12 +457,51 @@
             "items": {
               "type": "string"
             },
-            "description": "Up to 6 short answer options"
+            "description": "Up to 10 short answer options"
+          },
+          "multi_select": {
+            "type": "boolean",
+            "description": "Allow picking multiple options (default false)"
+          },
+          "allow_other": {
+            "type": "boolean",
+            "description": "Show an 'Other' custom text field (default true)"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "description": "Optional wait timeout in seconds (5..waitSeconds)"
+          },
+          "questions": {
+            "type": "array",
+            "description": "Optional batch of up to 6 structured questions in one card",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "prompt": {
+                  "type": "string"
+                },
+                "options": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "multi_select": {
+                  "type": "boolean"
+                },
+                "allow_other": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "prompt"
+              ]
+            }
           }
-        },
-        "required": [
-          "question"
-        ]
+        }
       }
     },
     {

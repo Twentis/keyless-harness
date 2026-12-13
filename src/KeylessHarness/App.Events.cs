@@ -193,6 +193,7 @@ public partial class App
         ["update"] = UpdateSnapshot(),
         ["context"] = ContextSnapshot(),
         ["hostedAgents"] = HostedSnapshot(),
+        ["questions"] = QuestionsSnapshot(),
         ["themes"] = ThemesSnapshot(),
         ["activeUserTheme"] = ActiveUserThemeId(),
     };

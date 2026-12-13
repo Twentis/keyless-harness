@@ -650,6 +650,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await HandleThemesApi(ctx, method, sub, body, lan);
             return;
         }
+        if (sub.StartsWith("/api/question/", StringComparison.Ordinal))
+        {
+            await HandleQuestionsApi(ctx, method, sub, body);
+            return;
+        }
 
         switch (sub)
         {
