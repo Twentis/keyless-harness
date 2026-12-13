@@ -69,8 +69,17 @@ public partial class App
     const string UI_CSP = "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:";
 
     // ─────────────────────────── Web UI (localhost only) ───────────────────────────
-    static string _uiHtml;
-    static string UiHtml => _uiHtml ??= (Embedded.Text("ui.html") ?? "<h1>ui.html not found</h1>").Replace("/*__I18N__*/", Loc.Json, StringComparison.Ordinal);
+    static string _uiHtml, _uiHtmlLang;
+    internal static string UiHtml
+    {
+        get
+        {
+            var lang = Loc.Lang;
+            if (_uiHtml != null && _uiHtmlLang == lang) return _uiHtml;
+            _uiHtmlLang = lang;
+            return _uiHtml = (Embedded.Text("ui.html") ?? "<h1>ui.html not found</h1>").Replace("/*__I18N__*/", Loc.Json, StringComparison.Ordinal);
+        }
+    }
     static readonly byte[] FAVICON_ICO = Embedded.Bytes("favicon.ico");
     static readonly byte[] APP_ICON_PNG = Embedded.Bytes("app-icon.png");
     string UiUrl() => $"http://127.0.0.1:{args.Port}/ui/{UI_TOKEN}";

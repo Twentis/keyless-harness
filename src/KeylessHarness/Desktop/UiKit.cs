@@ -418,7 +418,14 @@ public static class UiKit
         Add(x => x.OfType<TextBox>(),
             (TemplatedControl.BackgroundProperty, Code), (TemplatedControl.BorderBrushProperty, Edge2),
             (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.CornerRadiusProperty, new CornerRadius(8)),
-            (TemplatedControl.FontSizeProperty, 13.0), (TemplatedControl.PaddingProperty, new Thickness(10, 7)));
+            (TemplatedControl.FontSizeProperty, 13.0), (TemplatedControl.PaddingProperty, new Thickness(10, 7)),
+            (TextBox.CaretBrushProperty, Accent), (TextBox.SelectionBrushProperty, AccentLine),
+            (TextBox.SelectionForegroundBrushProperty, Text));
+        Add(x => x.OfType<TextBox>().Class(":disabled"),
+            (TemplatedControl.ForegroundProperty, Text3), (Visual.OpacityProperty, 0.55));
+        Add(x => x.OfType<SelectableTextBlock>(),
+            (SelectableTextBlock.SelectionBrushProperty, AccentLine),
+            (SelectableTextBlock.SelectionForegroundBrushProperty, Text));
 
         // text boxes: no Fluent accent underline, a quiet focus border instead
         foreach (var state in new[] { ":focus", ":pointerover" })
@@ -436,6 +443,12 @@ public static class UiKit
             (TemplatedControl.FontSizeProperty, 13.0), (InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)));
         Add(x => x.OfType<Button>().Class(":pointerover").Template().OfType<ContentPresenter>(),
             (ContentPresenter.BackgroundProperty, Hover), (ContentPresenter.BorderBrushProperty, Edge2), (ContentPresenter.ForegroundProperty, Text));
+        Add(x => x.OfType<Button>().Class(":pressed").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, Surface), (ContentPresenter.BorderBrushProperty, Text3), (ContentPresenter.ForegroundProperty, Text));
+        Add(x => x.OfType<Button>().Class(":disabled"),
+            (Visual.OpacityProperty, 0.45), (InputElement.CursorProperty, new Cursor(StandardCursorType.Arrow)));
+        Add(x => x.OfType<Button>().Class(":disabled").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, Surface2), (ContentPresenter.BorderBrushProperty, Edge), (ContentPresenter.ForegroundProperty, Text3));
 
         // primary
         Add(x => x.OfType<Button>().Class("primary"),
@@ -443,12 +456,21 @@ public static class UiKit
             (TemplatedControl.BorderThicknessProperty, new Thickness(0)), (TemplatedControl.FontWeightProperty, FontWeight.SemiBold));
         Add(x => x.OfType<Button>().Class("primary").Class(":pointerover").Template().OfType<ContentPresenter>(),
             (ContentPresenter.BackgroundProperty, AccentHi), (ContentPresenter.ForegroundProperty, AccentInk));
+        Add(x => x.OfType<Button>().Class("primary").Class(":pressed").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, AccentBg), (ContentPresenter.BorderBrushProperty, Accent),
+            (ContentPresenter.BorderThicknessProperty, new Thickness(1)), (ContentPresenter.ForegroundProperty, Accent));
+        Add(x => x.OfType<Button>().Class("primary").Class(":disabled").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, Edge2), (ContentPresenter.ForegroundProperty, Text3));
 
         // danger
         Add(x => x.OfType<Button>().Class("danger"),
             (TemplatedControl.BackgroundProperty, RedBg), (TemplatedControl.ForegroundProperty, Red), (TemplatedControl.BorderBrushProperty, RedLine));
         Add(x => x.OfType<Button>().Class("danger").Class(":pointerover").Template().OfType<ContentPresenter>(),
             (ContentPresenter.BackgroundProperty, DangerHover), (ContentPresenter.ForegroundProperty, Red), (ContentPresenter.BorderBrushProperty, RedLine));
+        Add(x => x.OfType<Button>().Class("danger").Class(":pressed").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, RedBg), (ContentPresenter.ForegroundProperty, Red), (ContentPresenter.BorderBrushProperty, Red));
+        Add(x => x.OfType<Button>().Class("danger").Class(":disabled").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, RedBg), (ContentPresenter.ForegroundProperty, Red), (ContentPresenter.BorderBrushProperty, RedLine));
 
         // flat / nav / icon
         foreach (var cls in new[] { "flat", "nav", "icon", "link" })
@@ -458,6 +480,10 @@ public static class UiKit
                 (TemplatedControl.ForegroundProperty, Text2));
             Add(x => x.OfType<Button>().Class(cls).Class(":pointerover").Template().OfType<ContentPresenter>(),
                 (ContentPresenter.BackgroundProperty, cls == "link" ? (IBrush)Brushes.Transparent : Hover), (ContentPresenter.ForegroundProperty, Text));
+            Add(x => x.OfType<Button>().Class(cls).Class(":pressed").Template().OfType<ContentPresenter>(),
+                (ContentPresenter.BackgroundProperty, cls == "link" ? (IBrush)Brushes.Transparent : Surface2), (ContentPresenter.ForegroundProperty, Text));
+            Add(x => x.OfType<Button>().Class(cls).Class(":disabled").Template().OfType<ContentPresenter>(),
+                (ContentPresenter.BackgroundProperty, Brushes.Transparent), (ContentPresenter.ForegroundProperty, Text3));
         }
         Add(x => x.OfType<Button>().Class("nav"),
             (TemplatedControl.PaddingProperty, new Thickness(10, 7)), (ContentControl.HorizontalContentAlignmentProperty, HorizontalAlignment.Left),
@@ -471,8 +497,13 @@ public static class UiKit
             (TemplatedControl.FontFamilyProperty, Mono), (TemplatedControl.FontSizeProperty, 11.5));
         Add(x => x.OfType<Button>().Class("tab").Class(":pointerover").Template().OfType<ContentPresenter>(),
             (ContentPresenter.BackgroundProperty, Hover), (ContentPresenter.ForegroundProperty, Text), (ContentPresenter.BorderBrushProperty, Brushes.Transparent));
+        Add(x => x.OfType<Button>().Class("tab").Class(":pressed").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, Surface2), (ContentPresenter.ForegroundProperty, Text), (ContentPresenter.BorderBrushProperty, Brushes.Transparent));
+        Add(x => x.OfType<Button>().Class("tab").Class(":disabled").Template().OfType<ContentPresenter>(),
+            (ContentPresenter.BackgroundProperty, Brushes.Transparent), (ContentPresenter.ForegroundProperty, Text3));
         Add(x => x.OfType<Button>().Class("tab").Class("active"), (TemplatedControl.BorderBrushProperty, Accent), (TemplatedControl.ForegroundProperty, Text));
         Add(x => x.OfType<Button>().Class("tab").Class("active").Class(":pointerover").Template().OfType<ContentPresenter>(), (ContentPresenter.BorderBrushProperty, Accent));
+        Add(x => x.OfType<Button>().Class("tab").Class("active").Class(":pressed").Template().OfType<ContentPresenter>(), (ContentPresenter.BorderBrushProperty, Accent));
         Add(x => x.OfType<Button>().Class("link"), (TemplatedControl.PaddingProperty, new Thickness(4, 2)), (TemplatedControl.FontSizeProperty, 12.0));
         Add(x => x.OfType<Button>().Class("flat"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)));
 
@@ -581,6 +612,54 @@ public static class UiKit
         Add(x => x.OfType<ToolTip>(), (TemplatedControl.BackgroundProperty, Surface2), (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.BorderBrushProperty, Edge2));
         Add(x => x.OfType<FlyoutPresenter>(), (TemplatedControl.BackgroundProperty, Surface), (TemplatedControl.BorderBrushProperty, Edge2),
             (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)), (TemplatedControl.PaddingProperty, new Thickness(6)));
+
+        // B23: theme MenuFlyoutPresenter, ContextMenu, MenuItem and GridSplitter using the shared palette brushes.
+        app.Resources["MenuFlyoutPresenterBackground"] = Surface;
+        app.Resources["MenuFlyoutPresenterBorderBrush"] = Edge2;
+        app.Resources["MenuFlyoutPresenterBorderThemeThickness"] = new Thickness(1);
+        app.Resources["MenuFlyoutPresenterThemePadding"] = new Thickness(4);
+        app.Resources["MenuFlyoutItemForeground"] = Text;
+        app.Resources["MenuFlyoutItemBackground"] = Brushes.Transparent;
+        app.Resources["MenuFlyoutItemForegroundPointerOver"] = Text;
+        app.Resources["MenuFlyoutItemBackgroundPointerOver"] = Hover;
+        app.Resources["MenuFlyoutItemForegroundPressed"] = Text;
+        app.Resources["MenuFlyoutItemBackgroundPressed"] = Surface2;
+        app.Resources["MenuFlyoutItemForegroundDisabled"] = Text3;
+        app.Resources["MenuFlyoutItemBackgroundDisabled"] = Brushes.Transparent;
+        app.Resources["MenuFlyoutSubItemForeground"] = Text;
+        app.Resources["MenuFlyoutSubItemForegroundPointerOver"] = Text;
+        app.Resources["MenuFlyoutSubItemBackgroundPointerOver"] = Hover;
+        app.Resources["MenuFlyoutSubItemForegroundPressed"] = Text;
+        app.Resources["MenuFlyoutSubItemBackgroundPressed"] = Surface2;
+        app.Resources["MenuFlyoutSubItemForegroundDisabled"] = Text3;
+        app.Resources["MenuFlyoutSeparatorBackground"] = Edge;
+        Add(x => x.OfType<MenuFlyoutPresenter>(),
+            (TemplatedControl.BackgroundProperty, Surface), (TemplatedControl.BorderBrushProperty, Edge2),
+            (TemplatedControl.BorderThicknessProperty, new Thickness(1)), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)),
+            (TemplatedControl.PaddingProperty, new Thickness(4)));
+        Add(x => x.OfType<ContextMenu>(),
+            (TemplatedControl.BackgroundProperty, Surface), (TemplatedControl.BorderBrushProperty, Edge2),
+            (TemplatedControl.BorderThicknessProperty, new Thickness(1)), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)),
+            (TemplatedControl.PaddingProperty, new Thickness(4)), (TemplatedControl.ForegroundProperty, Text));
+        Add(x => x.OfType<MenuItem>(),
+            (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.BackgroundProperty, Brushes.Transparent),
+            (TemplatedControl.CornerRadiusProperty, new CornerRadius(6)), (TemplatedControl.PaddingProperty, new Thickness(10, 6)),
+            (TemplatedControl.FontSizeProperty, 12.5));
+        Add(x => x.OfType<MenuItem>().Class(":pointerover").Template().OfType<Border>().Name("PART_LayoutRoot"),
+            (Border.BackgroundProperty, Hover));
+        Add(x => x.OfType<MenuItem>().Class(":selected").Template().OfType<Border>().Name("PART_LayoutRoot"),
+            (Border.BackgroundProperty, Hover));
+        Add(x => x.OfType<MenuItem>().Class(":pressed").Template().OfType<Border>().Name("PART_LayoutRoot"),
+            (Border.BackgroundProperty, Surface2));
+        Add(x => x.OfType<MenuItem>().Class(":disabled"),
+            (TemplatedControl.ForegroundProperty, Text3), (Visual.OpacityProperty, 0.55));
+
+        Add(x => x.OfType<GridSplitter>(),
+            (TemplatedControl.BackgroundProperty, Edge));
+        Add(x => x.OfType<GridSplitter>().Class(":pointerover").Template().OfType<Border>(),
+            (Border.BackgroundProperty, AccentLine));
+        Add(x => x.OfType<GridSplitter>().Class(":pressed").Template().OfType<Border>(),
+            (Border.BackgroundProperty, Accent));
 
         app.Styles.Add(s);
     }

@@ -18,6 +18,7 @@
   --mono:ui-monospace,"SF Mono","Cascadia Code",Consolas,"Liberation Mono",monospace;
 }
 [data-theme="mono"]{
+  color-scheme:dark;
   --bg:#000000;--side:#050506;--panel:#0c0c0e;--panel2:#161618;--term:#060607;
   --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);
   --text:#f5f5f7;--muted:#a3a3ad;--faint:#6b6b75;
@@ -25,6 +26,7 @@
   --ok:#3fd68a;--warn:#f5b83d;--bad:#f47272;
 }
 [data-theme="slate"]{
+  color-scheme:dark;
   --bg:#0b0f17;--side:#0e141f;--panel:#141b29;--panel2:#1c2538;--term:#090d14;
   --line:rgba(148,163,184,.12);--line2:rgba(148,163,184,.24);
   --text:#e6edf7;--muted:#94a3b8;--faint:#64748b;
@@ -41,6 +43,7 @@
   --add-bg:rgba(21,128,61,.12);--del-bg:rgba(220,38,38,.11);
 }
 [data-theme="hc"]{
+  color-scheme:dark;
   --bg:#000000;--side:#000000;--panel:#0a0a0a;--panel2:#161616;--term:#000000;
   --line:rgba(255,255,255,.28);--line2:rgba(255,255,255,.5);
   --text:#ffffff;--muted:#e4e4e7;--faint:#a1a1aa;
@@ -48,6 +51,7 @@
   --ok:#4ade80;--warn:#facc15;--bad:#ff6b6b;
 }
 [data-theme="nord"]{
+  color-scheme:dark;
   --bg:#242933;--side:#2e3440;--panel:#3b4252;--panel2:#434c5e;--term:#20242d;
   --line:rgba(216,222,233,.12);--line2:rgba(216,222,233,.24);
   --text:#eceff4;--muted:#d8dee9;--faint:#81a1c1;
@@ -55,6 +59,7 @@
   --ok:#a3be8c;--warn:#ebcb8b;--bad:#bf616a;
 }
 [data-theme="catppuccin"]{
+  color-scheme:dark;
   --bg:#11111b;--side:#181825;--panel:#1e1e2e;--panel2:#313244;--term:#11111b;
   --line:rgba(205,214,244,.11);--line2:rgba(205,214,244,.22);
   --text:#cdd6f4;--muted:#a6adc8;--faint:#6c7086;
@@ -709,10 +714,10 @@ select option{background:var(--panel);color:var(--text)}
     </div>
     <label class="row"><span>Interface scale (Ctrl+- / Ctrl+=)</span><div class="scale-ctl"><button class="btn" type="button" id="s_scale_dn">−</button><span id="s_scale_val" class="mono">100%</span><button class="btn" type="button" id="s_scale_up">+</button><button class="btn" type="button" id="s_scale_rst">100%</button></div></label>
     <label class="col"><span>Custom CSS (~/.keyless/theme.css)</span><textarea id="s_css" class="mono" rows="5" spellcheck="false" placeholder=":root { --accent: #c3c6d7; --bg: #060608; }"></textarea><div class="row" style="margin-top:4px"><span class="hint">Supports :root CSS variables &amp; custom rules</span><button class="btn" type="button" id="s_css_rst">Reset CSS</button></div></label>
-    <div class="s-h" id="s_upd_sec">Updates</div>
+    <h5 id="s_upd_sec">Updates</h5>
     <label class="row"><span>Check for updates automatically</span><input type="checkbox" id="s_autoupd"></label>
     <div class="hint" id="s_upd_st"></div>
-    <pre id="s_upd_notes" hidden style="max-height:140px;overflow:auto;margin:4px 0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--code);font-size:11.5px;white-space:pre-wrap"></pre>
+    <pre id="s_upd_notes" hidden style="max-height:140px;overflow:auto;margin:4px 0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--term);font-size:11.5px;white-space:pre-wrap"></pre>
     <div class="row" style="gap:8px;flex-wrap:wrap"><button class="btn" type="button" id="s_upd_chk">Check for updates</button><button class="btn pri" type="button" id="s_upd_inst" hidden>Install &amp; restart</button><a class="btn" id="s_upd_link" href="https://github.com/Twentis/keyless-harness/releases" target="_blank" rel="noopener">Releases</a></div>
   </div>
   <div class="sh-ft"><button class="btn" id="cancelSettings">Cancel</button><button class="btn pri" id="saveSettings">Save</button></div>
@@ -1427,10 +1432,11 @@ select option{background:var(--panel);color:var(--text)}
     const rootStyle = document.documentElement.style;
     const accVars = ['--accent', '--accent-hi', '--accent-ink', '--accent-bg', '--accent-line'];
     accVars.forEach((k) => rootStyle.removeProperty(k));
+    const bg = toHex6(getComputedStyle(document.documentElement).getPropertyValue('--bg'), '#060608');
+    const light = lumHex(bg) > 0.55;
+    rootStyle.colorScheme = light ? 'light' : 'dark';
     if (curSysAccent && state.systemAccent && hexRgb(state.systemAccent)) {
       const ac = toHex6(state.systemAccent);
-      const bg = toHex6(getComputedStyle(document.documentElement).getPropertyValue('--bg'), '#060608');
-      const light = lumHex(bg) > 0.55;
       rootStyle.setProperty('--accent', ac);
       rootStyle.setProperty('--accent-hi', mixHex(ac, light ? '#000000' : '#ffffff', 0.2));
       rootStyle.setProperty('--accent-bg', mixHex(bg, ac, light ? 0.12 : 0.16));
@@ -1556,7 +1562,7 @@ select option{background:var(--panel);color:var(--text)}
     else { badge.hidden = true; }
     const el = S$('s_upd_st');
     if (el) {
-      el.style.color = st === 'error' ? 'var(--red)' : (has ? 'var(--accent)' : '');
+      el.style.color = st === 'error' ? 'var(--bad)' : (has ? 'var(--accent)' : '');
       el.textContent = st === 'checking' ? tr('Checking for updates...')
         : st === 'available' ? tr('Version v{0} is available (installed: v{1}).', latest, cur)
         : st === 'up_to_date' ? tr('You are up to date (v{0}).', cur)
@@ -1941,10 +1947,16 @@ select option{background:var(--panel);color:var(--text)}
   $('#lanPair').onclick = async () => {
     const j = await api('/api/lan/pair', {});
     if (!j) return;
-    $('#lanOut').innerHTML = j.urls.length ? `On the phone, connected to the same Wi-Fi, open ${j.urls.map((u) => `<code>${esc(u)}</code>`).join(' or ')} and enter the code <code style="font-size:20px;letter-spacing:.15em">${esc(j.code.slice(0, 3))} ${esc(j.code.slice(3))}</code>The code works once and is valid for ${esc(j.minutes)} minutes. Switch off VPN on the phone: with VPN on, it usually cannot reach devices on your Wi-Fi.`
-      : 'This PC has no local network address right now. Is Wi-Fi connected?';
-    if (j.remoteUrl) $('#lanOut').innerHTML = (j.urls.length ? $('#lanOut').innerHTML + '<br><br>' : `Code <code style="font-size:20px;letter-spacing:.15em">${esc(j.code.slice(0, 3))} ${esc(j.code.slice(3))}</code> — works once, ${esc(j.minutes)} minutes.<br>`)
-      + `Over the internet: in the Keyless Harness remote app (or any browser) open <code>${esc(j.remoteUrl)}</code> and enter the same code.`;
+    const codeHtml = `<code style="font-size:20px;letter-spacing:.15em">${esc(j.code.slice(0, 3))} ${esc(j.code.slice(3))}</code>`;
+    const urlsHtml = j.urls.map((u) => `<code>${esc(u)}</code>`).join(' ' + esc(tr('or')) + ' ');
+    let out = j.urls.length
+      ? tr('On the phone, connected to the same Wi-Fi, open {0} and enter the code {1}. The code works once and is valid for {2} minutes. Switch off VPN on the phone: with VPN on, it usually cannot reach devices on your Wi-Fi.', urlsHtml, codeHtml, esc(j.minutes))
+      : esc(tr('This PC has no local network address right now. Is Wi-Fi connected?'));
+    if (j.remoteUrl) {
+      out = (j.urls.length ? out + '<br><br>' : tr('Code {0} — works once, {1} minutes.', codeHtml, esc(j.minutes)) + '<br>')
+        + tr('Over the internet: in the Keyless Harness remote app (or any browser) open {0} and enter the same code.', `<code>${esc(j.remoteUrl)}</code>`);
+    }
+    $('#lanOut').innerHTML = out;
   };
 
   // ── stop the current task ──
