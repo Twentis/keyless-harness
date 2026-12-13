@@ -414,7 +414,7 @@ public static class Panels
             Watermark = ":root { --accent: #c3c6d7; --bg: #060608; }",
             Text = Js.Str(snap["customCss"], ""),
         };
-        static string StripPalBlock(string css) => Regex.Replace(css ?? "", @"/\* @palette \*/[\s\S]*?/\* @/palette \*/\s*", "");
+        static string StripPalBlock(string css) => ThemeCss.StripPalette(css);
         static bool HexParse(string raw, out Color c) { c = default; return !string.IsNullOrWhiteSpace(raw) && raw.Trim().StartsWith('#') && Color.TryParse(raw.Trim(), out c); }
         static Color MixC(Color a, Color b, double t) => Color.FromRgb((byte)Math.Clamp((int)Math.Round(a.R + (b.R - a.R) * t), 0, 255), (byte)Math.Clamp((int)Math.Round(a.G + (b.G - a.G) * t), 0, 255), (byte)Math.Clamp((int)Math.Round(a.B + (b.B - a.B) * t), 0, 255));
         static string HexStr(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
@@ -470,7 +470,7 @@ public static class Panels
                 AddVar("edge2", ed); AddVar("line2", ed);
             }
             if (lines.Count > 0)
-                customCss.Text = "/* @palette */\n:root {\n" + string.Join("\n", lines) + "\n}\n/* @/palette */\n" + raw.TrimStart();
+                customCss.Text = ThemeCss.WithPalette(raw, lines);
             else
                 customCss.Text = raw.Trim();
         }
@@ -488,7 +488,7 @@ public static class Panels
             cell.Children.Add(Row(sw, box));
             palGrid.Children.Add(cell);
         }
-        theme.SelectionChanged += (_, _) => RefreshPalBoxes(CurVars());
+        theme.SelectionChanged += (_, _) => { customCss.Text = ThemeCss.ForPickedPreset(customCss.Text); palDirty = false; RefreshPalBoxes(CurVars()); }; // a picked preset wins: the old @palette block would paint over it
         useSysAccent.IsCheckedChanged += (_, _) => RefreshPalBoxes(CurVars());
         var resetPal = Btn("Reset palette", () =>
         {
