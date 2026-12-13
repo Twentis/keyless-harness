@@ -1372,7 +1372,10 @@
           },
           "detail": {
             "type": "string",
-            "enum": ["summary", "full"],
+            "enum": [
+              "summary",
+              "full"
+            ],
             "description": "summary (default) or full (includes inputSchema)"
           }
         }
@@ -1466,6 +1469,72 @@
             "description": "Repository folder (default: active workspace root)"
           }
         }
+      }
+    },
+    {
+      "name": "list_themes",
+      "platform": null,
+      "quiet": true,
+      "noThought": true,
+      "noReminder": false,
+      "description": "List built-in and saved user UI themes, active theme and allowed CSS color tokens.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "manage_theme",
+      "platform": null,
+      "quiet": false,
+      "noThought": false,
+      "noReminder": false,
+      "description": "Create, update, apply, export or delete a Keyless Harness UI theme live (Desktop & Web). Missing secondary tokens are derived automatically from the supplied hex colors.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "create",
+              "update",
+              "apply",
+              "delete",
+              "export"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Theme slug (a-z, 0-9, -, _). Required for apply/delete/export; derived from name on create if omitted."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name of the theme."
+          },
+          "description": {
+            "type": "string",
+            "description": "Optional short description."
+          },
+          "base": {
+            "type": "string",
+            "description": "Built-in base preset to inherit defaults from (keyless, mono, slate, light, hc, nord, catppuccin)."
+          },
+          "colors": {
+            "type": "object",
+            "description": "Map of hex color tokens (#RGB or #RRGGBB): bg, side, panel, text, accent, edge, ok, warn, bad, panel2, term, muted, faint, accent-hi, accent-ink, accent-bg, accent-line, edge2."
+          },
+          "css": {
+            "type": "string",
+            "description": "Optional extra CSS rules appended after the generated palette."
+          },
+          "apply": {
+            "type": "boolean",
+            "description": "Apply the theme immediately after create/update (default true)."
+          }
+        },
+        "required": [
+          "action"
+        ]
       }
     }
   ]

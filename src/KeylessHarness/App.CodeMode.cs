@@ -19,7 +19,7 @@ public partial class App
     static readonly HashSet<string> CM_STRICT_DIRECT = new() { "search_tools", "execute_code" };
     static readonly HashSet<string> CM_READ_ONLY = new()
     {
-        "system_info", "system_stats", "list_dir", "find_files", "search_files", "read_file", "job_status",
+        "system_info", "system_stats", "list_themes", "list_dir", "find_files", "search_files", "read_file", "job_status",
         "memory_read", "team_status", "get_instructions", "use_skill", "fetch_url",
         "list_changes", "get_git_status", "view_image",
         "win_processes", "win_apps", "mac_open", "linux_processes", "linux_packages",

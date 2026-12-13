@@ -193,6 +193,8 @@ public partial class App
         ["update"] = UpdateSnapshot(),
         ["context"] = ContextSnapshot(),
         ["hostedAgents"] = HostedSnapshot(),
+        ["themes"] = ThemesSnapshot(),
+        ["activeUserTheme"] = ActiveUserThemeId(),
     };
 
     // ─────────────────────────── Session log ───────────────────────────

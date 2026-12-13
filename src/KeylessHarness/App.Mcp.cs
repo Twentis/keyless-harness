@@ -63,6 +63,8 @@ public partial class App
             ["undo_change"] = ToolUndoChange,
             ["view_image"] = ToolViewImage,
             ["get_git_status"] = ToolGetGitStatus,
+            ["list_themes"] = ToolListThemes,
+            ["manage_theme"] = ToolManageTheme,
         };
         foreach (var kv in OsHandlers()) handlers[kv.Key] = kv.Value;
         TOOLS = new List<Tool>();

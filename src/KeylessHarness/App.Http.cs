@@ -609,6 +609,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
             await HandleModelsApi(ctx, method, sub, null, lan);
             return;
         }
+        if ((method == "GET" || method == "DELETE") && (sub == "/api/themes" || sub.StartsWith("/api/themes/", StringComparison.Ordinal)))
+        {
+            await HandleThemesApi(ctx, method, sub, null, lan);
+            return;
+        }
         if (method == "GET" && sub == "/api/chat/export")
         {
             var x = ExportChat(Q("id"));
@@ -638,6 +643,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         if (sub == "/api/models" || sub.StartsWith("/api/models/", StringComparison.Ordinal))
         {
             await HandleModelsApi(ctx, method, sub, body, lan);
+            return;
+        }
+        if (sub == "/api/themes" || sub.StartsWith("/api/themes/", StringComparison.Ordinal))
+        {
+            await HandleThemesApi(ctx, method, sub, body, lan);
             return;
         }
 
