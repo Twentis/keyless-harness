@@ -105,7 +105,8 @@ public sealed class MainWindow : Window, IPanelHost
     bool _cpPosted;
     Border _cpFlash; IBrush _cpFlashBrush; // the message that is lit up after a jump, and the background it gets back
     const double CheckpointGap = 12; // a jump leaves this much room above the message
-    const string IcArrowDown = "M12 5v14 M6 13l6 6 6-6"; // Ic.Up turned over
+    readonly StackPanel _hostedPills;
+    string _hostedPillsKey = "";
     CancellationTokenSource _toastCts;
 
     // live pane ("what the agent is writing"), status bar
@@ -182,6 +183,7 @@ public sealed class MainWindow : Window, IPanelHost
         nav.Children.Add(NavBtn(Ic.Book, "Skills", () => OpenPanel(Panels.Skills(_app, this))));
         nav.Children.Add(NavBtn(Ic.FileText, "Instructions", () => OpenPanel(Panels.Instructions(_app, this))));
         nav.Children.Add(NavBtn(Ic.Brain, "Memory", () => OpenPanel(Panels.Memory(_app, this))));
+        nav.Children.Add(NavBtn(Ic.Agent, "API agents", ShowHostedAgents));
         nav.Children.Add(NavBtn(Ic.Link, "Connect an agent", ShowConnect));
         nav.Children.Add(NavBtn(Ic.Code, "API", () => OpenPanel(Panels.Api(_app, this))));
         nav.Children.Add(NavBtn(Ic.Gear, "Settings", ShowSettings));
@@ -260,7 +262,7 @@ public sealed class MainWindow : Window, IPanelHost
         var liveBtn = IconBtn(Ic.PanelRight, "Agent · live pane (Ctrl+J)", () => SetLive(!_liveOn));
         // P-16: where the reader is among the user's own messages ("2/5"), Prev / Next, and a list to jump to any of them
         _cpPrev = IconBtn(Ic.Up, "Previous checkpoint (Alt+Up)", () => StepCheckpoint(-1), 14);
-        _cpNext = IconBtn(IcArrowDown, "Next checkpoint (Alt+Down)", () => StepCheckpoint(1), 14);
+        _cpNext = IconBtn(Ic.Down, "Next checkpoint (Alt+Down)", () => StepCheckpoint(1), 14);
         _cpPrev.Width = _cpPrev.Height = _cpNext.Width = _cpNext.Height = 26;
         _cpLabel = Raw("", 11.5, Text2, FontWeight.Medium);
         _cpLabel.FontFamily = Mono;
@@ -273,7 +275,8 @@ public sealed class MainWindow : Window, IPanelHost
             Padding = new Thickness(1, 0), VerticalAlignment = VerticalAlignment.Center,
             Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _cpPrev, cpMid, _cpNext } },
         };
-        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, statusPill);
+        _hostedPills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
+        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hostedPills, statusPill);
         var top = new DockPanel { Height = 52, Margin = new Thickness(14, 0, 16, 0) };
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
@@ -898,6 +901,7 @@ public sealed class MainWindow : Window, IPanelHost
 
         if (Js.Truthy(s["tunnel"])) _tunnelError = null;
         SyncContextStatus(s["context"] as JsonObject);
+        SyncHostedPills(s["hostedAgents"] as JsonArray);
         SyncUpdateStatus(s["update"] as JsonObject);
         SyncApprovals(uiApprovals);
         RenderBanner();
@@ -913,6 +917,46 @@ public sealed class MainWindow : Window, IPanelHost
                 await Core.Do(() => _app.WriteConfig(new JsonObject { ["desktopWelcomeShown"] = true }));
                 if (_panel == null) ShowConnect();
             });
+        }
+    }
+
+    void SyncHostedPills(JsonArray hosted)
+    {
+        var items = (hosted ?? new JsonArray()).OfType<JsonObject>().ToList();
+        var key = items.Count == 0 ? "" : string.Join("|", items.Select(h =>
+        {
+            var c = HostedPanelHelpers.FormatContext(h);
+            return $"{Js.Str(h["name"])}:{Js.Str(h["state"])}:{c?.Text ?? ""}:{Js.Str(h["model"])}";
+        }));
+        if (key == _hostedPillsKey) return;
+        _hostedPillsKey = key;
+        _hostedPills.Children.Clear();
+        _hostedPills.IsVisible = items.Count > 0;
+        foreach (var h in items)
+        {
+            var name = Js.Str(h["name"]);
+            var st = Js.Str(h["state"], "stopped");
+            var ctx = HostedPanelHelpers.FormatContext(h);
+            var dotFill = st == "error" ? Red : st == "working" ? Accent : st == "idle" ? Green : Text3;
+            var fg = ctx?.Level == "hot" ? Red : ctx?.Level == "warn" ? Amber : Text2;
+            var text = ctx != null ? $"{name} \u00b7 {ctx.Value.Text}" : $"{name} \u00b7 {Loc.T(st)}";
+            var lbl = Raw(text, 11.5, fg);
+            lbl.FontFamily = Mono;
+            var pill = new Border
+            {
+                Background = Surface,
+                BorderBrush = ctx?.Level == "hot" ? RedLine : ctx?.Level == "warn" ? AmberLine : Edge,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(8, 3),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                Child = Row(new Ellipse { Width = 6, Height = 6, Fill = dotFill }, lbl),
+            };
+            var usage = HostedPanelHelpers.FormatUsage(h["usage"] as JsonObject);
+            var mod = Js.Str(h["model"]);
+            ToolTip.SetTip(pill, string.Join("\n", new[] { mod, usage }.Where(x => !string.IsNullOrEmpty(x))));
+            pill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(pill).Properties.IsLeftButtonPressed) Safe(ShowHostedAgents); };
+            _hostedPills.Children.Add(pill);
         }
     }
 
@@ -1686,6 +1730,7 @@ public sealed class MainWindow : Window, IPanelHost
     }
 
     // ───────────── panels ─────────────
+    void ShowHostedAgents() => OpenPanel(Panels.HostedAgents(_app, this));
     void ShowConnect() => OpenPanel(Panels.Connect(_app, this, ShowSettings));
     void ShowSettings() => OpenPanel(Panels.Settings(_app, this, _state, _fontSize, fs =>
     {

@@ -94,6 +94,7 @@ public static class UiKit
         public const string Activity = "M3 12h4l3-8 4 16 3-8h4";
         public const string Back = "M15 6l-6 6 6 6";
         public const string Up = "M12 19V5 M6 11l6-6 6 6";
+        public const string Down = "M12 5v14 M6 13l6 6 6-6";
         public const string Layers = "M12 3l9 5-9 5-9-5z M3 13l9 5 9-5";
         public const string Code = "M8 7l-5 5 5 5 M16 7l5 5-5 5 M14 4l-4 16";
         public const string PanelRight = "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M15 5v14";
