@@ -63,6 +63,7 @@ public sealed class MainWindow : Window, IPanelHost
     // state
     JsonObject _state = new();
     PanelSpec _panel;
+    Control _focusBeforePanel; // what had the keyboard before the sheet opened: it gets it back on close
     double _fontSize = 14, _uiScale = 1.0;
     string _appliedThemeKey = "";
     readonly ScaleTransform _zoom = new(1, 1);
@@ -442,10 +443,12 @@ public sealed class MainWindow : Window, IPanelHost
             Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24),
             Child = sheetDock,
+            Focusable = true, IsTabStop = false, FocusAdorner = null, // a sheet that opens takes the keyboard itself (OpenPanel), but is not a Tab stop
         };
         var backdrop = new Border { Background = Backdrop };
         backdrop.PointerPressed += (_, e) => { if (e.Source == backdrop) Safe(ClosePanel); };
         _overlay = new Grid { IsVisible = false };
+        KeyboardNavigation.SetTabNavigation(_overlay, KeyboardNavigationMode.Cycle); // Tab and Shift+Tab stay inside the open sheet, they never walk out into the window underneath
         _overlay.Children.Add(backdrop);
         _overlay.Children.Add(_sheet);
 
@@ -468,6 +471,7 @@ public sealed class MainWindow : Window, IPanelHost
         // drag & drop files
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DropEvent, (_, e) => SafeAsync(() => DropFiles(e)));
+        AddHandler(DragDrop.DragOverEvent, (_, e) => { e.DragEffects = ModalNav.DropEffects(e.Data.Contains(DataFormats.Files)); e.Handled = true; }); // without it the cursor shows "not allowed" over the window
 
         KeyDown += OnWindowKey;
         SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });
@@ -518,7 +522,7 @@ public sealed class MainWindow : Window, IPanelHost
             SetLive(cfg["desktopLivePane"] is null || Js.Truthy(cfg["desktopLivePane"]), false);
             ApplyState(snap);
             Replay(hist);
-            _input.Focus();
+            FocusInput();
         });
     }
 
@@ -1081,6 +1085,7 @@ public sealed class MainWindow : Window, IPanelHost
     // ───────────── composer ─────────────
     void OnInputKey(object sender, KeyEventArgs e)
     {
+        if (_panel != null) return; // a sheet is open: the message box underneath must not send, paste or complete anything
         if (_acBox.IsVisible && _acItems.Count > 0)
         {
             if (e.Key == Key.Down) { _acIdx = (_acIdx + 1) % _acItems.Count; RenderAc(); e.Handled = true; return; }
@@ -1126,7 +1131,7 @@ public sealed class MainWindow : Window, IPanelHost
         _input.Text = t[..s] + ins + t[e..];
         _input.CaretIndex = s + ins.Length;
         if (it.KeepOpen) SafeAsync(UpdateAc); else HideAc();
-        _input.Focus();
+        FocusInput();
     }
     async Task UpdateAc()
     {
@@ -1213,7 +1218,7 @@ public sealed class MainWindow : Window, IPanelHost
             var b = new Button { Content = Row(new Ellipse { Width = 7, Height = 7, Fill = color }, T(label, 12.5, Text)), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             b.Classes.Add("nav");
             if (_target == target) b.Classes.Add("active");
-            b.Click += (_, _) => Safe(() => { fly.Hide(); _target = target; ApplyTeam(team); _input.Focus(); });
+            b.Click += (_, _) => Safe(() => { fly.Hide(); _target = target; ApplyTeam(team); FocusInput(); });
             sp.Children.Add(b);
         }
         var lead = Js.Str(team?["lead"], "lead");
@@ -1252,7 +1257,7 @@ public sealed class MainWindow : Window, IPanelHost
         x.Width = 22; x.Height = 22; x.VerticalAlignment = VerticalAlignment.Top;
         _quoteHost.Content = Feed.QuoteBox(_quote, 12.5, x);
         _quoteHost.IsVisible = true;
-        _input.Focus();
+        FocusInput();
     }
 
     void Send(string text, bool withFiles, List<string> pinned = null, List<string> exclude = null, string quote = null)
@@ -1337,7 +1342,7 @@ public sealed class MainWindow : Window, IPanelHost
             _attached.Add((Js.Str(r["path"]), Js.Str(r["name"]), (long)Js.NumOr(r["size"], 0)));
         }
         RenderChips();
-        _input.Focus();
+        FocusInput();
         SafeAsync(UpdateSkillPreview);
     }
 
@@ -1362,7 +1367,7 @@ public sealed class MainWindow : Window, IPanelHost
         if (added > 0)
         {
             RenderChips();
-            _input.Focus();
+            FocusInput();
             SafeAsync(UpdateSkillPreview);
             Toast(added == 1 ? Loc.F("Pasted {0}", lastName) : Loc.F("Pasted {0} files", added));
         }
@@ -1402,7 +1407,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (!string.IsNullOrEmpty(wdesc)) c.Children.Add(T(wdesc, 11.5, Text3));
             var b = new Button { Content = c, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(10, 6) };
             b.Classes.Add("nav");
-            b.Click += (_, _) => Safe(() => { fly?.Hide(); _input.Text = "/" + wname + " " + (_input.Text ?? ""); _input.CaretIndex = _input.Text.Length; _input.Focus(); });
+            b.Click += (_, _) => Safe(() => { fly?.Hide(); _input.Text = "/" + wname + " " + (_input.Text ?? ""); _input.CaretIndex = _input.Text.Length; FocusInput(); });
             sp.Children.Add(b);
         }
         foreach (var (name, desc, title, mode) in skills)
@@ -1417,7 +1422,7 @@ public sealed class MainWindow : Window, IPanelHost
                 fly?.Hide();
                 if (!_pinned.Contains(name)) _pinned.Add(name);
                 _dismissed.Remove(name);
-                _input.Focus();
+                FocusInput();
                 SafeAsync(UpdateSkillPreview);
             });
             sp.Children.Add(b);
@@ -1497,12 +1502,13 @@ public sealed class MainWindow : Window, IPanelHost
     void OnWindowKey(object sender, KeyEventArgs e)
     {
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
-        if (e.Key == Key.Escape) { if (_panel != null) { ClosePanel(); e.Handled = true; } else if (_searchBox.IsVisible) { SetSearch(false); e.Handled = true; } }
-        else if (ctrl && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.Q) { if (Feed.LastSelection is { } sel && (sel.SelectedText ?? "").Trim().Length > 0) SetQuote(sel.SelectedText); e.Handled = true; } // P-4
-        else if (ctrl && e.Key == Key.F) { SetSearch(true); e.Handled = true; }
-        else if (ctrl && e.Key == Key.N) { CoreDo(() => _app.NewChat(null)); e.Handled = true; }
-        else if (ctrl && e.Key == Key.OemComma) { ShowSettings(); e.Handled = true; }
-        else if (ctrl && e.Key == Key.J) { SetLive(!_liveOn); e.Handled = true; }
+        var modal = _panel != null; // under an open sheet these shortcuts would act on the window it covers and pull the keyboard into it (zoom stays)
+        if (e.Key == Key.Escape) { if (_panel != null) { if (ModalNav.Escape(_panel, ex => CrashLog.Write("panel-back", ex)) == EscAction.Close) ClosePanel(); e.Handled = true; } else if (_searchBox.IsVisible) { SetSearch(false); e.Handled = true; } }
+        else if (!modal && ctrl && e.KeyModifiers.HasFlag(KeyModifiers.Shift) && e.Key == Key.Q) { if (Feed.LastSelection is { } sel && (sel.SelectedText ?? "").Trim().Length > 0) SetQuote(sel.SelectedText); e.Handled = true; } // P-4
+        else if (!modal && ctrl && e.Key == Key.F) { SetSearch(true); e.Handled = true; }
+        else if (!modal && ctrl && e.Key == Key.N) { CoreDo(() => _app.NewChat(null)); e.Handled = true; }
+        else if (!modal && ctrl && e.Key == Key.OemComma) { ShowSettings(); e.Handled = true; }
+        else if (!modal && ctrl && e.Key == Key.J) { SetLive(!_liveOn); e.Handled = true; }
         else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add)) { SetScale(_uiScale + 0.1, true); e.Handled = true; }
         else if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract)) { SetScale(_uiScale - 0.1, true); e.Handled = true; }
         else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0)) { SetScale(1.0, true); e.Handled = true; }
@@ -1521,6 +1527,7 @@ public sealed class MainWindow : Window, IPanelHost
     public void OpenPanel(PanelSpec spec)
     {
         if (_panel != null) { try { _panel.OnClosed?.Invoke(); } catch { } }
+        else _focusBeforePanel = FocusManager?.GetFocusedElement() as Control;
         _panel = spec;
         _sheetTitle.Text = Loc.T(spec.Title);
         _sheetBody.Content = spec.Body;
@@ -1531,6 +1538,8 @@ public sealed class MainWindow : Window, IPanelHost
         _sheet.Width = spec.Width;
         FitSheet();
         _overlay.IsVisible = true;
+        // the keyboard moves into the sheet: left in the message box underneath it would take typing and Enter
+        Dispatcher.UIThread.Post(() => { if (_panel == spec && !ModalNav.Within(FocusManager?.GetFocusedElement() as Visual, _sheet)) _sheet.Focus(); }, DispatcherPriority.Loaded);
     }
 
     public void ClosePanel()
@@ -1538,12 +1547,16 @@ public sealed class MainWindow : Window, IPanelHost
         if (_panel == null) return;
         var p = _panel;
         _panel = null;
+        var back = _focusBeforePanel; _focusBeforePanel = null;
         _overlay.IsVisible = false;
         _sheetBody.Content = null;
         _sheetFooter.Child = null;
         try { p.OnClosed?.Invoke(); } catch (Exception e) { CrashLog.Write("panel-close", e); }
-        _input.Focus();
+        ModalNav.RestoreTarget<Control>(back, ModalNav.CanTakeFocus, _input).Focus();
     }
+
+    /// <summary>Gives the message box the keyboard, unless a sheet is open: then the keyboard belongs to the sheet.</summary>
+    void FocusInput() { if (_panel == null) _input.Focus(); }
 
     void FitSheet()
     {

@@ -20,6 +20,8 @@ public sealed class PanelSpec
     public Control Body;
     public Control Footer;
     public Action OnClosed;
+    /// <summary>Esc while the panel is open: a sub-screen steps back to its list or parent view and returns true; false (or no handler) means the top view, and Esc closes the sheet.</summary>
+    public Func<bool> OnBack;
 }
 
 public interface IPanelHost
@@ -710,6 +712,7 @@ public static class Panels
         path.FontFamily = Mono;
         var content = new ContentControl();
         string current = app.ROOT;
+        string backDir = null; // while a file is open: the folder its Back button returns to (Esc does the same)
 
         async Task LoadDir(string rel)
         {
@@ -731,6 +734,7 @@ public static class Panels
             }
             if (list.Children.Count == 0 || (list.Children.Count == 1 && j["parent"] is not null)) list.Children.Add(T("This folder is empty.", 13, Text3));
             if (Js.Truthy(j["truncated"])) list.Children.Add(T("Only the first 1000 entries are shown.", 12, Text3));
+            backDir = null;
             content.Content = list;
         }
 
@@ -742,6 +746,7 @@ public static class Panels
             path.Text = abs;
             var sp = new StackPanel { Spacing = 10 };
             var dirRel = Js.Str(j["dir"], ".");
+            backDir = dirRel;
             sp.Children.Add(Row(Btn("Back", () => SafeAsync(() => LoadDir(dirRel)), null, Ic.Back), Btn("Open with system app", () => KeylessHarness.App.OpenInSystemShell(abs))));
             if (Js.Truthy(j["image"]))
             {
@@ -785,7 +790,11 @@ public static class Panels
         body.Children.Add(content);
 
         SafeAsync(() => string.IsNullOrEmpty(openFile) ? LoadDir(".") : OpenFile(openFile));
-        return new PanelSpec { Title = "Files", Width = 820, Body = body };
+        return new PanelSpec
+        {
+            Title = "Files", Width = 820, Body = body,
+            OnBack = () => { if (backDir == null) return false; var back = backDir; SafeAsync(() => LoadDir(back)); return true; },
+        };
     }
 
     // ───────────── Skills ─────────────
@@ -793,6 +802,7 @@ public static class Panels
     {
         var content = new ContentControl();
         static string ModeLabel(string m) => Loc.T(m == "auto" ? "Auto" : m == "off" ? "Off" : "Agent decides");
+        bool editing = false; // the editor is shown instead of the list: Esc steps back to the list
 
         // "try a request": which skills would apply to it
         var tryBox = Input("", "Try a request, e.g. “почини падающий тест в api”");
@@ -858,12 +868,14 @@ public static class Panels
                 d.Children.Add(info);
                 sp.Children.Add(Card(d, Surface, Edge, 12));
             }
+            editing = false;
             if (skills.Count == 0) sp.Children.Add(T("No skills yet.", 13, Text3));
             content.Content = sp;
         }
 
         void Edit(KeylessHarness.App.Skill sk)
         {
+            editing = true;
             var custom = sk != null && sk.Source != "user"; // customizing a built-in or project skill: a user copy with the same name
             var name = Input(sk?.Name ?? "", "release-notes", false, true);
             var title = Input(sk?.Title ?? "", "Title shown in the window (optional)");
@@ -902,7 +914,11 @@ public static class Panels
         }
 
         SafeAsync(List);
-        return new PanelSpec { Title = "Skills", Width = 760, Body = content };
+        return new PanelSpec
+        {
+            Title = "Skills", Width = 760, Body = content,
+            OnBack = () => { if (!editing) return false; SafeAsync(List); return true; },
+        };
     }
 
     // ───────────── Memory ─────────────
@@ -1222,7 +1238,11 @@ public static class Panels
         body.Children.Add(listHost);
         body.Children.Add(formHost);
         SafeAsync(Reload);
-        return new PanelSpec { Title = "Projects", Width = 680, Body = body, Footer = Footer(Btn("Close", host.ClosePanel)) };
+        return new PanelSpec
+        {
+            Title = "Projects", Width = 680, Body = body, Footer = Footer(Btn("Close", host.ClosePanel)),
+            OnBack = () => { if (!formHost.IsVisible) return false; ShowList(); return true; }, // the project form steps back to the list
+        };
     }
 
     // ───────────── Global & Project Instructions ─────────────
