@@ -69,6 +69,8 @@ public sealed class MainWindow : Window, IPanelHost
     string _appliedThemeKey = "";
     readonly ScaleTransform _zoom = new(1, 1);
     bool _showThoughts = true, _welcomeAsked;
+    bool _soundEnabled = true;
+    int _lastApprovalCount;
     string _bannerKey = "";
     string _tunnelError;
     string _dismissedUpdateVer = "";
@@ -616,6 +618,7 @@ public sealed class MainWindow : Window, IPanelHost
             return;
         }
         if (type == "agent_stream") { if (!replay) ApplyAgentStream(ev); return; }
+        NotificationSounds.TryPlay(NotificationSounds.CueForEvent(type, live, replay, _soundEnabled));
         if (type == "agent") ClearStreamBubble();
         if (type == "approval" || type == "connect") return;
 
@@ -885,6 +888,7 @@ public sealed class MainWindow : Window, IPanelHost
         RenderChats(chats, chatId);
 
         if (s["settings"] is JsonObject sset && sset.ContainsKey("systemInChat")) Feed.ShowSystem = Js.Truthy(sset["systemInChat"]);
+        if (stSettings != null && stSettings.ContainsKey("soundNotifications")) _soundEnabled = Js.Truthy(stSettings["soundNotifications"]);
         if (s["settings"] is JsonObject set && set.ContainsKey("showThoughts"))
         {
             var v = Js.Truthy(set["showThoughts"]);
@@ -907,6 +911,8 @@ public sealed class MainWindow : Window, IPanelHost
         SyncContextStatus(s["context"] as JsonObject);
         SyncHostedPills(s["hostedAgents"] as JsonArray);
         SyncUpdateStatus(s["update"] as JsonObject);
+        if (uiApprovals.Count > _lastApprovalCount) NotificationSounds.TryPlay(NotificationSounds.CueForEvent("approval", live: true, replay: false, enabled: _soundEnabled));
+        _lastApprovalCount = uiApprovals.Count;
         SyncApprovals(uiApprovals);
         RenderBanner();
         Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — Keyless Harness") : Loc.T("Keyless Harness");

@@ -759,6 +759,7 @@ public static class Panels
         var any = new CheckBox { Content = "Allow access outside the working folder", IsChecked = On("allowAnywhere", false) };
         var thoughts = new CheckBox { Content = "Show the agent's thoughts in the chat", IsChecked = On("showThoughts", true) };
         var sysInChat = new CheckBox { Content = "Show program notices in the chat (errors, warnings, connections; otherwise only in the activity log)", IsChecked = On("systemInChat", false) };
+        var soundNotif = new CheckBox { Content = "Notification sounds (approvals, polls, replies)", IsChecked = On("soundNotifications", true) };
         TextBox Num(int v) => new() { Text = v.ToString(), Width = 80, HorizontalContentAlignment = HorizontalAlignment.Right };
         var at = Num(N("approveTimeout", 75));
         var wait = Num(N("waitSeconds", 30));
@@ -932,6 +933,7 @@ public static class Panels
         body.Children.Add(LabeledRow("Language", langBox));
         body.Children.Add(thoughts);
         body.Children.Add(sysInChat);
+        body.Children.Add(soundNotif);
         body.Children.Add(LabeledRow("Text size", font));
         body.Children.Add(LabeledRow("Theme", theme));
         body.Children.Add(useSysAccent);
@@ -1051,6 +1053,7 @@ public static class Panels
                 ["allowAnywhere"] = any.IsChecked == true,
                 ["showThoughts"] = thoughts.IsChecked == true,
                 ["systemInChat"] = sysInChat.IsChecked == true,
+                ["soundNotifications"] = soundNotif.IsChecked == true,
                 ["autoCheckUpdates"] = autoUpd.IsChecked == true,
                 ["themePreset"] = themeIds[Math.Clamp(theme.SelectedIndex, 0, themeIds.Length - 1)],
                 ["useSystemAccent"] = useSysAccent.IsChecked == true,

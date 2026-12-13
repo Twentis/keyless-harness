@@ -57,6 +57,7 @@ public partial class App
     /// <summary>Program notices (errors, warnings, connections) in the chat; off by default: they go to the activity log only.</summary>
     public bool systemInChat;
     public bool autoCheckUpdates = true;
+    public bool soundNotifications = true;
     public string TOKEN;                // the MCP access key; stored in config.json
     public readonly string UI_TOKEN = Js.RandomB64Url(16); // new on every launch
     public bool NGROK_TOKEN_GIVEN;
@@ -172,7 +173,7 @@ public partial class App
     {
         ["mode"] = _globalMode ?? MODE, ["confirmCommands"] = S.ConfirmCommands, ["confirmWrites"] = S.ConfirmWrites, ["autoSafe"] = S.AutoSafe, ["memory"] = S.Memory,
         ["approveTimeout"] = args.ApproveTimeout, ["waitSeconds"] = args.WaitSeconds, ["commandTimeout"] = S.CommandTimeout,
-        ["allowAnywhere"] = args.AllowAnywhere, ["fullAccess"] = S.FullAccess, ["showThoughts"] = showThoughts, ["systemInChat"] = systemInChat, ["autoCheckUpdates"] = autoCheckUpdates,
+        ["allowAnywhere"] = args.AllowAnywhere, ["fullAccess"] = S.FullAccess, ["showThoughts"] = showThoughts, ["systemInChat"] = systemInChat, ["autoCheckUpdates"] = autoCheckUpdates, ["soundNotifications"] = soundNotifications,
         ["themePreset"] = themePreset, ["useSystemAccent"] = useSystemAccent, ["uiScale"] = uiScale, ["proxy"] = proxy, ["lang"] = Loc.Lang,
         ["codeMode"] = _globalCodeMode ?? codeMode, ["readClaudeMd"] = readClaudeMd, ["defaultWorkspaceDir"] = defaultWorkspaceDir ?? "",
         ["denyPatterns"] = Js.StrArr(S.DenyPatterns), ["disabledSkills"] = Js.StrArr(S.DisabledSkills),
@@ -195,6 +196,7 @@ public partial class App
         if (o.ContainsKey("showThoughts")) showThoughts = Js.Truthy(o["showThoughts"]);
         if (o.ContainsKey("systemInChat")) systemInChat = Js.Truthy(o["systemInChat"]);
         if (o.ContainsKey("autoCheckUpdates")) autoCheckUpdates = Js.Truthy(o["autoCheckUpdates"]);
+        if (o.ContainsKey("soundNotifications")) soundNotifications = Js.Truthy(o["soundNotifications"]);
         var lang = Js.StrOrNull(o["lang"])?.Trim().ToLowerInvariant();
         if (lang is "en" or "ru") Loc.Lang = lang;
         var tp = Js.StrOrNull(o["themePreset"])?.Trim();

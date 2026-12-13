@@ -784,6 +784,7 @@ select option{background:var(--panel);color:var(--text)}
     <h5>Interface</h5>
     <label class="row"><span>Show thoughts</span><input type="checkbox" id="s_th"></label>
     <label class="row"><span>Program notices in the chat (errors, warnings, connections)</span><input type="checkbox" id="s_sys"></label>
+    <label class="row"><span>Notification sounds (approvals, polls, replies)</span><input type="checkbox" id="s_sound"></label>
     <div class="row"><span>Text size</span><select id="s_fs"><option value="13">Small</option><option value="14">Normal</option><option value="16">Large</option></select></div>
     <div class="row"><span>Language</span><select id="s_lang"><option value="en" data-no-i18n>English</option><option value="ru" data-no-i18n>Русский</option></select></div>
     <div class="row"><span>Theme</span><select id="s_theme"><option value="keyless">Keyless (#C3C6D7)</option><option value="mono">Pure Monochrome</option><option value="slate">Midnight Slate</option><option value="light">Light / Paper</option><option value="hc">High Contrast</option><option value="nord">Nord</option><option value="catppuccin">Catppuccin Mocha</option></select></div>
@@ -1091,6 +1092,33 @@ select option{background:var(--panel);color:var(--text)}
     if (stick) feed.scrollTop = feed.scrollHeight;
     return el;
   }
+  // P-23: subtle Web Audio API notification chimes (zero external audio files, 1200ms cooldown)
+  let _audioCtx = null, _lastChimeAt = { attention: 0, reply: 0 }, _prevApprovalIds = new Set();
+  function playChime(kind) {
+    if (replaying) return;
+    if (state.settings && state.settings.soundNotifications === false) return;
+    const now = Date.now();
+    if (now - (_lastChimeAt[kind] || 0) < 1200) return;
+    _lastChimeAt[kind] = now;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!_audioCtx) _audioCtx = new AC();
+      if (_audioCtx.state === 'suspended') _audioCtx.resume().catch(() => {});
+      const notes = kind === 'attention' ? [[659.25, 0, 0.085, 0.08], [880, 0.085, 0.105, 0.09]] : [[523.25, 0, 0.065, 0.06], [783.99, 0.065, 0.085, 0.07]];
+      const t0 = _audioCtx.currentTime;
+      for (const [freq, off, dur, peak] of notes) {
+        const osc = _audioCtx.createOscillator();
+        const g = _audioCtx.createGain();
+        osc.type = 'sine'; osc.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t0 + off);
+        g.gain.linearRampToValueAtTime(peak, t0 + off + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + off + dur);
+        osc.connect(g); g.connect(_audioCtx.destination);
+        osc.start(t0 + off); osc.stop(t0 + off + dur + 0.01);
+      }
+    } catch {}
+  }
   function render(ev) {
     const t = hhmm(ev.at);
     if (ev.type === 'user' || ev.type === 'agent' || ev.type === 'question') lastType = ev.type;
@@ -1128,6 +1156,7 @@ select option{background:var(--panel);color:var(--text)}
       }
       case 'agent': {
         const sEl = $('#agentStream'); if (sEl) sEl.remove();
+        playChime('reply');
         actEnd(); pend = '';
         const el = add(`<div class="body">${md(ev.text)}</div><div class="foot"><span class="agm">${ic('cpu', 13)}</span><span>${t}</span><button data-copytext>${ic('copy', 12)}Copy</button></div>`, 'agent');
         el.querySelector('[data-copytext]').onclick = () => copy(ev.text);
@@ -1180,6 +1209,7 @@ select option{background:var(--panel);color:var(--text)}
         if (!$('#memory').hidden) loadMem();
         break;
       case 'question':
+        playChime('attention');
         actEnd(); pend = '';
         add(`<div class="body">${md(ev.text)}</div>${(ev.options || []).length ? `<div class="opts">${ev.options.map((o) => `<button class="btn" data-send="${esc(o)}">${esc(o)}</button>`).join('')}</div>` : ''}`, 'agent');
         break;
@@ -1282,6 +1312,10 @@ select option{background:var(--panel);color:var(--text)}
     const allApprovals = regular.concat(oauth);
     const ids = allApprovals.map((a) => a.aid);
     [...box.children].forEach((el) => { if (!ids.includes(el.dataset.aid)) el.remove(); });
+    const hasNewApp = allApprovals.some((a) => !_prevApprovalIds.has(a.aid));
+    if (hasNewApp && allApprovals.length > 0 && state._seenStateOnce) playChime('attention');
+    _prevApprovalIds = new Set(allApprovals.map((a) => a.aid));
+    state._seenStateOnce = true;
     for (const a of allApprovals) {
       if (box.querySelector(`[data-aid="${CSS.escape(a.aid)}"]`)) continue;
       const el = document.createElement('div');
@@ -1727,7 +1761,7 @@ select option{background:var(--panel);color:var(--text)}
     applyTheme(S$('s_theme').value, S$('s_css').value, S$('s_sys_accent').checked);
     refreshPalSwatches();
     S$('s_ngrok').value = ''; S$('s_ngrok').placeholder = state.hasNgrokToken ? 'saved — paste a new one to replace it' : 'paste your token here';
-    S$('s_tunnel').value = state.tunnelProvider || 'ngrok'; S$('s_sys').checked = !!(state.settings && state.settings.systemInChat); S$('s_cftoken').value = ''; S$('s_cftoken').placeholder = state.hasCloudflareToken ? 'saved — paste a new one to replace it, - to remove it' : 'empty: quick tunnel'; S$('s_puburl').value = state.publicUrl || '';
+    S$('s_tunnel').value = state.tunnelProvider || 'ngrok'; S$('s_sys').checked = !!(state.settings && state.settings.systemInChat); if (S$('s_sound')) S$('s_sound').checked = !(state.settings && state.settings.soundNotifications === false); S$('s_cftoken').value = ''; S$('s_cftoken').placeholder = state.hasCloudflareToken ? 'saved — paste a new one to replace it, - to remove it' : 'empty: quick tunnel'; S$('s_puburl').value = state.publicUrl || '';
     S$('s_proxy').value = state.remote ? '' : (c.proxy || '');
     S$('s_tunnel').disabled = S$('s_cftoken').disabled = S$('s_puburl').disabled = S$('s_proxy').disabled = !!state.remote;
     S$('s_root').value = state.root || ''; S$('s_root_row').hidden = !state.app;
@@ -1795,7 +1829,7 @@ select option{background:var(--panel);color:var(--text)}
     const nextLang = S$('s_lang') ? S$('s_lang').value : prevLang;
     const ok = await post('/api/settings', { lang: nextLang, fullAccess: S$('s_full').checked, mode: S$('s_mode').value, codeMode: S$('s_codemode').value, confirmCommands: S$('s_cc').checked, confirmWrites: S$('s_cw').checked, autoSafe: S$('s_safe').checked,
       approveTimeout: Number(S$('s_at').value), waitSeconds: Number(S$('s_wait').value), commandTimeout: Number(S$('s_ct').value), allowAnywhere: S$('s_any').checked, memory: S$('s_mem').checked,
-      showThoughts: S$('s_th').checked, systemInChat: S$('s_sys').checked, themePreset: S$('s_theme').value, useSystemAccent: S$('s_sys_accent').checked, uiScale: curScale, customCss: S$('s_css').value, denyPatterns: S$('s_deny').value.split('\n'),
+      showThoughts: S$('s_th').checked, systemInChat: S$('s_sys').checked, soundNotifications: S$('s_sound') ? S$('s_sound').checked : true, themePreset: S$('s_theme').value, useSystemAccent: S$('s_sys_accent').checked, uiScale: curScale, customCss: S$('s_css').value, denyPatterns: S$('s_deny').value.split('\n'),
       lan: state.remote ? undefined : S$('s_lan').checked, remoteAccess: state.remote ? undefined : S$('s_remote').checked,
       ngrokToken: S$('s_ngrok').value.trim() || undefined,
       proxy: state.remote ? undefined : S$('s_proxy').value.trim(),
