@@ -13,20 +13,27 @@ public partial class App
 {
     async Task<ToolResult> ToolSystemStats(JsonObject a, ToolCtx ctx)
     {
-        var cpu = await CpuLoad();
+        var ct = ctx?.Signal ?? CancellationToken.None;
+        var cpu = await CpuLoad(ct);
         var mem = MemoryInfo();
         var disks = new JsonArray();
-        foreach (var d in DriveInfo.GetDrives())
+        DriveInfo[] allDrives;
+        try { allDrives = DriveInfo.GetDrives(); }
+        catch { allDrives = Array.Empty<DriveInfo>(); }
+        foreach (var d in allDrives)
         {
             try
             {
-                if (!d.IsReady || d.DriveType != DriveType.Fixed || d.TotalSize <= 0) continue;
+                // Check DriveType BEFORE IsReady: IsReady probes disconnected Network/CDRom/Removable drives and can stall 10-30s.
+                if (d.DriveType != DriveType.Fixed || !d.IsReady || d.TotalSize <= 0) continue;
+                var total = d.TotalSize;
+                var free = Math.Clamp(d.AvailableFreeSpace, 0, total);
                 disks.Add(new JsonObject
                 {
-                    ["name"] = d.Name.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
-                    ["total_bytes"] = d.TotalSize,
-                    ["free_bytes"] = d.AvailableFreeSpace,
-                    ["used_percent"] = Percent(d.TotalSize - d.AvailableFreeSpace, d.TotalSize),
+                    ["name"] = FormatDriveName(d.Name),
+                    ["total_bytes"] = total,
+                    ["free_bytes"] = free,
+                    ["used_percent"] = Percent(total - free, total),
                 });
             }
             catch { } // a disk that just went away is not worth an error
@@ -53,9 +60,16 @@ public partial class App
         return new ToolResult(o.ToJsonString());
     }
 
-    static double Percent(long part, long whole) => whole <= 0 ? 0 : Math.Round(part * 100.0 / whole, 1);
+    internal static double Percent(long part, long whole) => whole <= 0 ? 0 : Math.Round(Math.Clamp(part * 100.0 / whole, 0, 100), 1);
 
-    static string FmtUptime(TimeSpan t)
+    internal static string FormatDriveName(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return "";
+        var trimmed = name.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return trimmed.Length > 0 ? trimmed : name; // keep "/" on Unix instead of returning ""
+    }
+
+    internal static string FmtUptime(TimeSpan t)
     {
         var parts = new List<string>();
         if (t.Days > 0) parts.Add($"{t.Days}d");
@@ -66,22 +80,23 @@ public partial class App
 
     // ───────────── CPU ─────────────
 
-    async Task<double> CpuLoad()
+    async Task<double> CpuLoad(CancellationToken ct)
     {
         try
         {
-            if (OperatingSystem.IsWindows()) return await WindowsCpuLoad();
-            if (OperatingSystem.IsLinux()) return await LinuxCpuLoad();
+            if (OperatingSystem.IsWindows()) return await WindowsCpuLoad(ct);
+            if (OperatingSystem.IsLinux()) return await LinuxCpuLoad(ct);
             if (OperatingSystem.IsMacOS()) return MacCpuLoad();
         }
+        catch (OperationCanceledException) { throw; }
         catch { }
         return 0; // unknown is better than a wrong number
     }
 
-    static async Task<double> WindowsCpuLoad()
+    static async Task<double> WindowsCpuLoad(CancellationToken ct)
     {
         if (!GetSystemTimes(out var i1, out var k1, out var u1)) return 0;
-        await Task.Delay(250); // a short sample, no blocking of the UI
+        await Task.Delay(250, ct); // a short sample, no blocking of the UI
         if (!GetSystemTimes(out var i2, out var k2, out var u2)) return 0;
         var idle = FileTime(i2) - FileTime(i1);
         var total = FileTime(k2) - FileTime(k1) + (FileTime(u2) - FileTime(u1)); // kernel time includes idle
@@ -90,7 +105,7 @@ public partial class App
 
     static long FileTime(FILETIME t) => ((long)t.dwHighDateTime << 32) | t.dwLowDateTime;
 
-    static async Task<double> LinuxCpuLoad()
+    static async Task<double> LinuxCpuLoad(CancellationToken ct)
     {
         static long[] Line()
         {
@@ -98,8 +113,9 @@ public partial class App
             return p.Skip(1).Take(8).Select(x => long.TryParse(x, out var v) ? v : 0).ToArray();
         }
         var a = Line();
-        await Task.Delay(250);
+        await Task.Delay(250, ct);
         var b = Line();
+        if (a.Length < 5 || b.Length < 5) return 0;
         long idle = Math.Max(0, (b[3] + b[4]) - (a[3] + a[4]));
         long total = Math.Max(0, b.Sum() - a.Sum());
         return total <= 0 ? 0 : Math.Round(Math.Clamp((total - idle) * 100.0 / total, 0, 100), 1);
@@ -142,17 +158,28 @@ public partial class App
             if (OperatingSystem.IsMacOS())
             {
                 var total = long.TryParse(RunToolText("sysctl", new[] { "-n", "hw.memsize" }).Trim(), out var t) ? t : 0;
-                long freePages = 0;
-                foreach (var line in RunToolText("vm_stat", Array.Empty<string>()).Split('\n'))
-                {
-                    var p = line.Split(':', 2, StringSplitOptions.TrimEntries);
-                    if (p.Length == 2 && p[0].StartsWith("Pages free")) freePages = long.TryParse(p[1].TrimEnd('.'), out var v) ? v : 0;
-                }
-                return (total, freePages * 4096);
+                var free = ParseMacFreeBytes(RunToolText("vm_stat", Array.Empty<string>()), Environment.SystemPageSize);
+                return (total, free);
             }
         }
         catch { }
         return (0, 0);
+    }
+
+    internal static long ParseMacFreeBytes(string vmStatOutput, int fallbackPageSize)
+    {
+        if (string.IsNullOrEmpty(vmStatOutput)) return 0;
+        long pageSize = fallbackPageSize > 0 ? fallbackPageSize : 4096;
+        var pm = Regex.Match(vmStatOutput, @"page size of (\d+) bytes", RegexOptions.IgnoreCase);
+        if (pm.Success && long.TryParse(pm.Groups[1].Value, out var parsed) && parsed > 0) pageSize = parsed;
+        long freePages = 0;
+        foreach (var line in vmStatOutput.Split('\n'))
+        {
+            var p = line.Split(':', 2, StringSplitOptions.TrimEntries);
+            if (p.Length == 2 && p[0].StartsWith("Pages free"))
+                freePages = long.TryParse(p[1].Trim().TrimEnd('.'), out var v) ? v : 0;
+        }
+        return freePages * pageSize;
     }
 
     // ───────────── Battery ─────────────
@@ -163,8 +190,8 @@ public partial class App
         {
             if (OperatingSystem.IsWindows())
             {
-                if (!GetSystemPowerStatus(out var s) || s.BatteryLifePercent == 255) return null; // no battery
-                return new JsonObject { ["percent"] = s.BatteryLifePercent, ["charging"] = s.ACLineStatus == 1 };
+                if (!GetSystemPowerStatus(out var s) || (s.BatteryFlag & 128) != 0 || s.BatteryLifePercent == 255) return null; // no battery
+                return new JsonObject { ["percent"] = Math.Min((int)s.BatteryLifePercent, 100), ["charging"] = s.ACLineStatus == 1 };
             }
             if (OperatingSystem.IsLinux())
             {
@@ -175,37 +202,56 @@ public partial class App
                 var cap = File.ReadAllText(Path.Combine(dir, "capacity")).Trim();
                 var state = File.Exists(Path.Combine(dir, "status")) ? File.ReadAllText(Path.Combine(dir, "status")).Trim() : "";
                 if (!int.TryParse(cap, out var pct)) return null;
-                return new JsonObject { ["percent"] = pct, ["charging"] = state.Equals("Charging", StringComparison.OrdinalIgnoreCase) };
+                return new JsonObject { ["percent"] = Math.Clamp(pct, 0, 100), ["charging"] = state.Equals("Charging", StringComparison.OrdinalIgnoreCase) };
             }
             if (OperatingSystem.IsMacOS())
-            {
-                var text = RunToolText("pmset", new[] { "-g", "batt" });
-                if (text.Contains("no batteries", StringComparison.OrdinalIgnoreCase) || !text.Contains('%')) return null;
-                var pct = Regex.Match(text, @"(\d+)%");
-                return new JsonObject
-                {
-                    ["percent"] = pct.Success ? int.Parse(pct.Groups[1].Value) : 0,
-                    ["charging"] = text.Contains("AC Power", StringComparison.OrdinalIgnoreCase) || text.Contains("charging", StringComparison.OrdinalIgnoreCase),
-                };
-            }
+                return ParseMacBattery(RunToolText("pmset", new[] { "-g", "batt" }));
         }
         catch { }
         return null;
     }
 
+    internal static JsonObject ParseMacBattery(string text)
+    {
+        if (string.IsNullOrEmpty(text) || text.Contains("no batteries", StringComparison.OrdinalIgnoreCase) || !text.Contains('%')) return null;
+        var pct = Regex.Match(text, @"(\d+)%");
+        if (!pct.Success) return null;
+        var discharging = Regex.IsMatch(text, @"\bdischarging\b", RegexOptions.IgnoreCase);
+        var charging = !discharging && (text.Contains("AC Power", StringComparison.OrdinalIgnoreCase) || Regex.IsMatch(text, @"\bcharging\b", RegexOptions.IgnoreCase));
+        return new JsonObject
+        {
+            ["percent"] = Math.Clamp(int.Parse(pct.Groups[1].Value), 0, 100),
+            ["charging"] = charging,
+        };
+    }
+
     // ───────────── helpers ─────────────
 
-    static string RunToolText(string bin, string[] argv)
+    internal static string RunToolText(string bin, string[] argv, int timeoutMs = 1500)
     {
         try
         {
-            var psi = new ProcessStartInfo(bin) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
+            var psi = new ProcessStartInfo(bin)
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
             foreach (var x in argv) psi.ArgumentList.Add(x);
             using var p = Process.Start(psi);
             if (p == null) return "";
-            var text = p.StandardOutput.ReadToEnd();
-            p.WaitForExit(1500);
-            return text;
+            // Drain both stdout and stderr concurrently so a chatty stderr pipe can never deadlock WaitForExit.
+            var outTask = p.StandardOutput.ReadToEndAsync();
+            var errTask = p.StandardError.ReadToEndAsync();
+            if (!p.WaitForExit(timeoutMs))
+            {
+                try { p.Kill(entireProcessTree: true); } catch { }
+                try { p.WaitForExit(500); } catch { }
+                return "";
+            }
+            try { Task.WaitAll(new Task[] { outTask, errTask }, 500); } catch { }
+            return outTask.IsCompletedSuccessfully ? outTask.Result : "";
         }
         catch { return ""; }
     }

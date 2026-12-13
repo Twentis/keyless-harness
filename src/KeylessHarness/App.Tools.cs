@@ -567,13 +567,22 @@ public partial class App
         var st = StatOrThrow(abs);
         var dir = st is DirectoryInfo;
         if (dir && !recursive) throw new Exception("This is a directory: to delete it with its contents set recursive: true");
+        if (trash) ValidateTrashPath(abs); // fail fast on non-Windows / UNC / non-fixed drives before prompting
         CheckClaim(abs);
         await Approve($"DELETE {(dir ? "directory" : "file")} {abs}", trash ? "goes to the Recycle Bin, it can be restored" : recursive && dir ? "with all its contents, no recycle bin" : "no recycle bin", "command");
         var size = dir ? "directory" : FmtSize(((FileInfo)st).Length); // read before the file is gone
         var chgId = !dir ? RecordFileSnapshot(abs, "delete") : null;
-        if (trash) MoveToTrash(abs, dir);
-        else if (dir) Directory.Delete(abs, true);
-        else File.Delete(abs);
+        try
+        {
+            if (trash) RunMoveToTrash(abs, dir);
+            else if (dir) Directory.Delete(abs, true);
+            else File.Delete(abs);
+        }
+        catch
+        {
+            if (chgId != null) DiscardFileSnapshot(chgId);
+            throw;
+        }
         var dev = new JsonObject { ["action"] = "write", ["verb"] = "deleted", ["path"] = Rel(abs), ["info"] = size + (trash ? " · Recycle Bin" : "") };
         if (chgId != null) dev["changeId"] = chgId;
         Emit("file", dev);
