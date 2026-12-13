@@ -65,7 +65,7 @@ public partial class App
     internal static string FormatDriveName(string name)
     {
         if (string.IsNullOrEmpty(name)) return "";
-        var trimmed = name.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var trimmed = name.TrimEnd('\\', '/');
         return trimmed.Length > 0 ? trimmed : name; // keep "/" on Unix instead of returning ""
     }
 

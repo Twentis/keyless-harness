@@ -2,6 +2,13 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
+## [0.6.1] - 2026-12-13
+
+Hotfix for Desktop startup crash in `0.6.0`.
+
+### Fixed
+- **Desktop startup crash (`InvalidCastException` in `ScrollBar`):** `ScrollBarTrackBorderThemeThickness` in `UiKit.ApplyStyles` was set to `new Thickness(0)` instead of `0.0` (`double`), crashing Avalonia's `Shape.StrokeThickness` binding during the initial layout pass. Added a regression guard in `ScrollbarTests`.
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
