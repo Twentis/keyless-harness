@@ -34,6 +34,10 @@ public class ProxyTests
     [InlineData("http://proxy.local:8080?x=1", "Proxy: an address is host and port, without a path")]
     [InlineData("http://", "Proxy: use http://host:port, https://host:port or socks5://host:port")]
     [InlineData("not a proxy", "Proxy: use http://host:port, https://host:port or socks5://host:port")]
+    [InlineData("proxy.local", "Proxy: give the port, for example 127.0.0.1:7890")]
+    [InlineData("http://proxy.local", "Proxy: give the port, for example 127.0.0.1:7890")]
+    [InlineData("socks5://proxy.local", "Proxy: give the port, for example 127.0.0.1:7890")]
+    [InlineData("http://[::1]", "Proxy: give the port, for example 127.0.0.1:7890")]
     public void A_bad_address_is_rejected_with_a_reason_and_keeps_the_old_one(string raw, string want)
     {
         Assert.Null(App.NormalizeProxy(raw, out var error));
@@ -88,6 +92,15 @@ public class ProxyTests
         Assert.Equal("", app.proxy);
     }
 
+    [Theory]
+    [InlineData("http://[::1]:8080", "http://[::1]:8080")]
+    [InlineData("socks5://user:secret@[::1]:1080", "socks5://user:secret@[::1]:1080")]
+    public void An_ipv6_proxy_keeps_its_brackets(string raw, string want)
+    {
+        Assert.Equal(want, App.NormalizeProxy(raw, out var error));
+        Assert.Null(error);
+    }
+
     [Fact]
     public void The_web_tools_and_simple_clients_use_the_proxy()
     {
@@ -101,13 +114,72 @@ public class ProxyTests
     }
 
     [Fact]
+    public void The_proxy_login_goes_to_credentials_instead_of_the_address()
+    {
+        using var web = App.WebToolHandler("http://user:secret@proxy.local:8080");
+        var wp = (WebProxy)web.Proxy!;
+        Assert.Equal(new Uri("http://proxy.local:8080"), wp.Address); // the login is not part of the address
+        var wc = Assert.IsType<NetworkCredential>(wp.Credentials);
+        Assert.Equal("user", wc.UserName);
+        Assert.Equal("secret", wc.Password);
+
+        // the user info is escaped in the URI; the proxy wants the real characters
+        using var simple = App.SimpleHandler("socks5://us%40er:p%3Ass@proxy.local:1080");
+        var sp = (WebProxy)simple.Proxy!;
+        Assert.Equal(new Uri("socks5://proxy.local:1080"), sp.Address);
+        var sc = Assert.IsType<NetworkCredential>(sp.Credentials);
+        Assert.Equal("us@er", sc.UserName);
+        Assert.Equal("p:ss", sc.Password);
+    }
+
+    [Theory]
+    [InlineData("", "")]
+    [InlineData("http://127.0.0.1:7890", "http://127.0.0.1:7890")]
+    [InlineData("http://user:secret@proxy.local:8080", "http://***@proxy.local:8080")]
+    [InlineData("socks5://user:secret@[::1]:1080", "socks5://***@[::1]:1080")]
+    public void A_redacted_proxy_hides_the_login(string raw, string want)
+        => Assert.Equal(want, App.RedactProxy(raw));
+
+    [Fact]
+    public void A_phone_or_lan_view_never_sees_the_proxy_login()
+    {
+        var m = typeof(App).GetMethod("ForClient", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        Assert.NotNull(m);
+        var state = new JsonObject
+        {
+            ["bearer"] = "b",
+            ["settings"] = new JsonObject { ["proxy"] = "http://user:secret@proxy.local:8080", ["mode"] = "ask" },
+        };
+
+        var lan = (JsonObject)m!.Invoke(null, new object[] { "state", state, true, false })!;
+        Assert.Equal("", Js.Str(((JsonObject)lan["settings"]!)["proxy"]));
+        Assert.Equal("ask", Js.Str(((JsonObject)lan["settings"]!)["mode"])); // the rest of the settings stays
+
+        var local = (JsonObject)m.Invoke(null, new object[] { "state", state, false, false })!; // this PC keeps it
+        Assert.Equal("http://user:secret@proxy.local:8080", Js.Str(((JsonObject)local["settings"]!)["proxy"]));
+    }
+
+    [Fact]
+    public void Tunnel_helper_programs_get_the_proxy_too()
+    {
+        var tunnel = File.ReadAllText(T.RepoFile("src/KeylessHarness/App.Tunnel.cs"));
+        Assert.Contains("ChildProc.BaseEnv(ProxyEnv())", tunnel);
+        Assert.DoesNotContain("ChildProc.BaseEnv()", tunnel);
+        Assert.Contains("async Task<(int code, string output)> RunTool(", tunnel); // instance method: ProxyEnv belongs to the App
+    }
+
+    [Fact]
     public void The_settings_endpoint_checks_the_proxy_and_keeps_it_on_this_pc()
     {
         var http = File.ReadAllText(T.RepoFile("src/KeylessHarness/App.Http.cs"));
         Assert.Contains("var np = NormalizeProxy(Js.Str(body[\"proxy\"]), out var perr);", http);
         Assert.Contains("if (np == null) return (false, perr);", http);
         Assert.Contains("else body.Remove(\"proxy\");", http); // a phone cannot change the proxy of this PC
-        Assert.Contains("if (proxyChanged && args.Tunnel) RestartTunnel();", http);
+        // one restart for a tunnel change and a proxy change, and only after the proxy is applied
+        Assert.Contains("if ((tunnelChanged || proxyChanged) && args.Tunnel) RestartTunnel();", http);
+        Assert.DoesNotContain("if (proxyChanged && args.Tunnel) RestartTunnel();", http);
+        Assert.True(http.IndexOf("ApplySettings(body, true);", StringComparison.Ordinal)
+                    < http.IndexOf("if ((tunnelChanged || proxyChanged) && args.Tunnel) RestartTunnel();", StringComparison.Ordinal));
     }
 
     [Fact]

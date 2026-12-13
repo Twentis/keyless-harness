@@ -306,13 +306,13 @@ public partial class App
     }
 
     /// <summary>Runs a helper program to the end (or the timeout) and returns its exit code and output.</summary>
-    static async Task<(int code, string output)> RunTool(string bin, IEnumerable<string> argv, int timeoutMs, Action<string> onLine)
+    async Task<(int code, string output)> RunTool(string bin, IEnumerable<string> argv, int timeoutMs, Action<string> onLine)
     {
         var sb = new System.Text.StringBuilder(); var buf = "";
         ChildProc p;
         try
         {
-            p = ChildProc.Start(ChildProc.Psi(bin, argv, null, ChildProc.BaseEnv()), d =>
+            p = ChildProc.Start(ChildProc.Psi(bin, argv, null, ChildProc.BaseEnv(ProxyEnv())), d =>
             {
                 lock (sb)
                 {

@@ -657,6 +657,7 @@ public partial class App
             ["self_protection"] = args.Guard,
             ["local_time"] = DateTimeOffset.Now.ToString("ddd MMM dd yyyy HH:mm:ss 'GMT'zzz", System.Globalization.CultureInfo.InvariantCulture),
         };
+        if (o["settings"] is JsonObject so) so["proxy"] = RedactProxy(proxy); // agents never get the proxy login (0.5.0 review #2)
         return Task.FromResult(new ToolResult(Js.Stringify(o, true)));
     }
 

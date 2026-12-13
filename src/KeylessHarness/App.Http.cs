@@ -152,6 +152,8 @@ public partial class App
         {
             var c = (JsonObject)o.DeepClone();
             c["bearer"] = ""; c["mcpUrl"] = ""; c["agentLinks"] = new JsonArray(); c["remote"] = true;
+            // the proxy is a setting of this PC: a phone or a LAN view never gets its login (or its address)
+            if (c["settings"] is JsonObject cs) cs["proxy"] = "";
             if (!trustedRemote)
             {
                 c["oauthApprovals"] = new JsonArray(); // never expose approval buttons to unpaired LAN clients
@@ -465,11 +467,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
                 tunnelChanged = true;
             }
         }
-        if (tunnelChanged && args.Tunnel) RestartTunnel();
         if (allowNetworkChanges && Js.IsBool(body["lan"])) await SetLan(Js.Truthy(body["lan"]));
         if (allowNetworkChanges && Js.IsBool(body["remoteAccess"])) SetRemote(Js.Truthy(body["remoteAccess"]));
         ApplySettings(body, true);
-        if (proxyChanged && args.Tunnel) RestartTunnel(); // the tunnels talk through the proxy too
+        // one restart for both reasons, and only after the new proxy is in place: the tunnels talk through it too
+        if ((tunnelChanged || proxyChanged) && args.Tunnel) RestartTunnel();
         Sys("success", "Settings saved");
         return (true, null);
     }
