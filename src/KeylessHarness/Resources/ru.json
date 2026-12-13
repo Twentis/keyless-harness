@@ -923,5 +923,7 @@
   "Multi-model MCP key (distribute models on one key)": "Мультимодельный MCP-ключ (распределение моделей по одному ключу)",
   "Set active": "Сделать активной",
   "Add model route (e.g. gpt-5, claude-opus)": "Добавить модель (напр. gpt-5, claude-opus)",
-  "Add model": "Добавить модель"
+  "Add model": "Добавить модель",
+  "Connect persistent LLM agents via OpenAI-compatible or Anthropic APIs (cloud or local Ollama / LM Studio).": "Подключайте постоянных LLM-агентов через OpenAI-совместимый или Anthropic API (облако или локальные Ollama / LM Studio).",
+  "No API or local agents yet. Click Add API agent to connect OpenAI, Anthropic, OpenRouter, Ollama or LM Studio.": "API- и локальных агентов пока нет. Нажмите «Добавить API-агента», чтобы подключить OpenAI, Anthropic, OpenRouter, Ollama или LM Studio."
 }

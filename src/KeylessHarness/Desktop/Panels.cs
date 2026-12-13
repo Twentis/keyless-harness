@@ -208,15 +208,18 @@ public static class Panels
         void RenderLinks(bool resetDraft = false)
         {
             if (snap?["team"] is not JsonObject team) return;
-            var key = Js.Stringify(team["agents"]?.DeepClone()) + Js.Stringify(snap["agentLinks"]?.DeepClone()) + show;
+            var key = Js.Stringify(team["agents"]?.DeepClone()) + Js.Stringify(snap["agentLinks"]?.DeepClone()) + Js.Stringify(snap["modelGroups"]?.DeepClone()) + show;
             if (!resetDraft && key == teamKey) return;
             teamKey = key;
-            var agents = team["agents"] as JsonArray ?? new JsonArray();
+            var rawAgents = team["agents"] as JsonArray ?? new JsonArray();
+            var topAgents = HostedPanelHelpers.TopLevelAgents(rawAgents);
+            var agents = new JsonArray(topAgents.Select(x => x.DeepClone()).ToArray());
+            var mgByAgent = ((snap["modelGroups"] as JsonArray) ?? new JsonArray()).OfType<JsonObject>().ToDictionary(g => Js.Str(g["agent"]), g => g);
             var own = ((snap["agentLinks"] as JsonArray) ?? new JsonArray()).Where(x => x != null).ToDictionary(x => Js.Str(Js.Get(x, "name")), x => x);
             SyncDraft(agents, resetDraft);
             links.Children.Clear();
             var url = Js.Str(snap["mcpUrl"]); var bas = Js.Str(snap["mcpBase"]);
-            foreach (var ag in agents)
+            foreach (var ag in topAgents)
             {
                 var n = Js.Str(Js.Get(ag, "name")); var lead = Js.Truthy(Js.Get(ag, "lead"));
                 var joined = Js.Truthy(Js.Get(ag, "joined"));
@@ -239,11 +242,18 @@ public static class Panels
                     head.Children.Add(roleT);
                 }
                 var nameTb = new TextBlock { Text = n, FontSize = 12.5, FontFamily = Mono, Foreground = Text, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+                var isHosted = Js.Truthy(ag["hosted"]);
+                var hModel = Js.Str(ag["model"]);
+                var hCtx = isHosted ? HostedPanelHelpers.FormatContext(ag) : null;
+                var hCtxFg = hCtx?.Level == "hot" ? Red : hCtx?.Level == "warn" ? Amber : Text2;
                 head.Children.Add(FlexRow(nameTb,
                     new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = st == "offline" ? Text3 : Green },
                     nameTb,
                     lead ? Pill("lead", Text2) : null,
                     joined ? Pill("joined", Text3) : null,
+                    isHosted ? RawPill("API", Accent, AccentBg) : null,
+                    isHosted && hModel.Length > 0 ? RawPill(hModel, Text2) : null,
+                    hCtx != null ? RawPill(hCtx.Value.Text, hCtxFg) : null,
                     T(st, 11, Text3)));
                 cardBody.Children.Add(head);
 
@@ -324,6 +334,72 @@ public static class Panels
                 }
                 cardBody.Children.Add(btnsWrap);
 
+                // P-21: per-agent multi-model MCP routing under the same MCP key
+                if (!isHosted && akey.Length > 0)
+                {
+                    mgByAgent.TryGetValue(n, out var mg);
+                    var multiOn = mg != null ? Js.Truthy(mg["multiModel"]) : Js.Truthy(ag["multiModel"]);
+                    var actModel = mg != null ? Js.Str(mg["activeModel"]) : Js.Str(ag["activeModel"]);
+                    var mgModels = (mg?["models"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
+                    var mgPanel = new StackPanel { Spacing = 6, Margin = new Thickness(0, 4, 0, 0) };
+                    var mgToggle = new CheckBox { Content = Loc.T("Multi-model MCP key (distribute models on one key)"), IsChecked = multiOn };
+                    mgToggle.IsCheckedChanged += (_, _) => SafeAsync(async () =>
+                    {
+                        var want = mgToggle.IsChecked == true;
+                        var (ok, err) = await Core.Get(() => app.ConfigureModelGroup(new JsonObject { ["agent"] = n, ["multiModel"] = want }));
+                        if (!ok) host.Toast(err);
+                        teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                    });
+                    mgPanel.Children.Add(mgToggle);
+                    foreach (var mObj in mgModels)
+                    {
+                        var mTag = Js.Str(mObj["model"]);
+                        var mSt = Js.Str(mObj["state"], "offline");
+                        var mUrl = Js.Str(mObj["url"]);
+                        var isAct = actModel == mTag;
+                        var mBtns = Row(
+                            mUrl.Length > 0 ? Btn("Copy link", () => SafeAsync(() => Copy(host.Top, mUrl))) : null,
+                            !isAct ? Btn("Set active", () => SafeAsync(async () =>
+                            {
+                                var (ok, err) = await Core.Get(() => app.SelectActiveModel(n, mTag));
+                                if (!ok) host.Toast(err);
+                                teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                            })) : null,
+                            Btn("Remove", () => SafeAsync(async () =>
+                            {
+                                var (ok, err) = await Core.Get(() => app.RemoveModelSlot(n, mTag));
+                                if (!ok) host.Toast(err);
+                                teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                            }), "danger"));
+                        var mDock = new DockPanel();
+                        DockPanel.SetDock(mBtns, Dock.Right); mDock.Children.Add(mBtns);
+                        var mLbl = Raw(mTag, 12, Text, FontWeight.SemiBold); mLbl.FontFamily = Mono;
+                        mDock.Children.Add(FlexRow(mLbl, mLbl, T(mSt, 11, mSt == "offline" ? Text3 : Green), isAct ? Pill("active", Accent, AccentBg) : null));
+                        mgPanel.Children.Add(Card(mDock, Surface, Edge, 8, 5));
+                    }
+                    if (multiOn)
+                    {
+                        var mIn = Input("", Loc.T("Add model route (e.g. gpt-5, claude-opus)"), false, true);
+                        var mAddBtn = Btn("Add model", () => SafeAsync(async () =>
+                        {
+                            var mv = (mIn.Text ?? "").Trim().ToLowerInvariant();
+                            if (mv.Length == 0) return;
+                            var nextM = mgModels.Select(x => Js.Str(x["model"])).Where(x => x.Length > 0).ToList();
+                            if (!nextM.Contains(mv)) nextM.Add(mv);
+                            var (ok, err) = await Core.Get(() => app.ConfigureModelGroup(new JsonObject { ["agent"] = n, ["multiModel"] = true, ["models"] = Js.StrArr(nextM) }));
+                            if (!ok) { host.Toast(err); return; }
+                            mIn.Text = "";
+                            teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                        }));
+                        ((Control)mAddBtn).Margin = new Thickness(6, 0, 0, 0);
+                        var addDock = new DockPanel();
+                        DockPanel.SetDock(mAddBtn, Dock.Right); addDock.Children.Add(mAddBtn);
+                        addDock.Children.Add(mIn);
+                        mgPanel.Children.Add(addDock);
+                    }
+                    cardBody.Children.Add(new Border { BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 6, 0, 0), Child = mgPanel });
+                }
+
                 links.Children.Add(Card(cardBody, Code, Edge, 10, 8));
             }
         }
@@ -344,7 +420,8 @@ public static class Panels
             if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(true); }
         }), "primary");
         body.Children.Add(rows);
-        body.Children.Add(Row(addBtn, saveTeam));
+        var hostedBtn = Btn("API & local agents", () => host.OpenPanel(HostedAgents(app, host)), null, Ic.Code);
+        body.Children.Add(Row(addBtn, saveTeam, hostedBtn));
         body.Children.Add(T("Each agent has its own link and its own Bearer key. Paste the link (or the Bearer URL plus that agent's key) into that agent's custom MCP server settings, and the same agent prompt into its instructions. Never give one link to two agents: they would take each other's messages. New key makes the old link stop working.", 11.5, Text3, wrap: true));
         body.Children.Add(links);
 
@@ -361,6 +438,293 @@ public static class Panels
                 Btn("Settings", () => { host.ClosePanel(); openSettings(); }),
                 Btn("Copy agent prompt", () => SafeAsync(() => Copy(host.Top, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy),
                 Btn("Done", host.ClosePanel, "primary")),
+            OnClosed = () => app.OnUiState -= onState,
+        };
+    }
+
+    // ───────────── Hosted API & local agents (P-14) ─────────────
+    public static PanelSpec HostedAgents(KeylessHarness.App app, IPanelHost host)
+    {
+        var root = new StackPanel { Spacing = 10 };
+        var listBox = new StackPanel { Spacing = 8 };
+        var formBox = new StackPanel { Spacing = 10, IsVisible = false };
+
+        var headerRow = new DockPanel();
+        Action<JsonObject> openForm = null;
+        var addNewBtn = Btn("Add API agent", () => openForm?.Invoke(null), "primary", Ic.Plus);
+        DockPanel.SetDock(addNewBtn, Dock.Right);
+        headerRow.Children.Add(addNewBtn);
+        headerRow.Children.Add(T("Connect persistent LLM agents via OpenAI-compatible or Anthropic APIs (cloud or local Ollama / LM Studio).", 12, Text3, wrap: true));
+        root.Children.Add(headerRow);
+        root.Children.Add(listBox);
+        root.Children.Add(formBox);
+
+        // Form fields
+        var presetCmb = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var pr in HostedPanelHelpers.Presets) presetCmb.Items.Add(new ComboBoxItem { Content = pr.Label, Tag = pr.Id });
+        var nameIn = Input("", "local-qwen", false, true);
+        var roleIn = Input("", Loc.T("Role (optional)"));
+        var provCmb = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        provCmb.Items.Add(new ComboBoxItem { Content = "OpenAI-compatible", Tag = "openai" });
+        provCmb.Items.Add(new ComboBoxItem { Content = "Anthropic", Tag = "anthropic" });
+        var baseUrlIn = Input("", "http://localhost:11434/v1", false, true);
+        var keyIn = Input("", Loc.T("Optional for local models"), false, true);
+        keyIn.PasswordChar = '•';
+        bool clearKeyFlag = false;
+        string editingName = null;
+        Button clearKeyBtn = null;
+        clearKeyBtn = Btn("Clear key", () =>
+        {
+            clearKeyFlag = true;
+            keyIn.Text = "";
+            keyIn.Watermark = Loc.T("Key will be removed on Save");
+            clearKeyBtn.IsVisible = false;
+        });
+        clearKeyBtn.IsVisible = false;
+        var keyRow = new DockPanel();
+        ((Control)clearKeyBtn).Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(clearKeyBtn, Dock.Right); keyRow.Children.Add(clearKeyBtn);
+        keyRow.Children.Add(keyIn);
+
+        var modelIn = Input("", "qwen2.5-coder:14b", false, true);
+        var testOut = T("", 11.5, Text3, wrap: true);
+        var discoveredWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        Button testBtn = null;
+        string SelTag(ComboBox c, string fallback) => (c.SelectedItem as ComboBoxItem)?.Tag as string ?? fallback;
+        void SelectTag(ComboBox c, string tag)
+        {
+            for (int i = 0; i < c.Items.Count; i++)
+                if ((c.Items[i] as ComboBoxItem)?.Tag as string == tag) { c.SelectedIndex = i; return; }
+            if (c.Items.Count > 0) c.SelectedIndex = 0;
+        }
+
+        testBtn = Btn("Test & fetch models", () => SafeAsync(async () =>
+        {
+            testBtn.IsEnabled = false;
+            testOut.Text = Loc.T("Testing connection…");
+            discoveredWrap.Children.Clear();
+            var req = new JsonObject
+            {
+                ["provider"] = SelTag(provCmb, "openai"),
+                ["baseUrl"] = (baseUrlIn.Text ?? "").Trim(),
+            };
+            if (!string.IsNullOrEmpty(editingName)) req["name"] = editingName;
+            var rk = (keyIn.Text ?? "").Trim();
+            if (rk.Length > 0) req["key"] = rk;
+            else if (clearKeyFlag) req["key"] = "";
+
+            var (ok, models, err, _) = await Core.GetAsync(() => app.TestHostedModelsAsync(req));
+            testBtn.IsEnabled = true;
+            if (!ok) { testOut.Text = Loc.F("Connection failed: {0}", err ?? ""); testOut.Foreground = Red; return; }
+            testOut.Foreground = Green;
+            testOut.Text = Loc.F("Connected: {0} models found", models.Count);
+            if (string.IsNullOrWhiteSpace(modelIn.Text) && models.Count > 0) modelIn.Text = models[0];
+            foreach (var m in models.Take(16))
+            {
+                var modelId = m;
+                var chip = new Button { Content = Raw(modelId, 11, Text2), Padding = new Thickness(7, 2), Margin = new Thickness(0, 4, 4, 0) };
+                chip.Classes.Add("flat");
+                chip.Click += (_, _) => modelIn.Text = modelId;
+                discoveredWrap.Children.Add(chip);
+            }
+        }));
+        var modelRow = new DockPanel();
+        ((Control)testBtn).Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(testBtn, Dock.Right); modelRow.Children.Add(testBtn);
+        modelRow.Children.Add(modelIn);
+
+        var effCmb = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        effCmb.Items.Add(new ComboBoxItem { Content = Loc.T("Default (none)"), Tag = "" });
+        effCmb.Items.Add(new ComboBoxItem { Content = "Low", Tag = "low" });
+        effCmb.Items.Add(new ComboBoxItem { Content = "Medium", Tag = "medium" });
+        effCmb.Items.Add(new ComboBoxItem { Content = "High", Tag = "high" });
+        var ctxIn = Input("32768", "32768", false, true);
+        var maxOutIn = Input("4096", "4096", false, true);
+        var maxStepsIn = Input("40", "40", false, true);
+        var enabledChk = new CheckBox { Content = Loc.T("Enabled (start automatically)"), IsChecked = true };
+
+        bool applyingPreset = false;
+        presetCmb.SelectionChanged += (_, _) =>
+        {
+            if (applyingPreset) return;
+            var pr = HostedPanelHelpers.FindPreset(SelTag(presetCmb, "custom"));
+            if (pr == null || pr.Value.Id == "custom") return;
+            SelectTag(provCmb, pr.Value.Provider);
+            baseUrlIn.Text = pr.Value.BaseUrl;
+            if (string.IsNullOrEmpty(editingName))
+            {
+                ctxIn.Text = pr.Value.ContextWindow.ToString();
+                maxOutIn.Text = pr.Value.MaxOutputTokens.ToString();
+            }
+        };
+
+        void ShowList()
+        {
+            formBox.IsVisible = false;
+            listBox.IsVisible = true;
+            addNewBtn.IsVisible = true;
+        }
+
+        void RenderList(JsonArray agents)
+        {
+            listBox.Children.Clear();
+            var items = (agents ?? new JsonArray()).OfType<JsonObject>().ToList();
+            if (items.Count == 0)
+            {
+                listBox.Children.Add(T("No API or local agents yet. Click Add API agent to connect OpenAI, Anthropic, OpenRouter, Ollama or LM Studio.", 12.5, Text3, wrap: true));
+                return;
+            }
+            foreach (var h in items)
+            {
+                var hName = Js.Str(h["name"]);
+                var hProv = Js.Str(h["provider"]);
+                var hMod = Js.Str(h["model"]);
+                var hSt = Js.Str(h["state"], "stopped");
+                var hUrl = Js.Str(h["baseUrl"]);
+                var hEff = Js.Str(h["effort"]);
+                var hErr = Js.Str(h["lastError"]);
+                var hasKey = Js.Truthy(h["hasKey"]);
+                var running = hSt != "stopped";
+                var ctx = HostedPanelHelpers.FormatContext(h);
+                var ctxFg = ctx?.Level == "hot" ? Red : ctx?.Level == "warn" ? Amber : Text2;
+                var usageLine = HostedPanelHelpers.FormatUsage(h["usage"] as JsonObject);
+
+                var card = new StackPanel { Spacing = 6 };
+                var titleTb = Raw(hName, 13.5, Text, FontWeight.SemiBold); titleTb.FontFamily = Mono;
+                card.Children.Add(FlexRow(titleTb,
+                    new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = hSt == "error" ? Red : running ? Green : Text3 },
+                    titleTb,
+                    RawPill(hProv, Text2),
+                    hMod.Length > 0 ? RawPill(hMod, Accent, AccentBg) : null,
+                    ctx != null ? RawPill(ctx.Value.Text, ctxFg) : null,
+                    hasKey ? Pill("key saved", Text3) : null,
+                    T(hSt, 11, hSt == "error" ? Red : Text3)));
+
+                var metaParts = new List<string>();
+                if (hUrl.Length > 0) metaParts.Add(hUrl);
+                if (hEff.Length > 0) metaParts.Add("effort: " + hEff);
+                if (usageLine.Length > 0) metaParts.Add(usageLine);
+                if (metaParts.Count > 0)
+                {
+                    var mt = Raw(string.Join(" · ", metaParts), 11.5, Text3, wrap: true);
+                    mt.FontFamily = Mono;
+                    card.Children.Add(mt);
+                }
+                if (hErr.Length > 0)
+                {
+                    var er = Raw(hErr, 11.5, Red, wrap: true);
+                    er.FontFamily = Mono;
+                    card.Children.Add(Card(er, RedBg, RedLine, 8, 6));
+                }
+
+                var snapItem = (JsonObject)h.DeepClone();
+                var acts = Row(
+                    Btn(running ? "Stop" : "Start", () => SafeAsync(async () =>
+                    {
+                        var (ok, err, _) = await Core.Get(() => running ? app.StopHostedAgentByName(hName) : app.StartHostedAgentByName(hName));
+                        if (!ok) host.Toast(err);
+                        RenderList(await Core.Get(() => app.HostedSnapshot()));
+                    }), running ? null : "primary"),
+                    Btn("Edit", () => OpenForm(snapItem)),
+                    Btn("Delete", () => SafeAsync(async () =>
+                    {
+                        var (ok, err) = await Core.Get(() => app.DeleteHostedAgent(hName));
+                        if (!ok) { host.Toast(err); return; }
+                        RenderList(await Core.Get(() => app.HostedSnapshot()));
+                    }), "danger"));
+                card.Children.Add(acts);
+                listBox.Children.Add(Card(card, Surface, Edge, 10, 10));
+            }
+        }
+
+        Button deleteFormBtn = null;
+        void OpenForm(JsonObject h)
+        {
+            editingName = h != null ? Js.Str(h["name"]) : null;
+            clearKeyFlag = false;
+            applyingPreset = true;
+            SelectTag(presetCmb, h != null ? HostedPanelHelpers.DetectPresetId(Js.Str(h["provider"]), Js.Str(h["baseUrl"])) : "openai");
+            SelectTag(provCmb, h != null ? Js.Str(h["provider"], "openai") : "openai");
+            applyingPreset = false;
+            nameIn.Text = editingName ?? "";
+            nameIn.IsEnabled = editingName == null;
+            roleIn.Text = h != null ? Js.Str(h["role"]) : "";
+            baseUrlIn.Text = h != null ? Js.Str(h["baseUrl"]) : "https://api.openai.com/v1";
+            keyIn.Text = "";
+            var hasKey = h != null && Js.Truthy(h["hasKey"]);
+            keyIn.Watermark = Loc.T(hasKey ? "Saved key (leave blank to keep)" : "Optional for local models");
+            clearKeyBtn.IsVisible = hasKey;
+            modelIn.Text = h != null ? Js.Str(h["model"]) : "";
+            testOut.Text = "";
+            discoveredWrap.Children.Clear();
+            SelectTag(effCmb, h != null ? Js.Str(h["effort"]) : "");
+            ctxIn.Text = (h != null ? (int)Js.NumOr(h["contextWindow"], 32768) : 32768).ToString();
+            maxOutIn.Text = (h != null ? (int)Js.NumOr(h["maxOutputTokens"], 4096) : 4096).ToString();
+            maxStepsIn.Text = (h != null ? (int)Js.NumOr(h["maxSteps"], 40) : 40).ToString();
+            enabledChk.IsChecked = h == null || Js.Truthy(h["enabled"]);
+            deleteFormBtn.IsVisible = editingName != null;
+
+            listBox.IsVisible = false;
+            addNewBtn.IsVisible = false;
+            formBox.IsVisible = true;
+            (editingName == null ? nameIn : modelIn).Focus();
+        }
+        openForm = OpenForm;
+
+        deleteFormBtn = Btn("Delete", () => SafeAsync(async () =>
+        {
+            if (string.IsNullOrEmpty(editingName)) return;
+            var (ok, err) = await Core.Get(() => app.DeleteHostedAgent(editingName));
+            if (!ok) { host.Toast(err); return; }
+            ShowList();
+            RenderList(await Core.Get(() => app.HostedSnapshot()));
+        }), "danger");
+        deleteFormBtn.IsVisible = false;
+
+        var saveFormBtn = Btn("Save", () => SafeAsync(async () =>
+        {
+            var (payload, vErr) = HostedPanelHelpers.BuildSavePayload(
+                nameIn.Text, roleIn.Text, SelTag(provCmb, "openai"), baseUrlIn.Text, modelIn.Text,
+                SelTag(effCmb, ""), ctxIn.Text, maxOutIn.Text, maxStepsIn.Text,
+                enabledChk.IsChecked == true, keyIn.Text, clearKeyFlag);
+            if (vErr != null) { host.Toast(vErr); return; }
+            var (ok, err, _) = await Core.Get(() => app.SaveHostedAgent(payload));
+            if (!ok) { host.Toast(err); return; }
+            host.Toast(Loc.T("API agent saved"));
+            ShowList();
+            RenderList(await Core.Get(() => app.HostedSnapshot()));
+        }), "primary");
+
+        formBox.Children.Add(Field("Preset", presetCmb));
+        formBox.Children.Add(Field("Name", nameIn));
+        formBox.Children.Add(Field("Role (optional)", roleIn));
+        formBox.Children.Add(Field("Provider", provCmb));
+        formBox.Children.Add(Field("Base URL", baseUrlIn));
+        formBox.Children.Add(Field("API key", keyRow, "Protected with Windows DPAPI on this PC; never sent to LAN/remote views."));
+        formBox.Children.Add(Field("Model", modelRow));
+        formBox.Children.Add(testOut);
+        formBox.Children.Add(discoveredWrap);
+        formBox.Children.Add(Field("Reasoning effort", effCmb));
+        formBox.Children.Add(Field("Context window (tokens)", ctxIn));
+        formBox.Children.Add(Field("Max output tokens", maxOutIn));
+        formBox.Children.Add(Field("Max tool steps per turn", maxStepsIn));
+        formBox.Children.Add(enabledChk);
+        formBox.Children.Add(Row(deleteFormBtn, Btn("Cancel", ShowList), saveFormBtn));
+
+        Action<JsonObject> onState = s => UiKit.Ui(() =>
+        {
+            if (listBox.IsVisible && s?["hostedAgents"] is JsonArray ha) RenderList(ha);
+        });
+        app.OnUiState += onState;
+        SafeAsync(async () => RenderList(await Core.Get(() => app.HostedSnapshot())));
+
+        return new PanelSpec
+        {
+            Title = "API & local agents",
+            Width = 660,
+            Body = root,
+            Footer = Footer(Btn("Done", host.ClosePanel, "primary")),
+            OnBack = () => { if (!formBox.IsVisible) return false; ShowList(); return true; },
             OnClosed = () => app.OnUiState -= onState,
         };
     }

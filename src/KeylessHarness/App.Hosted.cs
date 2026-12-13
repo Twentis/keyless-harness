@@ -938,17 +938,19 @@ public partial class App
         await SendJson(ctx, 404, new JsonObject { ["ok"] = false, ["error"] = "Not found" });
     }
 
-    async Task HandleHostedTest(HttpContext ctx, JsonObject body)
+    /// <summary>Tests a hosted endpoint and lists its available models (used by both /api/hosted/test and Desktop UI).</summary>
+    public async Task<(bool ok, List<string> models, string error, int statusCode)> TestHostedModelsAsync(JsonObject body, CancellationToken ct = default)
     {
+        body ??= new JsonObject();
         var name = Js.Str(body["name"]).Trim().ToLowerInvariant();
         var saved = name.Length > 0 ? hostedAgents.FirstOrDefault(x => x.Config.Name == name) : null;
 
         var providerId = NormalizeHostedProvider(Js.Str(body["provider"], saved?.Config.Provider ?? "openai"), out var pErr);
-        if (pErr != null) { await SendJson(ctx, 400, new JsonObject { ["ok"] = false, ["models"] = new JsonArray(), ["error"] = pErr }); return; }
+        if (pErr != null) return (false, new List<string>(), pErr, 400);
 
         var rawBase = body.ContainsKey("baseUrl") ? Js.Str(body["baseUrl"]) : (saved?.Config.BaseUrl ?? "");
         var baseUrl = NormalizeHostedBaseUrl(rawBase, providerId, out var bErr);
-        if (bErr != null) { await SendJson(ctx, 400, new JsonObject { ["ok"] = false, ["models"] = new JsonArray(), ["error"] = bErr }); return; }
+        if (bErr != null) return (false, new List<string>(), bErr, 400);
 
         string key = null;
         if (body.ContainsKey("key") && body["key"] is not null)
@@ -984,18 +986,26 @@ public partial class App
                 });
             }
 
-            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ctx.RequestAborted);
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(30));
             var models = await Task.Run(() => provider.ListModels(cts.Token), cts.Token);
-            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["models"] = Js.StrArr(models) });
+            return (true, models ?? new List<string>(), null, 200);
         }
         catch (Exception ex)
         {
-            await SendJson(ctx, 200, new JsonObject { ["ok"] = false, ["models"] = new JsonArray(), ["error"] = ex.Message });
+            return (false, new List<string>(), ex.Message, 200);
         }
         finally
         {
             try { handler?.Dispose(); } catch { }
         }
+    }
+
+    async Task HandleHostedTest(HttpContext ctx, JsonObject body)
+    {
+        var (ok, models, err, status) = await TestHostedModelsAsync(body, ctx.RequestAborted);
+        var resp = new JsonObject { ["ok"] = ok, ["models"] = Js.StrArr(models) };
+        if (err != null) resp["error"] = err;
+        await SendJson(ctx, status, resp);
     }
 }
