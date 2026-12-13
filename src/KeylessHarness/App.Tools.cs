@@ -16,6 +16,10 @@ public sealed class ToolCtx
 {
     public CancellationToken Signal;
     public bool SuppressFileEvents;
+    /// <summary>P-26: MCP _meta.progressToken supplied by the client for notifications/progress.</summary>
+    public JsonNode ProgressToken;
+    /// <summary>P-26: optional callback pushing MCP notifications/progress (progress, total, message).</summary>
+    public Func<double, double?, string, Task> ReportProgress;
     public static readonly ToolCtx None = new();
 }
 
@@ -58,7 +62,7 @@ public partial class App
         return r;
     }
 
-    public ChildProc SpawnShell(string command, string cwd, JsonNode extraEnv, Action<string> onData)
+    public ChildProc SpawnShell(string command, string cwd, JsonNode extraEnv, Action<string> onData, Action<string, bool> onStream = null)
     {
         var custom = Environment.GetEnvironmentVariable("KEYLESS_SHELL");
         var env = ChildProc.BaseEnv(SafeEnv(extraEnv));
@@ -80,20 +84,33 @@ public partial class App
         psi.StandardOutputEncoding = Js.Utf8; psi.StandardErrorEncoding = Js.Utf8;
         psi.Environment.Clear();
         foreach (var kv in env) psi.Environment[kv.Key] = kv.Value;
-        return ChildProc.Start(psi, onData);
+        return ChildProc.Start(psi, onData, onStream: onStream);
     }
 
-    Action<string> OutputEmitter(int cid, string chatId, AgentSlot who)
+    /// <summary>P-26: extracts the latest trimmed non-empty line for concise progress messages.</summary>
+    internal static string LastNonEmptyLine(string text, int max = 160)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        var lines = text.Split('\n');
+        for (int i = lines.Length - 1; i >= 0; i--)
+        {
+            var ln = lines[i].Trim();
+            if (ln.Length > 0) return ln.Length <= max ? ln : ln[..(max - 1)] + "\u2026";
+        }
+        return "";
+    }
+
+    Action<string, string> OutputEmitter(int cid, string chatId, AgentSlot who)
     {
         var shown = 0;
-        const int LIMIT = 6000;
-        return s =>
+        const int LIMIT = 16000;
+        return (s, stream) =>
         {
             if (shown >= LIMIT) return;
             var chunk = s;
             if (shown + chunk.Length > LIMIT) chunk = chunk[..(LIMIT - shown)] + "\n\u2026 (truncated on screen, the agent gets the full output)";
             shown += chunk.Length;
-            var ev = new JsonObject { ["cid"] = cid, ["chunk"] = chunk };
+            var ev = new JsonObject { ["cid"] = cid, ["chunk"] = chunk, ["stream"] = stream ?? "stdout" };
             if (who != null && TeamMode) ev["agent"] = who.Name;
             EmitToChat(chatId, "output", ev);
         };
@@ -231,22 +248,55 @@ public partial class App
         var timeout = (int)Math.Max(1, Math.Min(Js.NumOr(a["timeout_seconds"] ?? JsonValue.Create(S.CommandTimeout), 60), 95)) * 1000;
         var buf = new StringBuilder();
         var print = OutputEmitter(cid, cmdChatId, cmdAgent);
+        var started = Js.Now();
+        var lastLine = "";
+        long lastProgAt = 0;
+        var progSeq = 0;
+        void MaybeReportProgress(bool force)
+        {
+            if (ctx?.ReportProgress == null) return;
+            var now = Js.Now();
+            if (!force && now - lastProgAt < 900) return;
+            lastProgAt = now;
+            progSeq++;
+            var elapsed = Math.Round((now - started) / 1000.0, 1);
+            var msg = string.IsNullOrEmpty(lastLine) ? $"running ({elapsed:0.0}s)" : $"[{elapsed:0.0}s] {lastLine}";
+            _ = ctx.ReportProgress(progSeq, null, msg);
+        }
+
         ChildProc child;
         try
         {
-            child = SpawnShell(command, dir, a["env"], d => { var s = Terminal.StripAnsi(d); if (buf.Length < 400_000) buf.Append(s); print(s); });
+            child = SpawnShell(command, dir, a["env"], null, (d, isErr) =>
+            {
+                var s = Terminal.StripAnsi(d);
+                if (buf.Length < 400_000) buf.Append(s);
+                var ln = LastNonEmptyLine(s);
+                if (ln.Length > 0) lastLine = ln;
+                print(s, isErr ? "stderr" : "stdout");
+                MaybeReportProgress(force: false);
+            });
         }
         catch (Exception e)
         {
             EmitToChat(cmdChatId, "command_end", new JsonObject { ["cid"] = cid, ["exit"] = -1, ["secs"] = "0.0", ["killed"] = false });
             return new ToolResult($"Failed to start: {e.Message}", true);
         }
-        var started = Js.Now();
         var killed = false;
         var t = Loop.SetTimeout(timeout, () => { killed = true; child.KillTree(); });
+        CancellationTokenSource progTimer = null;
+        var cmdDone = false;
+        if (ctx?.ReportProgress != null)
+        {
+            MaybeReportProgress(force: true);
+            void TickProg() { if (cmdDone) return; MaybeReportProgress(force: false); progTimer = Loop.SetTimeout(1000, TickProg); }
+            progTimer = Loop.SetTimeout(1000, TickProg);
+        }
         runningCommands.Add(child);
         var code = await child.Closed;
+        cmdDone = true;
         EventLoop.Clear(t);
+        EventLoop.Clear(progTimer);
         runningCommands.Remove(child);
         var secs = ((Js.Now() - started) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
         EmitToChat(cmdChatId, "command_end", new JsonObject { ["cid"] = cid, ["exit"] = code, ["secs"] = secs, ["killed"] = killed });
@@ -260,12 +310,43 @@ public partial class App
         var id = (++jobSeq).ToString();
         var jobChatId = ResolveEmitChatId("job");
         var job = new Job { Id = id, Command = command, Cwd = dir, ChatId = jobChatId, AgentName = CurExplicit?.Name, StartedAt = Js.Now() };
+        // P-26: coalesce live background job stdout/stderr into throttled job_output events (cap UI stream to 32 KB)
+        var jobShown = 0;
+        const int JOB_UI_LIMIT = 32_000;
+        var pendingChunk = new StringBuilder();
+        var pendingStream = "stdout";
+        CancellationTokenSource flushT = null;
+
+        void FlushJobChunk()
+        {
+            EventLoop.Clear(flushT); flushT = null;
+            if (pendingChunk.Length == 0) return;
+            var text = pendingChunk.ToString();
+            pendingChunk.Clear();
+            var jOut = new JsonObject { ["jid"] = id, ["chunk"] = text, ["stream"] = pendingStream };
+            if (!string.IsNullOrEmpty(job.AgentName) && TeamMode) jOut["agent"] = job.AgentName;
+            EmitToChat(job.ChatId, "job_output", jOut);
+        }
+
         try
         {
-            job.Child = SpawnShell(command, dir, env, d =>
+            job.Child = SpawnShell(command, dir, env, null, (d, isErr) =>
             {
-                job.Output += Terminal.StripAnsi(d);
+                var clean = Terminal.StripAnsi(d);
+                job.Output += clean;
                 if (job.Output.Length > 200_000) job.Output = job.Output[^150_000..];
+                if (jobShown < JOB_UI_LIMIT && clean.Length > 0)
+                {
+                    var stName = isErr ? "stderr" : "stdout";
+                    if (pendingChunk.Length > 0 && pendingStream != stName) FlushJobChunk();
+                    pendingStream = stName;
+                    var take = clean;
+                    if (jobShown + take.Length > JOB_UI_LIMIT) take = take[..(JOB_UI_LIMIT - jobShown)] + "\n\u2026 (live view capped; use job_status for full tail)";
+                    jobShown += take.Length;
+                    pendingChunk.Append(take);
+                    if (pendingChunk.Length >= 4096) FlushJobChunk();
+                    else if (flushT == null) flushT = Loop.SetTimeout(100, FlushJobChunk);
+                }
             });
         }
         catch (Exception e) { job.Output += $"\n[start error: {e.Message}]"; job.Running = false; }
@@ -273,8 +354,13 @@ public partial class App
         if (job.Child != null)
             _ = Task.Run(async () => { var c = await job.Child.Closed; Loop.Post(() =>
             {
+                FlushJobChunk();
                 job.Running = false;
                 job.ExitCode = c;
+                var secs = ((Js.Now() - job.StartedAt) / 1000.0).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+                var endEv = new JsonObject { ["jid"] = id, ["exit"] = c, ["secs"] = secs, ["killed"] = job.Killed };
+                if (!string.IsNullOrEmpty(job.AgentName) && TeamMode) endEv["agent"] = job.AgentName;
+                EmitToChat(job.ChatId, "job_end", endEv);
                 if (!job.Killed)
                 {
                     var jEv = new JsonObject { ["jid"] = id, ["status"] = "exited", ["exitCode"] = c };

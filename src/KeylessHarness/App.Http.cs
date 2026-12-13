@@ -949,11 +949,49 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
 
         long droppedAt = 0;
         var abortReg = ctx.RequestAborted.Register(() => droppedAt = Js.Now());
-        var tctx = new ToolCtx { Signal = ctx.RequestAborted };
         var batch = msg is JsonArray;
         var list = batch ? ((JsonArray)msg).ToList() : new List<JsonNode> { msg };
         var newSid = NoteMcpSession(slot, list.Any(m => Js.Str(Js.Get(m, "method")) == "initialize"), incomingSid);
         SetCurrentMcpSession(newSid ?? incomingSid);
+
+        // P-26: when a single tools/call carries _meta.progressToken and Accept includes text/event-stream,
+        // stream standard MCP notifications/progress frames over SSE and conclude with the JSON-RPC result frame.
+        var acceptHdr = H(ctx, "accept") ?? "";
+        var singleCall = !batch && list.Count == 1 && Js.Str(Js.Get(list[0], "method")) == "tools/call" ? list[0] : null;
+        var progToken = singleCall != null ? Js.Path(singleCall, "params", "_meta", "progressToken")?.DeepClone() : null;
+        var wantSseProgress = progToken != null && acceptHdr.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase);
+        var sseStarted = false;
+        var sseLock = new SemaphoreSlim(1, 1);
+
+        async Task WriteSseFrame(JsonNode payload)
+        {
+            if (ctx.RequestAborted.IsCancellationRequested) return;
+            await sseLock.WaitAsync(ctx.RequestAborted);
+            try
+            {
+                if (!sseStarted)
+                {
+                    sseStarted = true;
+                    ctx.Response.StatusCode = 200;
+                    ctx.Response.ContentType = "text/event-stream; charset=utf-8";
+                    ctx.Response.Headers["Cache-Control"] = "no-cache";
+                    ctx.Response.Headers["X-Accel-Buffering"] = "no";
+                    if (newSid != null) ctx.Response.Headers["Mcp-Session-Id"] = newSid;
+                }
+                var line = "data: " + Js.Stringify(payload) + "\n\n";
+                await ctx.Response.WriteAsync(line, Js.Utf8, ctx.RequestAborted);
+                await ctx.Response.Body.FlushAsync(ctx.RequestAborted);
+            }
+            catch { }
+            finally { sseLock.Release(); }
+        }
+
+        var tctx = new ToolCtx
+        {
+            Signal = ctx.RequestAborted,
+            ProgressToken = progToken,
+            ReportProgress = wantSseProgress ? (prog, tot, message) => WriteSseFrame(BuildProgressNotification(progToken, prog, tot, message)) : null,
+        };
         var t0 = Js.Now();
         inFlight++;
         List<JsonObject> results;
@@ -963,6 +1001,11 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         {
             var call = list.FirstOrDefault(m => Js.Str(Js.Get(m, "method")) == "tools/call");
             if (call != null) lastAbort = (Js.Str(Js.Path(call, "params", "name")), (long)Math.Round(((droppedAt > 0 ? droppedAt : Js.Now()) - t0) / 1000.0), Js.Now());
+            return;
+        }
+        if (sseStarted)
+        {
+            if (results.Count > 0) await WriteSseFrame(results[0]);
             return;
         }
         var headers = new Dictionary<string, string>();

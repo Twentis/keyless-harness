@@ -241,6 +241,19 @@ public partial class App
 
     static JsonObject RpcError(JsonNode id, int code, string message) => new() { ["jsonrpc"] = "2.0", ["id"] = id?.DeepClone(), ["error"] = new JsonObject { ["code"] = code, ["message"] = message } };
 
+    /// <summary>P-26: builds a standard MCP JSON-RPC notifications/progress frame.</summary>
+    public static JsonObject BuildProgressNotification(JsonNode token, double progress, double? total, string message)
+    {
+        var pr = new JsonObject
+        {
+            ["progressToken"] = token?.DeepClone(),
+            ["progress"] = progress,
+        };
+        if (total.HasValue) pr["total"] = total.Value;
+        if (!string.IsNullOrEmpty(message)) pr["message"] = message;
+        return new JsonObject { ["jsonrpc"] = "2.0", ["method"] = "notifications/progress", ["params"] = pr };
+    }
+
     public async Task<JsonObject> HandleRpc(JsonNode msgNode, ToolCtx ctx)
     {
         if (msgNode is not JsonObject msg) return RpcError(null, -32600, "Invalid Request");
@@ -278,7 +291,11 @@ public partial class App
                 case "tools/list":
                     result = new JsonObject { ["tools"] = Js.Arr(VisibleMcpTools().Select(t => (JsonNode)new JsonObject { ["name"] = t.Name, ["description"] = t.Description, ["inputSchema"] = t.InputSchema.DeepClone() })) };
                     break;
-                case "tools/call": result = await CallTool(Js.StrOrNull(p?["name"]), p?["arguments"], ctx); break;
+                case "tools/call":
+                    if (ctx != null && ctx.ProgressToken == null && p?["_meta"] is JsonObject meta && meta["progressToken"] is not null)
+                        ctx.ProgressToken = meta["progressToken"]!.DeepClone();
+                    result = await CallTool(Js.StrOrNull(p?["name"]), p?["arguments"], ctx);
+                    break;
                 case "resources/list": result = new JsonObject { ["resources"] = new JsonArray() }; break;
                 case "resources/templates/list": result = new JsonObject { ["resourceTemplates"] = new JsonArray() }; break;
                 // One prompt only, which the person picks by hand in their client (/listen): it starts the listening loop.

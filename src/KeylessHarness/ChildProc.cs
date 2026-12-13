@@ -14,6 +14,8 @@ public sealed class ChildProc
     public Process P;
     public int Pid;
     public Action<string> OnData;
+    /// <summary>P-26: optional stream-aware data callback (chunk, isStderr).</summary>
+    public Action<string, bool> OnStream;
     public Task<int> Exited;     // the exit code
     public Task<int> Closed;     // exit + both output pipes at EOF
     public Exception StartError;
@@ -27,7 +29,7 @@ public sealed class ChildProc
     }
 
     /// <summary>Starts the process. Throws Win32Exception when the program does not exist (Node's ENOENT).</summary>
-    public static ChildProc Start(ProcessStartInfo psi, Action<string> onData, bool stdinPipe = false, string input = null, bool capture = true)
+    public static ChildProc Start(ProcessStartInfo psi, Action<string> onData, bool stdinPipe = false, string input = null, bool capture = true, Action<string, bool> onStream = null)
     {
         psi.UseShellExecute = false;
         psi.CreateNoWindow = capture;
@@ -45,7 +47,7 @@ public sealed class ChildProc
         }
         var wantStdin = capture || stdinPipe || input != null;
         psi.RedirectStandardInput = wantStdin;
-        var c = new ChildProc { OnData = onData };
+        var c = new ChildProc { OnData = onData, OnStream = onStream };
         var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
         p.Start();
         c.P = p;
@@ -60,7 +62,7 @@ public sealed class ChildProc
             catch { }
         }
         var loop = App.Loop;
-        Task Pump(StreamReader r) => Task.Run(async () =>
+        Task Pump(StreamReader r, bool isErr) => Task.Run(async () =>
         {
             var buf = new char[8192];
             try
@@ -69,13 +71,13 @@ public sealed class ChildProc
                 while ((n = await r.ReadAsync(buf, 0, buf.Length).ConfigureAwait(false)) > 0)
                 {
                     var s = new string(buf, 0, n);
-                    loop.Post(() => c.OnData?.Invoke(s));
+                    loop.Post(() => { c.OnData?.Invoke(s); c.OnStream?.Invoke(s, isErr); });
                 }
             }
             catch { }
         });
-        var outT = capture ? Pump(p.StandardOutput) : Task.CompletedTask;
-        var errT = capture ? Pump(p.StandardError) : Task.CompletedTask;
+        var outT = capture ? Pump(p.StandardOutput, false) : Task.CompletedTask;
+        var errT = capture ? Pump(p.StandardError, true) : Task.CompletedTask;
         c.Exited = Task.Run(async () => { await p.WaitForExitAsync().ConfigureAwait(false); return SafeCode(p); });
         c.Closed = Task.Run(async () => { await Task.WhenAll(outT, errT, c.Exited).ConfigureAwait(false); return SafeCode(p); });
         return c;

@@ -336,7 +336,7 @@ public sealed class LivePane
         var t = Js.Str(ev["type"]);
         return t switch
         {
-            "command" or "output" or "command_end" or "job" => TERM,
+            "command" or "output" or "command_end" or "job" or "job_output" or "job_end" => TERM,
             "file" => Js.Str(ev["verb"]) == "downloaded" ? WEB : CODE,
             "search" or "preview" => WEB,
             "thought" => ev["plan"] is JsonArray { Count: > 0 } ? PLAN : -1,
@@ -363,6 +363,8 @@ public sealed class LivePane
             case "output": TermOutput(ev); break;
             case "command_end": TermEnd(ev); break;
             case "job": TermJob(ev); break;
+            case "job_output": TermJobOutput(ev); break;
+            case "job_end": TermJobEnd(ev); break;
             case "file": FileEvent(ev); break;
             case "search": WebSearch(ev); break;
             case "preview": WebPreview(ev); break;
@@ -734,7 +736,33 @@ public sealed class LivePane
         }
     }
 
-    // a background job's output is not sent as events: read it once a second while it runs
+    // P-26: consume live job_output / job_end events directly; StartPoll remains only as a catch-up safety net.
+    void TermJobOutput(JsonObject ev)
+    {
+        var jid = Js.Str(ev["jid"]);
+        var job = Find("j" + jid);
+        if (job == null) return;
+        var chunk = Js.Str(ev["chunk"]);
+        if (chunk.Length == 0) return;
+        Out(job, chunk);
+        job.JobLen += chunk.Length;
+    }
+
+    void TermJobEnd(JsonObject ev)
+    {
+        var jid = Js.Str(ev["jid"]);
+        var job = Find("j" + jid);
+        if (job == null) return;
+        job.Poll?.Stop(); job.Poll = null;
+        var killed = Js.Truthy(ev["killed"]);
+        if (killed) Finish(job, Loc.T("stopped"), Amber, false);
+        else
+        {
+            var code = (int)Js.NumOr(ev["exit"], 0);
+            Finish(job, Loc.F("exit {0}", code), code == 0 ? Green : Red, code == 0);
+        }
+    }
+
     void StartPoll(Term t, string jid)
     {
         if (_stopped || Host.JobOutput == null) return;
