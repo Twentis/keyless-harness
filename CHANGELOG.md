@@ -2,6 +2,17 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
+## [0.5.1] - 2026-12-13
+
+Fixes from the review of 0.5.0.
+
+### Fixed
+- **Proxy login:** `user:pass@host:port` is now sent to the proxy (it used to answer 407). Agents see the proxy as `scheme://***@host:port` in `system_info`, and remote and LAN views get no proxy at all. An address without an explicit port is refused instead of quietly becoming port 80. Tunnel helpers (`ngrok`, `cloudflared`, `tailscale`) get the proxy environment, and saving the settings restarts the tunnel once.
+- **Recycle Bin never deletes for good:** `delete_path` with `trash: true` now stops with an error when Windows would fall back to a permanent delete (for example on a drive without a Recycle Bin). The path is checked before the confirmation (Windows only, no network paths, fixed drives, under 260 characters), and the file snapshot is dropped when the delete fails.
+- **`system_stats`:** the drive type is read before `IsReady`, the sample honours Stop, percentages stay within 0-100, the macOS page size comes from `vm_stat`, and Code Mode treats the tool as read-only.
+- **Messages after a cut `wait_for_user_message`:** reading the guide, the team or `system_info` after a reconnect no longer counts as acting on the messages, and `execute_code` counts only through the keyless calls inside it (a `send_message` inside a snippet counts as the reply). Carried-over messages keep their count, the note points teammates to `team_message`, and `/listen` mentions the Code Mode strict call.
+- **Desktop crash on re-render:** re-rendering the team list or Skills no longer throws "already has a visual parent".
+
 ## [0.5.0] - 2026-12-13
 
 ### Added

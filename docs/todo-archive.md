@@ -29,9 +29,15 @@
 | P-1 | 2026-12-13 | claude-opus | `bad31af`, `a9daf6f` | MCP-промпт `/listen` (единственный, запускает цикл; гайд как user-сообщение по-прежнему не отдаётся), подсказки панели подключения, `timeout_seconds` в `## Listening` |
 | ID-2 | 2026-12-13 | opencode | `0d8355b` | `delete_path` с `trash: true` удаляет в корзину Windows (`SHFileOperationW`, без модальных окон), по умолчанию как раньше; размер файла читается до удаления (6 `TrashTests`) |
 | ID-4 | 2026-12-13 | opencode | `458f348` | �нструмент `system_stats`: CPU, RAM, диски, аптайм, батарея, ОС (`App.SystemStats.cs`, `SystemStatsTests`) |
+| P-17 | 2026-12-13 | opencode | `63a2f09` | Собственные тонкие скроллбары в Desktop (`UiKit.cs`) и Web (`ui.html`) без перекрытия контента (3 `ScrollbarTests`) |
+| Ревью 0.5.0 #1-#5 | 2026-12-13 | opencode | `de42b16` | Прокси: логин уходит в `WebProxy.Credentials` (раньше 407), агенты видят `scheme://***@host:port`, удалённым и LAN-видам прокси не отдаётся, адрес без порта отклоняется, туннели получают переменные прокси и перезапускаются один раз (`ProxyTests`) |
+| Ревью 0.5.0 #6-#9 | 2026-12-13 | claude-opus | `da658d9` | Повторная выдача после оборванного `wait_for_user_message`: гайд, команда и `system_info` не считаются действием, `execute_code` считается только по вызовам внутри него, перенос prompts, em dash в предупреждении (3 `WaitTimeoutTests`) |
+| Ревью 0.5.0 #10-#18 | 2026-12-13 | gemini-neon | `256c187` | Корзина: `IFileOperation` с sink, отменяющим окончательное удаление, проверка пути до вопроса, сброс снимка при ошибке; `system_stats`: тип диска до `IsReady`, Stop, ограничение процентов, страница macOS из `vm_stat`, read-only в Code Mode (`TrashTests`, `SystemStatsTests`) |
+| B17 | 2026-12-13 | claude-sonnet | `2978226` | `Reparent.Free` перед повторной вставкой строк команды и Skills в Desktop: больше нет `already has a visual parent` (7 `PanelsRenderTests`) |
 
 ## Журнал передачи
 
 - 2026-12-12 (`qualia`): Группа A (`B1`–`B5`) влита в `main` коммитом `dc3a1ab` (`dotnet test`: 87/87). Стартовали параллельно: **B** (`qualia`), **C** (`surething`), **C0** (`opencode`).
 - 2026-12-12 (`qualia` + `surething` + `opencode`): влиты группы **B** (`e62d10a`), **C** (`bad31af`: `B8` + серверная часть `P-1`) и **C0** + `B11` (`33bb519`). Полный `dotnet test`: 100/100, 0 предупреждений.
 - 2026-12-13 (`claude-opus` + `opencode`): влиты `P-13` (`b7809a6`), `B12` (`758cc73`), `P-1` (`a9daf6f`), `ID-2` (`0d8355b`), `ID-4` (`458f348`). Полный `dotnet test`: 174/174, 0 предупреждений. Релиз `0.5.0`.
+- 2026-12-13 (`claude-opus` + `opencode` + `gemini-neon` + `claude-sonnet`): по ревью 0.5.0 (`gemini-neon`, 18 замечаний) влиты `256c187`, `de42b16`, `da658d9`, затем `B17` (`2978226`). Полный `dotnet test`: 210/210, 0 предупреждений. Релиз `0.5.1`.
