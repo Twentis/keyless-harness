@@ -326,6 +326,7 @@ public partial class App
                     try
                     {
                         if (!tool.Quiet) Emit("tool", new JsonObject { ["name"] = toolName, ["input"] = toolInput.DeepClone() });
+                        NoteToolCall(toolName); // B12: only the snippet's real calls show that the last messages reached the agent
                         var tr = await tool.Handler(toolInput, innerCtx);
                         if (tr.Image != null) lastImage = tr.Image;
                         reply = tr.IsError

@@ -161,7 +161,9 @@ public partial class App
         // Still unanswered from an interrupted run: show them again together with the new messages
         var pending = unanswered != null && (fromAsk || !unanswered.Replied) ? unanswered.Msgs : new List<InMsg>(); // a question to the user is not the answer
         var earlier = !fromAsk && (ResumeStale() || LostDelivery()) ? pending : new List<InMsg>();
-        unanswered = new Unanswered { Msgs = pending.Concat(real).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = 0, Replied = false };
+        // Carried-over messages keep their resume count, so new messages do not restart the nagging (B12 review). Redelivered starts
+        // fresh on purpose: the new messages were never handed over again, and losing them is worse than showing the old ones once more.
+        unanswered = new Unanswered { Msgs = pending.Concat(real).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = pending.Count > 0 ? unanswered.Prompts : 0, Replied = false };
         var res = new JsonObject { ["status"] = "messages", ["source"] = "keyless window" };
         if (events.Count > 0) res["events"] = events;
         if (earlier.Count > 0) res["unanswered"] = MsgsJson(earlier);

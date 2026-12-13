@@ -132,4 +132,61 @@ public class WaitTimeoutTests
         Call(app, "list_dir", new JsonObject());
         Assert.StartsWith(App.NO_MESSAGES, Text(Call(app, "wait_for_user_message", new JsonObject { ["timeout_seconds"] = 5 })));
     }
+
+    static JsonObject Wait5() => new() { ["timeout_seconds"] = 5 };
+
+    [Fact]
+    public void Calls_made_right_after_reconnecting_do_not_hide_a_lost_delivery()
+    {
+        using var app = new TestApp("--wait", "30");
+        Call(app, "list_dir", new JsonObject());
+        T.Run(async () => app.PushUserMessage("lost after reconnect"));
+        Assert.Contains("lost after reconnect", Text(Call(app, "wait_for_user_message", Wait5())));
+        // a reconnecting client reads the guide and the team first: that is not acting on the messages (0.5.0 review #7)
+        Call(app, "get_instructions", new JsonObject());
+        Call(app, "team_status", new JsonObject());
+        Call(app, "system_info", new JsonObject());
+        var again = Text(Call(app, "wait_for_user_message", Wait5()));
+        Assert.Contains("lost after reconnect", again);
+        Assert.Contains("unanswered", again);
+    }
+
+    [Fact]
+    public void Execute_code_counts_as_seen_only_through_the_calls_inside_it()
+    {
+        using var app = new TestApp("--auto", "--code-mode", "hybrid", "--wait", "30");
+        Call(app, "list_dir", new JsonObject());
+        T.Run(async () => app.PushUserMessage("code one"));
+        Assert.Contains("code one", Text(Call(app, "wait_for_user_message", Wait5())));
+        Call(app, "execute_code", new JsonObject { ["code"] = "print(1)" }); // no keyless call inside: the reply may still be lost
+        var again = Text(Call(app, "wait_for_user_message", Wait5()));
+        Assert.Contains("code one", again);
+        Assert.Contains("unanswered", again);
+
+        T.Run(async () => app.PushUserMessage("code two"));
+        Assert.Contains("code two", Text(Call(app, "wait_for_user_message", Wait5())));
+        Call(app, "execute_code", new JsonObject { ["code"] = "keyless.list_dir(path='.')" }); // a real call inside: it got through
+        Assert.StartsWith(App.NO_MESSAGES, Text(Call(app, "wait_for_user_message", Wait5())));
+    }
+
+    [Fact]
+    public void A_lost_team_message_comes_again_with_the_team_message_hint()
+    {
+        using var app = new TestApp("--wait", "30");
+        T.Run(async () => Assert.True(app.SaveTeam(new JsonArray(
+            new JsonObject { ["name"] = "lead" },
+            new JsonObject { ["name"] = "helper" })).ok));
+        var helper = app.agents[1];
+        JsonObject AsHelper(string tool, JsonObject args) => T.Run(async () =>
+        {
+            app.SetCurrentAgent(helper);
+            return await app.CallTool(tool, args, ToolCtx.None);
+        });
+        AsHelper("list_dir", new JsonObject());
+        Call(app, "team_message", new JsonObject { ["to"] = "helper", ["text"] = "ping from lead" });
+        Assert.Contains("ping from lead", Text(AsHelper("wait_for_user_message", Wait5())));
+        var again = Text(AsHelper("wait_for_user_message", Wait5()));
+        Assert.Contains("ping from lead", again);
+        Assert.Contains("teammates (from agent:<name>) with team_message", again);
+    }
 }

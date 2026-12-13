@@ -316,7 +316,7 @@ public partial class App
             new JsonObject
             {
                 ["role"] = "user",
-                ["content"] = new JsonObject { ["type"] = "text", ["text"] = "Connect to keyless and listen to me: call wait_for_user_message now and keep listening as the keyless guide says, until I write /stop." },
+                ["content"] = new JsonObject { ["type"] = "text", ["text"] = "Connect to keyless and listen to me: call wait_for_user_message now (with Code Mode strict: keyless.wait_for_user_message() inside execute_code) and keep listening as the keyless guide says, until I write /stop." },
             },
         },
     };

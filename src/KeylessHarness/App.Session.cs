@@ -165,12 +165,16 @@ public partial class App
     (string name, long secs, long at)? lastAbort { get => Cur.LastAbort; set => Cur.LastAbort = value; }
     // Calls that neither answer the user nor count as work on the request
     public static readonly HashSet<string> NEUTRAL_TOOLS = new() { "wait_for_user_message", "log_thought", "log_search", "set_model", "get_instructions", "system_info", "memory_read", "memory_add", "memory_forget", "job_status", "use_skill" };
+    // Calls that do not show that the last messages reached the agent (B12): what it calls by itself after (re)connecting,
+    // and execute_code, whose inner calls are noted one by one (App.CodeMode.cs)
+    static readonly HashSet<string> NOT_SEEN_TOOLS = new() { "wait_for_user_message", "execute_code", "get_instructions", "system_info", "team_status", "search_tools", "memory_read", "set_model" };
 
     static JsonNode EnvNum(string k) => Environment.GetEnvironmentVariable(k) is { Length: > 0 } v ? JsonValue.Create(v) : null;
 
     void NoteToolCall(string name)
     {
-        if (unanswered != null && name != "wait_for_user_message") unanswered.Seen = true; // any other call: the reply that carried them got through
+        if (unanswered != null && !NOT_SEEN_TOOLS.Contains(name)) unanswered.Seen = true; // a real call: the reply that carried them got through
+        if (name == "execute_code") return; // the snippet's own calls decide (Replied, lastWork)
         if (name == "send_message" || name == "ask_user" || name == "team_message") { if (unanswered != null) unanswered.Replied = true; return; }
         if (NEUTRAL_TOOLS.Contains(name)) return;
         lastWork = Js.Now();
@@ -196,12 +200,12 @@ public partial class App
         if (lost) unanswered.Redelivered = true; else unanswered.Prompts++;
         unanswered.At = Js.Now();
         SetAgentState("working");
-        if (lost) Sys("warn", "The agent is listening again without having seen the last messages (the agent platform probably cut that call) � handing them over again");
+        if (lost) Sys("warn", "The agent is listening again without having seen the last messages (the agent platform probably cut that call) — handing them over again");
         else Sys("warn", $"The agent came back without answering your request (its run was probably interrupted on the agent platform's side) — handing the request over again ({unanswered.Prompts}/{RESUME_MAX})");
         return new ToolResult(Js.Stringify(new JsonObject
         {
             ["status"] = "unanswered",
-            ["note"] = lost ? "These messages were already handed over, but that reply most likely did not reach you (the call was cut on the agent platform's side). Answer them with send_message." : "These messages from the keyless window have no send_message reply yet; an earlier run probably ended with an error on the agent platform's side (e.g. \"Max retries reached\" or 500). Work already done is still on disk; job_status lists background jobs.",
+            ["note"] = lost ? "These messages were already handed over, but that reply most likely did not reach you (the call was cut on the agent platform's side). " + (unanswered.Msgs.Any(m => m.From != null) ? "Answer the user with send_message and teammates (from agent:<name>) with team_message." : "Answer them with send_message.") : "These messages from the keyless window have no send_message reply yet; an earlier run probably ended with an error on the agent platform's side (e.g. \"Max retries reached\" or 500). Work already done is still on disk; job_status lists background jobs.",
             ["messages"] = MsgsJson(unanswered.Msgs),
         }));
     }
