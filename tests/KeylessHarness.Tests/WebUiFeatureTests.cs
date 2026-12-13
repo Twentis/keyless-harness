@@ -216,4 +216,58 @@ public class WebUiFeatureTests
         Assert.Contains("for (const id of ['team', 'projects', 'instructions', 'viewer', 'memory', 'info', 'welcome'])", ui);
         Assert.Contains("cbox.addEventListener('drop', (e) => { e.preventDefault();", ui);
     }
+
+    [Fact]
+    public void P15_web_middle_mouse_scrolling_supports_hold_drag_and_click_auto_scroll()
+    {
+        var ui = Ui();
+        Assert.Contains("function initMiddleScroll()", ui);
+        Assert.Contains("id=\"msAnchor\"", ui);
+        Assert.Contains("function findScrollable(el)", ui);
+        Assert.Contains("e.target.closest('a[href]')", ui);
+        Assert.Contains("phase = 'drag'", ui);
+        Assert.Contains("phase = 'auto'", ui);
+        Assert.Contains("requestAnimationFrame(tick)", ui);
+        Assert.Contains("auxclick", ui);
+        Assert.Contains("e.stopImmediatePropagation()", ui);
+    }
+
+    [Fact]
+    public void P16_web_checkpoints_register_user_messages_and_jump_without_translating_user_text()
+    {
+        var ui = Ui();
+        Assert.Contains("id=\"cpNav\"", ui);
+        Assert.Contains("id=\"cpPrev\"", ui);
+        Assert.Contains("id=\"cpBtn\"", ui);
+        Assert.Contains("id=\"cpNext\"", ui);
+        Assert.Contains("id=\"cpPop\"", ui);
+        Assert.Contains("registerCheckpoint(uEl, ev.text, ev.at);", ui);
+        Assert.Contains("clearCheckpoints();", ui);
+        Assert.Contains("txt.dataset.noI18n = '';", ui);
+        Assert.Contains("scrollIntoView({ behavior: 'smooth', block: 'start' })", ui);
+        Assert.Contains("e.key !== 'ArrowUp' && e.key !== 'ArrowDown'", ui);
+    }
+
+    [Fact]
+    public void P14_web_hosted_agents_panel_wires_routes_presets_escape_and_context_pills()
+    {
+        var ui = Ui();
+        Assert.Contains("id=\"openHosted\"", ui);
+        Assert.Contains("id=\"hosted\"", ui);
+        Assert.Contains("id=\"hostedPills\"", ui);
+        Assert.Contains("id=\"hPreset\"", ui);
+        Assert.Contains("https://openrouter.ai/api/v1", ui);
+        Assert.Contains("http://localhost:11434/v1", ui);
+        Assert.Contains("http://localhost:1234/v1", ui);
+        Assert.Contains("getJson('/api/hosted')", ui);
+        Assert.Contains("api('/api/hosted/test'", ui);
+        Assert.Contains("api('/api/hosted', payload)", ui);
+        Assert.Contains("renderHostedPills(s.hostedAgents || []);", ui);
+        Assert.Contains("$('#openHosted').hidden = !!s.remote;", ui);
+        Assert.Contains("if (!$('#hostedEdit').hidden) listHosted();", ui);
+        var ru = Ru();
+        foreach (var k in new[] { "API agents", "API & local agents", "Add API agent", "Test & fetch models", "User message checkpoints" })
+            Assert.True(ru.ContainsKey(k), $"Missing ru.json key: {k}");
+    }
 }
+

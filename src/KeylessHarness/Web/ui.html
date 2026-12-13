@@ -168,6 +168,31 @@ body.side-off .top{padding-left:44px}
 .ctx-bar{height:7px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);overflow:hidden;margin:7px 0}
 .ctx-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .ctx-bar.warn i{background:var(--warn)}.ctx-bar.hot i{background:var(--bad)}
+/* P-14: per-agent hosted context pills in top bar and team rows */
+.hpills{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hpill{cursor:pointer;font-variant-numeric:tabular-nums;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hpill:hover{border-color:var(--accent-line);color:var(--text)}
+.hpill.warn{color:var(--warn);border-color:var(--warn)}.hpill.hot{color:var(--bad);border-color:var(--bad)}
+.tctx{display:inline-flex;align-items:center;gap:4px;font:500 11px var(--mono);padding:2px 7px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
+.tctx.warn{color:var(--warn);border-color:var(--warn)}.tctx.hot{color:var(--bad);border-color:var(--bad)}
+/* P-16: user-message checkpoints navigator */
+.cpnav{position:relative;display:inline-flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:1px 3px}
+.cpnav[hidden]{display:none}
+.cpnav button{border:0;background:none;color:var(--muted);height:22px;padding:0 6px;border-radius:99px;font:500 11.5px var(--mono);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.cpnav button:hover{background:var(--panel2);color:var(--text)}
+.cpnav button:disabled{opacity:.35;cursor:default}
+.cppop{position:absolute;top:calc(100% + 6px);right:0;width:min(340px,82vw);max-height:52vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:4px;z-index:35;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.cppop[hidden]{display:none}
+.cppop button{display:flex;align-items:center;gap:8px;width:100%;height:auto;min-height:32px;padding:6px 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:12.5px var(--sans);text-align:left;cursor:pointer}
+.cppop button:hover,.cppop button.actv{background:var(--panel2);color:var(--text)}
+.cppop .cpn{font:600 11px var(--mono);color:var(--accent);min-width:24px;flex:none}
+.cppop .cpt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cppop .cpm{font:11px var(--mono);color:var(--faint);flex:none}
+.uwrap.cp-hi .bubble{outline:2px solid var(--accent);outline-offset:2px;transition:outline-color .4s ease}
+/* P-15: middle-mouse auto-scroll anchor indicator */
+#msAnchor{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border-radius:50%;border:1.5px solid var(--accent);background:var(--panel);box-shadow:0 2px 10px rgba(0,0,0,.35);pointer-events:none;z-index:999;display:grid;place-items:center;opacity:.92}
+#msAnchor[hidden]{display:none}
+#msAnchor::after{content:"";width:5px;height:5px;border-radius:50%;background:var(--accent)}
 /* B9: the agent a client signs in as */
 .oauth-as{display:flex;align-items:center;gap:8px;margin:0 0 10px;font-size:12.5px;color:var(--muted)}
 .oauth-as select{background-color:var(--term);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:5px 30px 5px 10px;font:inherit;font-size:12.5px;max-width:100%}
@@ -399,6 +424,17 @@ body.fresh #acMenu{left:20px;right:20px}
 .sheet{width:min(580px,94vw);max-height:86vh;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line2);border-radius:16px}
 #viewer .sheet{width:min(900px,94vw);height:86vh}
 #instructions .sheet{width:min(700px,94vw)}
+#hosted{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.62);display:grid;place-items:center;padding:16px}
+#hosted[hidden]{display:none}
+#hosted .sheet{width:min(660px,94vw)}
+.hcard{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel2);display:grid;gap:7px;margin-bottom:8px}
+.hcard-hd{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hcard-hd b{font-size:14px}
+.hcard-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font:12px var(--mono);color:var(--muted)}
+.hcard-err{font:12px var(--mono);color:var(--bad);background:var(--del-bg);border-radius:8px;padding:6px 9px;word-break:break-word}
+.hcard-acts{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.hgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:600px){.hgrid{grid-template-columns:1fr}}
 .sh-hd{display:flex;align-items:center;gap:8px;padding:12px 18px;border-bottom:1px solid var(--line)}.sh-hd b{flex:1;font-size:15px}
 .sh-body{overflow:auto;padding:8px 18px 16px;flex:1}
 .sh-body h5{margin:16px 0 6px;font:600 12.5px var(--sans);color:var(--accent)}
@@ -522,6 +558,7 @@ select option{background:var(--panel);color:var(--text)}
     <button id="openInstructions" data-ic="filetext">Instructions</button>
     <button id="openSettings" data-ic="settings">Settings</button>
     <button id="openTeam" data-ic="layers">Team</button>
+    <button id="openHosted" data-ic="cpu">API agents</button>
     <button id="openConnect" data-ic="link">Connect an agent</button>
   </div>
   <div class="proj-wrap" id="projWrap">
@@ -551,7 +588,14 @@ select option{background:var(--panel);color:var(--text)}
     <span class="title" id="title">Agent</span>
     <span class="sp"></span>
     <span class="chatsearch" id="searchBox" hidden><input id="searchIn" placeholder="Search in this chat…"><span id="searchN"></span><button class="iconbtn" id="searchX" title="Close search" data-ic="x"></button></span>
+    <div class="cpnav" id="cpNav" hidden>
+      <button id="cpPrev" type="button" title="Previous checkpoint (Alt+Up)">&#8593;</button>
+      <button id="cpBtn" type="button" title="User message checkpoints"><span id="cpLabel">0/0</span></button>
+      <button id="cpNext" type="button" title="Next checkpoint (Alt+Down)">&#8595;</button>
+      <div class="cppop" id="cpPop" hidden></div>
+    </div>
     <button class="iconbtn" id="searchBtn" title="Search in this chat" data-ic="search"></button>
+    <span class="hpills" id="hostedPills" hidden></span>
     <button class="pill ctx-pill" id="ctxPill" type="button" hidden><i></i><span id="ctxText">~0 tok · 0%</span></button>
     <span class="pill st-offline" id="status"><i></i><span id="statusText">not connected</span></span>
   </div>
@@ -651,7 +695,7 @@ select option{background:var(--panel);color:var(--text)}
   </div>
 </div></div>
 <div id="team" hidden><div class="sheet">
-  <div class="sh-hd"><b>Team management</b><button class="iconbtn" data-close title="Close" data-ic="x"></button></div>
+  <div class="sh-hd"><b>Team management</b><button class="btn" id="teamHostedBtn" type="button">API agents</button><button class="iconbtn" data-close title="Close" data-ic="x"></button></div>
   <div class="sh-body">
     <div class="hint" id="teamHint"></div>
     <div id="teamList"></div>
@@ -659,6 +703,36 @@ select option{background:var(--panel);color:var(--text)}
   </div>
   <div class="sh-ft"><button class="btn" id="teamClose">Close</button><button class="btn pri" id="teamSave">Save team</button></div>
 </div></div>
+<div id="hosted" hidden><div class="sheet">
+  <div class="sh-hd"><b>API &amp; local agents</b><button class="btn pri" id="hNew" type="button">Add API agent</button><button class="iconbtn" data-close title="Close" data-ic="x"></button></div>
+  <div class="sh-body">
+    <div id="hostedList"></div>
+    <div id="hostedEdit" hidden>
+      <div class="col"><span>Preset</span><select id="hPreset"><option value="custom">Custom</option><option value="openai">OpenAI (api.openai.com)</option><option value="anthropic">Anthropic (api.anthropic.com)</option><option value="openrouter">OpenRouter (openrouter.ai)</option><option value="ollama">Ollama (localhost:11434)</option><option value="lmstudio">LM Studio (localhost:1234)</option></select></div>
+      <div class="hgrid">
+        <label class="col"><span>Name</span><input id="hName" maxlength="40" placeholder="local-qwen" autocomplete="off" spellcheck="false"></label>
+        <label class="col"><span>Role (optional)</span><input id="hRole" maxlength="160" placeholder="code review, fast helper" autocomplete="off"></label>
+      </div>
+      <div class="hgrid">
+        <div class="col"><span>Provider</span><select id="hProvider"><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option></select></div>
+        <label class="col"><span>Base URL</span><input id="hBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label class="col"><span>API key</span><div class="row" style="padding:0;border:0;gap:6px"><input id="hKey" type="password" placeholder="Optional for local models" autocomplete="off" spellcheck="false" style="flex:1"><button class="btn" id="hClearKey" type="button" hidden>Clear key</button></div><div class="hint" id="hKeyHint">Protected with Windows DPAPI on this PC; never sent to LAN/remote views.</div></label>
+      <label class="col"><span>Model</span><div class="row" style="padding:0;border:0;gap:6px"><input id="hModel" list="hModels" placeholder="qwen2.5-coder:14b" autocomplete="off" spellcheck="false" style="flex:1"><datalist id="hModels"></datalist><button class="btn" id="hTest" type="button">Test &amp; fetch models</button></div><div class="hint" id="hTestOut"></div></label>
+      <div class="hgrid">
+        <div class="col"><span>Reasoning effort</span><select id="hEffort"><option value="">Default (none)</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
+        <label class="col"><span>Context window (tokens)</span><input id="hCtx" type="number" min="1024" max="2000000" value="32768"></label>
+      </div>
+      <div class="hgrid">
+        <label class="col"><span>Max output tokens</span><input id="hMaxOut" type="number" min="256" max="200000" value="4096"></label>
+        <label class="col"><span>Max tool steps per turn</span><input id="hMaxSteps" type="number" min="1" max="200" value="40"></label>
+      </div>
+      <label class="row"><span>Enabled (start automatically)</span><input type="checkbox" id="hEnabled" checked></label>
+      <div class="btns" style="justify-content:flex-end;margin-top:8px"><button class="btn dng" id="hDelete" type="button" hidden>Delete</button><span style="flex:1"></span><button class="btn" id="hCancel" type="button">Cancel</button><button class="btn pri" id="hSave" type="button">Save</button></div>
+    </div>
+  </div>
+</div></div>
+<div id="msAnchor" hidden></div>
 <div id="memory" hidden><div class="sheet">
   <div class="sh-hd"><b>Agent memory</b><button class="iconbtn" id="closeMemory" title="Close" data-ic="x"></button></div>
   <div class="sh-body" id="memList"></div>
@@ -937,7 +1011,7 @@ select option{background:var(--panel);color:var(--text)}
     if (stick) feed.scrollTop = feed.scrollHeight;
     return d;
   }
-  function clearView() { inner.innerHTML = ''; cmds.clear(); act = null; lastRow = null; pend = ''; count = 0; body.classList.add('fresh'); syncLive(); }
+  function clearView() { inner.innerHTML = ''; cmds.clear(); act = null; lastRow = null; pend = ''; count = 0; clearCheckpoints(); body.classList.add('fresh'); syncLive(); }
   function planHtml(plan, done) {
     if (!Array.isArray(plan) || !plan.length) return '';
     const n = plan.length, d = Math.min(Number(done) || 0, n), pct = Math.round(d / n * 100);
@@ -1012,7 +1086,8 @@ select option{background:var(--panel);color:var(--text)}
       case 'user': {
         actEnd(); pend = '';
         const skHtml = (ev.skills || []).length ? `<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:6px">${ev.skills.map((x) => `<span class="tag" title="${x.auto ? esc(tr('Added by itself because of: {0}', x.why || '')) : ''}">/${esc(x.name)}${x.auto ? ' · ' + esc(tr('auto')) : ''}</span>`).join('')}</div>` : '';
-        add(`<div class="uwrap"><div class="bubble">${ev.quote ? `<div class="uq">${esc(ev.quote)}</div>` : ''}<span>${esc(ev.text)}${(ev.files || []).length ? `<span class="fchips">${ev.files.map((x) => `<span class="fchip" data-openfile="${esc(x.path)}" title="${esc(tr('Open'))}">${ic('attach', 12)}<span class="an">${esc(x.name)}</span></span>`).join('')}</span>` : ''}</span>${skHtml}</div><div class="meta">${t}<span class="tag">${esc(tr(ev.source === 'web' ? 'web' : 'console'))}</span>${ev.queued ? `<span class="tag">${esc(tr('queued'))}</span>` : ''}</div></div>`, 'user');
+        const uEl = add(`<div class="uwrap"><div class="bubble">${ev.quote ? `<div class="uq">${esc(ev.quote)}</div>` : ''}<span>${esc(ev.text)}${(ev.files || []).length ? `<span class="fchips">${ev.files.map((x) => `<span class="fchip" data-openfile="${esc(x.path)}" title="${esc(tr('Open'))}">${ic('attach', 12)}<span class="an">${esc(x.name)}</span></span>`).join('')}</span>` : ''}</span>${skHtml}</div><div class="meta">${t}<span class="tag">${esc(tr(ev.source === 'web' ? 'web' : 'console'))}</span>${ev.queued ? `<span class="tag">${esc(tr('queued'))}</span>` : ''}</div></div>`, 'user');
+        registerCheckpoint(uEl, ev.text, ev.at);
         break;
       }
       case 'agent': {
@@ -1139,6 +1214,9 @@ select option{background:var(--panel);color:var(--text)}
     $('#title').textContent = s.client ? tr('Agent') + ' · ' + s.client : tr('Agent');
     $('#queue').textContent = s.queue ? tr('queued: {0}', s.queue) : '';
     renderContext(s.context);
+    renderHostedPills(s.hostedAgents || []);
+    $('#openHosted').hidden = !!s.remote;
+    if ($('#teamHostedBtn')) $('#teamHostedBtn').hidden = !!s.remote;
     const jobs = s.jobs || [];
     $('#jobs').innerHTML = jobs.length ? jobs.slice().reverse().map((j) => `<div class="job"><span class="${j.running ? 'ok' : 'bad'}">${j.running ? '●' : '○'}</span><span>#${esc(j.jid)}</span><span class="c" data-job="${esc(j.jid)}" style="cursor:pointer" title="${esc(tr('Show output'))} · ${esc(j.command)}">${esc(j.command)}</span>${j.running ? `<button class="btn dng" style="padding:1px 8px;font-size:12px" data-kill="${esc(j.jid)}">${esc(tr('stop'))}</button>` : `<span style="color:var(--faint)">${esc(tr('exit code {0}', j.exitCode))}</span>`}</div>`).join('') : '<div class="empty">No jobs.</div>';
     const ss = s.session || {};
@@ -1242,6 +1320,12 @@ select option{background:var(--panel);color:var(--text)}
     const tags = document.createElement('div'); tags.className = 'ttags';
     if (a.lead) tags.insertAdjacentHTML('beforeend', `<span class="tbadge">${esc(tr('lead'))}</span>`);
     if (a.joined) tags.insertAdjacentHTML('beforeend', `<span class="tbadge">${esc(tr('joined'))}</span>`);
+    if (a.hosted) {
+      tags.insertAdjacentHTML('beforeend', `<span class="tbadge">API</span>`);
+      if (a.model) tags.insertAdjacentHTML('beforeend', `<span class="tbadge" data-no-i18n>${esc(a.model)}</span>`);
+      const ci = hostedCtxInfo(a);
+      if (ci) tags.insertAdjacentHTML('beforeend', `<span class="tctx ${ci.lvl}" title="${esc(hostedUsageLine(a.usage))}" data-no-i18n>${esc(ci.short)}</span>`);
+    }
     if (a.state) tags.insertAdjacentHTML('beforeend', `<span class="tstate">${esc(tr(a.state))}</span>`);
     row.append(name, role, tags);
     const link = a.name ? links[a.name] : null;
@@ -1689,7 +1773,7 @@ select option{background:var(--panel);color:var(--text)}
 
   // ── "+" menu and MCP badge ──
   const pops = ['plusMenu', 'skillMenu', 'acMenu'];
-  const closePops = () => { pops.forEach((id) => { $('#' + id).hidden = true; }); if ($('#projMenu')) $('#projMenu').hidden = true; };
+  const closePops = () => { pops.forEach((id) => { $('#' + id).hidden = true; }); if ($('#projMenu')) $('#projMenu').hidden = true; if ($('#cpPop')) $('#cpPop').hidden = true; };
   const togglePop = (id) => { const open = $('#' + id).hidden; closePops(); $('#' + id).hidden = !open; };
   function setModelUi(s) {
     const cm = (s.activeProject && s.activeProject.codeMode) || (s.settings && s.settings.codeMode) || 'off';
@@ -1712,13 +1796,18 @@ select option{background:var(--panel);color:var(--text)}
     else if (a === 'compact') post('/api/context', { mode: 'compact' });
     else if (a === 'stop') { if (confirm(tr('End the agent session?'))) send('/stop'); }
   });
-  document.addEventListener('click', (e) => { if (!e.target.closest('.pop') && !e.target.closest('.proj-wrap')) closePops(); });
+  document.addEventListener('click', (e) => { if (!e.target.closest('.pop') && !e.target.closest('.proj-wrap') && !e.target.closest('#cpNav')) closePops(); });
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     closePops();
     if (!$('#skills').hidden) {
       if (!$('#skillEdit').hidden) listSkills();
       else $('#skills').hidden = true;
+      return;
+    }
+    if (!$('#hosted').hidden) {
+      if (!$('#hostedEdit').hidden) listHosted();
+      else $('#hosted').hidden = true;
       return;
     }
     if (!$('#settings').hidden) { closeS(); return; }
@@ -2208,6 +2297,389 @@ select option{background:var(--panel);color:var(--text)}
     es.addEventListener('message', (e) => render(JSON.parse(e.data)));
     es.onerror = () => { $('#status').className = 'pill st-offline'; $('#statusText').textContent = 'server unavailable…'; };
   }
+
+  // -- P-16: user-message checkpoints (anchors & quick jump) --
+  let checkpoints = [], cpIdx = -1, cpRaf = 0;
+  function cpPreview(text) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    return s.length > 64 ? s.slice(0, 63) + '\u2026' : (s || tr('(attachment)'));
+  }
+  function clearCheckpoints() {
+    checkpoints = []; cpIdx = -1;
+    if ($('#cpNav')) $('#cpNav').hidden = true;
+    if ($('#cpPop')) $('#cpPop').hidden = true;
+  }
+  function updateCpNav() {
+    const nav = $('#cpNav');
+    if (!nav) return;
+    const n = checkpoints.length;
+    nav.hidden = n === 0;
+    if (!n) return;
+    const cur = cpIdx >= 0 && cpIdx < n ? cpIdx : n - 1;
+    $('#cpLabel').textContent = `${cur + 1}/${n}`;
+    $('#cpPrev').disabled = cur <= 0;
+    $('#cpNext').disabled = cur >= n - 1;
+  }
+  function renderCpPop() {
+    const pop = $('#cpPop');
+    if (!pop) return;
+    pop.replaceChildren();
+    checkpoints.forEach((cp, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      if (i === cpIdx) b.className = 'actv';
+      const num = document.createElement('span'); num.className = 'cpn'; num.textContent = '#' + (i + 1);
+      const txt = document.createElement('span'); txt.className = 'cpt'; txt.dataset.noI18n = ''; txt.textContent = cpPreview(cp.text);
+      const tm = document.createElement('span'); tm.className = 'cpm'; tm.textContent = hhmm(cp.at);
+      b.append(num, txt, tm);
+      b.onclick = () => { pop.hidden = true; jumpCheckpoint(i); };
+      pop.append(b);
+    });
+  }
+  function registerCheckpoint(el, text, at) {
+    if (!el) return;
+    const idx = checkpoints.length;
+    el.dataset.cpIdx = String(idx);
+    checkpoints.push({ el, text: text || '', at });
+    cpIdx = idx;
+    updateCpNav();
+    if ($('#cpPop') && !$('#cpPop').hidden) renderCpPop();
+  }
+  function jumpCheckpoint(idx) {
+    if (!checkpoints.length) return;
+    const i = Math.max(0, Math.min(checkpoints.length - 1, idx));
+    const cp = checkpoints[i];
+    if (!cp || !cp.el) return;
+    cpIdx = i;
+    stick = false;
+    cp.el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const uw = cp.el.querySelector('.uwrap') || cp.el;
+    uw.classList.remove('cp-hi');
+    void uw.offsetWidth;
+    uw.classList.add('cp-hi');
+    setTimeout(() => uw.classList.remove('cp-hi'), 1100);
+    updateCpNav();
+  }
+  function syncActiveCheckpoint() {
+    cpRaf = 0;
+    if (!checkpoints.length) return;
+    const top = feed.getBoundingClientRect().top + 56;
+    let best = 0;
+    for (let i = 0; i < checkpoints.length; i++) {
+      const r = checkpoints[i].el.getBoundingClientRect();
+      if (r.top <= top) best = i;
+      else break;
+    }
+    if (best !== cpIdx) { cpIdx = best; updateCpNav(); }
+  }
+  feed.addEventListener('scroll', () => { if (!cpRaf && checkpoints.length) cpRaf = requestAnimationFrame(syncActiveCheckpoint); }, { passive: true });
+  $('#cpBtn').onclick = (e) => {
+    e.stopPropagation();
+    const pop = $('#cpPop');
+    const open = pop.hidden;
+    closePops();
+    if (open) { renderCpPop(); pop.hidden = false; }
+  };
+  $('#cpPrev').onclick = (e) => { e.stopPropagation(); jumpCheckpoint((cpIdx < 0 ? checkpoints.length - 1 : cpIdx) - 1); };
+  $('#cpNext').onclick = (e) => { e.stopPropagation(); jumpCheckpoint((cpIdx < 0 ? 0 : cpIdx) + 1); };
+  document.addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    if (!checkpoints.length) return;
+    const anyModal = ['info', 'memory', 'settings', 'skills', 'viewer', 'welcome', 'projects', 'instructions', 'team', 'hosted'].some((id) => $('#' + id) && !$('#' + id).hidden);
+    if (anyModal) return;
+    e.preventDefault();
+    jumpCheckpoint((cpIdx < 0 ? checkpoints.length - 1 : cpIdx) + (e.key === 'ArrowUp' ? -1 : 1));
+  });
+
+  // -- P-15: middle-mouse scrolling (hold-drag pan + click-toggle auto-scroll) --
+  (function initMiddleScroll() {
+    const DRAG_T = 6, DEAD = 12, GAIN = 8, MAX_SPD = 2400, MAX_DT = 0.1;
+    const anchor = $('#msAnchor');
+    let phase = 'idle', scroller = null, ax = 0, ay = 0, px = 0, py = 0, sx = 0, sy = 0, raf = 0, lastT = 0, swallowAux = false;
+    function canScrollAxis(overflow, size, client) {
+      return size > client + 1 && (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay');
+    }
+    function findScrollable(el) {
+      let cur = el instanceof Element ? el : el?.parentElement;
+      while (cur && cur !== document.documentElement) {
+        const cs = getComputedStyle(cur);
+        if (canScrollAxis(cs.overflowY, cur.scrollHeight, cur.clientHeight) || canScrollAxis(cs.overflowX, cur.scrollWidth, cur.clientWidth)) return cur;
+        cur = cur.parentElement;
+      }
+      return null;
+    }
+    function autoSpeed(d) {
+      const a = Math.abs(d);
+      return a <= DEAD ? 0 : Math.sign(d) * Math.min(MAX_SPD, (a - DEAD) * GAIN);
+    }
+    function stop() {
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      phase = 'idle'; scroller = null;
+      document.documentElement.style.cursor = '';
+      if (anchor) anchor.hidden = true;
+    }
+    function tick(now) {
+      if (phase !== 'auto' || !scroller || !scroller.isConnected) { stop(); return; }
+      const dt = Math.min(MAX_DT, Math.max(0, (now - lastT) / 1000));
+      lastT = now;
+      const vx = autoSpeed(px - ax), vy = autoSpeed(py - ay);
+      if (vx) scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollWidth - scroller.clientWidth, scroller.scrollLeft + vx * dt));
+      if (vy) scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, scroller.scrollTop + vy * dt));
+      raf = requestAnimationFrame(tick);
+    }
+    document.addEventListener('mousedown', (e) => {
+      if (phase === 'auto') {
+        stop();
+        if (e.button === 1) { e.preventDefault(); swallowAux = true; }
+        return;
+      }
+      if (e.button !== 1) return;
+      if (e.target instanceof Element && e.target.closest('a[href]')) return;
+      const sv = findScrollable(e.target);
+      if (!sv) return;
+      e.preventDefault();
+      swallowAux = true;
+      scroller = sv; ax = px = e.clientX; ay = py = e.clientY;
+      sx = sv.scrollLeft; sy = sv.scrollTop;
+      phase = 'pressed';
+    }, true);
+    document.addEventListener('mousemove', (e) => {
+      if (phase === 'idle' || !scroller) return;
+      px = e.clientX; py = e.clientY;
+      if (phase === 'auto') return;
+      if ((e.buttons & 4) === 0) { stop(); return; }
+      const dx = px - ax, dy = py - ay;
+      if (phase === 'pressed') {
+        if (Math.hypot(dx, dy) < DRAG_T) return;
+        phase = 'drag';
+        document.documentElement.style.cursor = 'grabbing';
+      }
+      scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollWidth - scroller.clientWidth, sx - dx));
+      scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, sy - dy));
+    }, true);
+    document.addEventListener('mouseup', (e) => {
+      if (e.button !== 1 || (phase !== 'pressed' && phase !== 'drag')) return;
+      e.preventDefault();
+      if (phase === 'pressed') {
+        phase = 'auto';
+        document.documentElement.style.cursor = 'all-scroll';
+        if (anchor) { anchor.style.left = ax + 'px'; anchor.style.top = ay + 'px'; anchor.hidden = false; }
+        lastT = performance.now();
+        raf = requestAnimationFrame(tick);
+      } else stop();
+    }, true);
+    document.addEventListener('auxclick', (e) => { if (e.button === 1 && swallowAux) { swallowAux = false; e.preventDefault(); } }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && phase !== 'idle') { e.stopImmediatePropagation(); e.preventDefault(); stop(); } }, true);
+    window.addEventListener('blur', stop);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) stop(); });
+  })();
+
+  // -- P-14 (part 3b): hosted API & local agents UI + per-agent context/tokens pills --
+  const HOSTED_PRESETS = {
+    openai: { provider: 'openai', baseUrl: 'https://api.openai.com/v1', ctx: 128000, maxOut: 4096 },
+    anthropic: { provider: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', ctx: 200000, maxOut: 8192 },
+    openrouter: { provider: 'openai', baseUrl: 'https://openrouter.ai/api/v1', ctx: 128000, maxOut: 4096 },
+    ollama: { provider: 'openai', baseUrl: 'http://localhost:11434/v1', ctx: 32768, maxOut: 4096 },
+    lmstudio: { provider: 'openai', baseUrl: 'http://localhost:1234/v1', ctx: 32768, maxOut: 4096 },
+  };
+  let hostedListData = [], editingHosted = null, hostedClearKey = false;
+  function fmtTok(n) {
+    const v = Number(n) || 0;
+    return v >= 1000000 ? (v / 1000000).toFixed(1) + 'M' : v >= 1000 ? (v / 1000).toFixed(v >= 10000 ? 0 : 1) + 'k' : String(v);
+  }
+  function hostedCtxInfo(h) {
+    const c = h && h.context;
+    if (!c || !c.window) return null;
+    const used = Number(c.used) || 0, win = Number(c.window) || 0;
+    const pct = win > 0 ? Math.max(0, Math.min(100, Math.round(used * 100 / win))) : 0;
+    const lvl = pct >= 90 ? 'hot' : pct >= 70 ? 'warn' : '';
+    return { used, win, pct, lvl, short: `${fmtTok(used)}/${fmtTok(win)} · ${pct}%` };
+  }
+  function hostedUsageLine(u) {
+    if (!u) return '';
+    return tr('Tokens: in {0} · out {1} · cached {2} · reqs {3}', fmtTok(u.inputTokens), fmtTok(u.outputTokens), fmtTok(u.cachedInputTokens), u.requests || 0);
+  }
+  function renderHostedPills(list) {
+    const box = $('#hostedPills');
+    if (!box) return;
+    const active = (list || []).filter((h) => h.enabled || (h.state && h.state !== 'stopped'));
+    box.hidden = !active.length;
+    box.replaceChildren();
+    for (const h of active) {
+      const ci = hostedCtxInfo(h);
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'pill hpill ' + (ci ? ci.lvl : '');
+      b.dataset.noI18n = '';
+      b.textContent = ci ? `${h.name}: ${ci.short}` : `${h.name}: ${h.model || h.provider}`;
+      b.title = `${h.name} (${h.model || ''}) · ${h.state || ''}\n${hostedUsageLine(h.usage)}`;
+      b.onclick = () => { if (!state.remote) openHosted(); };
+      box.append(b);
+    }
+  }
+  function renderHostedList() {
+    const box = $('#hostedList');
+    box.replaceChildren();
+    if (!hostedListData.length) {
+      box.innerHTML = `<div class="empty">${esc(tr('No API or local agents yet. Click "Add API agent" to connect OpenAI, Anthropic, OpenRouter, Ollama or LM Studio.'))}</div>`;
+      return;
+    }
+    for (const h of hostedListData) {
+      const card = document.createElement('div'); card.className = 'hcard';
+      const ci = hostedCtxInfo(h);
+      const running = h.state && h.state !== 'stopped';
+      const hd = document.createElement('div'); hd.className = 'hcard-hd';
+      hd.innerHTML = `<b data-no-i18n>${esc(h.name)}</b><span class="tbadge" data-no-i18n>${esc(h.provider)}</span><span class="tbadge" data-no-i18n>${esc(h.model || '—')}</span><span class="tstate">${esc(tr(h.state || 'stopped'))}</span>${ci ? `<span class="tctx ${ci.lvl}" data-no-i18n>${esc(ci.short)}</span>` : ''}${h.hasKey ? `<span class="tbadge">${esc(tr('key saved'))}</span>` : ''}`;
+      const meta = document.createElement('div'); meta.className = 'hcard-meta';
+      meta.textContent = (h.baseUrl || '') + (h.effort ? ` · effort: ${h.effort}` : '') + (h.usage ? ` · ${hostedUsageLine(h.usage)}` : '');
+      card.append(hd, meta);
+      if (h.lastError) {
+        const er = document.createElement('div'); er.className = 'hcard-err'; er.dataset.noI18n = ''; er.textContent = h.lastError;
+        card.append(er);
+      }
+      const acts = document.createElement('div'); acts.className = 'hcard-acts';
+      const tog = document.createElement('button'); tog.type = 'button'; tog.className = running ? 'btn' : 'btn pri';
+      tog.textContent = tr(running ? 'Stop' : 'Start');
+      tog.onclick = async () => {
+        const r = await api(`/api/hosted/${encodeURIComponent(h.name)}/${running ? 'stop' : 'start'}`, {});
+        if (r && r.agents) { hostedListData = r.agents; renderHostedList(); }
+      };
+      const ed = document.createElement('button'); ed.type = 'button'; ed.className = 'btn'; ed.textContent = tr('Edit');
+      ed.onclick = () => editHosted(h);
+      const del = document.createElement('button'); del.type = 'button'; del.className = 'btn dng'; del.textContent = tr('Delete');
+      del.onclick = async () => {
+        if (!confirm(tr('Delete API agent {0}?', h.name))) return;
+        const r = await fetch(BASE + `/api/hosted/${encodeURIComponent(h.name)}`, { method: 'DELETE' });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) { toast(j.error || 'Error'); return; }
+        hostedListData = j.agents || []; renderHostedList();
+      };
+      acts.append(tog, ed, del);
+      card.append(acts);
+      box.append(card);
+    }
+  }
+  function listHosted() {
+    $('#hostedEdit').hidden = true; $('#hostedList').hidden = false; $('#hNew').hidden = false;
+    renderHostedList();
+  }
+  async function loadHosted() {
+    try {
+      const j = await getJson('/api/hosted');
+      hostedListData = j.agents || [];
+      listHosted();
+    } catch (e) {
+      $('#hostedList').innerHTML = `<div class="empty">${esc(e.message)}</div>`;
+    }
+  }
+  function openHosted() {
+    if (state.remote) return;
+    $('#hosted').hidden = false;
+    loadHosted();
+  }
+  function detectHostedPreset(h) {
+    if (!h) return 'custom';
+    const u = (h.baseUrl || '').toLowerCase();
+    for (const [k, v] of Object.entries(HOSTED_PRESETS))
+      if (v.provider === h.provider && u === v.baseUrl.toLowerCase()) return k;
+    return 'custom';
+  }
+  function editHosted(h) {
+    editingHosted = h || null;
+    hostedClearKey = false;
+    $('#hPreset').value = detectHostedPreset(h);
+    $('#hName').value = h ? h.name : '';
+    $('#hName').disabled = !!h;
+    $('#hRole').value = h ? (h.role || '') : '';
+    $('#hProvider').value = h ? (h.provider || 'openai') : 'openai';
+    $('#hBaseUrl').value = h ? (h.baseUrl || '') : 'https://api.openai.com/v1';
+    $('#hKey').value = '';
+    $('#hKey').placeholder = h && h.hasKey ? tr('Saved key (leave blank to keep)') : tr('Optional for local models');
+    $('#hClearKey').hidden = !(h && h.hasKey);
+    $('#hModel').value = h ? (h.model || '') : '';
+    $('#hModels').replaceChildren();
+    $('#hTestOut').textContent = '';
+    $('#hEffort').value = h && h.effort ? h.effort : '';
+    $('#hCtx').value = h ? (h.contextWindow || 32768) : 32768;
+    $('#hMaxOut').value = h ? (h.maxOutputTokens || 4096) : 4096;
+    $('#hMaxSteps').value = h ? (h.maxSteps || 40) : 40;
+    $('#hEnabled').checked = h ? !!h.enabled : true;
+    $('#hDelete').hidden = !h;
+    $('#hostedList').hidden = true; $('#hostedEdit').hidden = false; $('#hNew').hidden = true;
+    (h ? $('#hModel') : $('#hName')).focus();
+  }
+  $('#hPreset').onchange = () => {
+    const pr = HOSTED_PRESETS[$('#hPreset').value];
+    if (!pr) return;
+    $('#hProvider').value = pr.provider;
+    $('#hBaseUrl').value = pr.baseUrl;
+    if (!editingHosted) { $('#hCtx').value = pr.ctx; $('#hMaxOut').value = pr.maxOut; }
+  };
+  $('#hClearKey').onclick = () => {
+    hostedClearKey = true;
+    $('#hKey').value = '';
+    $('#hKey').placeholder = tr('Key will be removed on Save');
+    $('#hClearKey').hidden = true;
+  };
+  $('#hTest').onclick = async () => {
+    const btn = $('#hTest'), out = $('#hTestOut');
+    btn.disabled = true; out.textContent = tr('Testing connection…');
+    const payload = { provider: $('#hProvider').value, baseUrl: $('#hBaseUrl').value.trim() };
+    if (editingHosted) payload.name = editingHosted.name;
+    const rawKey = $('#hKey').value.trim();
+    if (rawKey) payload.key = rawKey;
+    else if (hostedClearKey) payload.key = '';
+    const j = await api('/api/hosted/test', payload);
+    btn.disabled = false;
+    if (!j) { out.textContent = ''; return; }
+    if (!j.ok) { out.textContent = tr('Connection failed: {0}', j.error || ''); return; }
+    const dl = $('#hModels'); dl.replaceChildren();
+    for (const m of (j.models || [])) { const o = document.createElement('option'); o.value = m; dl.append(o); }
+    out.textContent = tr('Connected: {0} models found', (j.models || []).length);
+    if (!$('#hModel').value && j.models && j.models.length) $('#hModel').value = j.models[0];
+  };
+  $('#hSave').onclick = async () => {
+    const name = $('#hName').value.trim().toLowerCase();
+    const model = $('#hModel').value.trim();
+    if (!name) { toast(tr('Name is required')); $('#hName').focus(); return; }
+    if (!model) { toast(tr('Model is required')); $('#hModel').focus(); return; }
+    const payload = {
+      name,
+      role: $('#hRole').value.trim(),
+      provider: $('#hProvider').value,
+      baseUrl: $('#hBaseUrl').value.trim(),
+      model,
+      effort: $('#hEffort').value || null,
+      contextWindow: Number($('#hCtx').value) || 32768,
+      maxOutputTokens: Number($('#hMaxOut').value) || 4096,
+      maxSteps: Number($('#hMaxSteps').value) || 40,
+      enabled: $('#hEnabled').checked,
+    };
+    const rawKey = $('#hKey').value.trim();
+    if (rawKey) payload.key = rawKey;
+    else if (hostedClearKey) payload.key = '';
+    const j = await api('/api/hosted', payload);
+    if (!j || !j.ok) return;
+    hostedListData = j.agents || [];
+    listHosted();
+    toast(tr('API agent saved'));
+  };
+  $('#hDelete').onclick = async () => {
+    if (!editingHosted || !confirm(tr('Delete API agent {0}?', editingHosted.name))) return;
+    const r = await fetch(BASE + `/api/hosted/${encodeURIComponent(editingHosted.name)}`, { method: 'DELETE' });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(j.error || 'Error'); return; }
+    hostedListData = j.agents || [];
+    listHosted();
+  };
+  $('#hCancel').onclick = listHosted;
+  $('#hNew').onclick = () => editHosted(null);
+  $('#openHosted').onclick = openHosted;
+  if ($('#teamHostedBtn')) $('#teamHostedBtn').onclick = () => { $('#team').hidden = true; openHosted(); };
+  $('#hosted [data-close]').onclick = () => { $('#hosted').hidden = true; };
+  $('#hosted').addEventListener('mousedown', (e) => { if (e.target.id === 'hosted') $('#hosted').hidden = true; });
+
   connect(); input.focus();
 })();
 </script>
