@@ -148,11 +148,12 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
             if (ttftMs == 0) ttftMs = Math.Max(1, sw.ElapsedMilliseconds);
         }
 
+        var sawDone = false;
         await foreach (var (_, data) in LlmProviders.ReadSseEventsAsync(stream, ct).ConfigureAwait(false))
         {
             var trimmed = data.Trim();
             if (trimmed.Length == 0) continue;
-            if (trimmed == "[DONE]") break;
+            if (trimmed == "[DONE]") { sawDone = true; break; }
             if (Js.Parse(trimmed) is not JsonObject chunk) continue;
             if (chunk["error"] is JsonObject errObj)
                 throw new LlmException(500, Js.Str(errObj["message"], "OpenAI stream error"));
@@ -210,7 +211,8 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
                     if (dtc["function"] is JsonObject fn)
                     {
                         var nPart = Js.StrOrNull(fn["name"]);
-                        if (!string.IsNullOrEmpty(nPart)) cur.name += nPart;
+                        // Review #16: some OpenAI-compatible servers resend the full name in every delta
+                        if (!string.IsNullOrEmpty(nPart) && nPart != cur.name) cur.name += nPart;
                         var aPart = Js.StrOrNull(fn["arguments"]);
                         if (!string.IsNullOrEmpty(aPart)) cur.args.Append(aPart);
                     }
@@ -224,6 +226,10 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
                 }
             }
         }
+
+        // Review #14: a connection that drops before [DONE] or a finish_reason is not a complete reply
+        if (!sawDone && string.IsNullOrEmpty(stopReason))
+            throw new LlmException(0, "Stream ended early: the connection closed before the reply was complete (no [DONE] or finish_reason)");
 
         var durationMs = Math.Max(1, sw.ElapsedMilliseconds);
         usage.TtftMs = ttftMs;
@@ -251,8 +257,7 @@ public sealed class OpenAiProvider : ILlmProvider, IDisposable
                 var (rawId, name, argsSb, _) = kv.Value;
                 var id = string.IsNullOrEmpty(rawId) ? $"call_{kv.Key}" : rawId;
                 var rawArgs = argsSb.ToString();
-                var parsedArgs = Js.Parse(rawArgs) as JsonObject ?? new JsonObject();
-                reply.ToolCalls.Add(new LlmToolCall { Id = id, Name = name, Args = parsedArgs });
+                reply.ToolCalls.Add(LlmToolCall.FromRawArgs(id, name, rawArgs)); // review #17
                 rawTcs.Add(new JsonObject
                 {
                     ["id"] = id,

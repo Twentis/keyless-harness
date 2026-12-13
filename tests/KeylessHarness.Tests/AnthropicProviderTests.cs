@@ -160,7 +160,7 @@ public class AnthropicProviderTests
         Assert.Equal("toolu_2", reply.ToolCalls[0].Id);
         Assert.Equal("read_file", reply.ToolCalls[0].Name);
         Assert.Equal("src/App.cs", Js.Str(reply.ToolCalls[0].Args["path"]));
-        Assert.Equal(500, reply.Usage.InputTokens);
+        Assert.Equal(800, reply.Usage.InputTokens); // review #15: input_tokens 500 + cache_read 300 = the whole prompt
         Assert.Equal(90, reply.Usage.OutputTokens);
         Assert.Equal(300, reply.Usage.CachedInputTokens);
         var rawArr = Assert.IsType<JsonArray>(reply.Raw);

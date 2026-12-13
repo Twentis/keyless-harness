@@ -138,7 +138,7 @@ public class HostedStreamingTests
         Assert.Equal("tu_9", reply.ToolCalls[0].Id);
         Assert.Equal("list_dir", reply.ToolCalls[0].Name);
         Assert.Equal(".", Js.Str(reply.ToolCalls[0].Args["path"]));
-        Assert.Equal(300, reply.Usage.InputTokens);
+        Assert.Equal(420, reply.Usage.InputTokens); // review #15: input_tokens 300 + cache_read 120
         Assert.Equal(120, reply.Usage.CachedInputTokens);
         Assert.Equal(25, reply.Usage.OutputTokens);
         Assert.True(reply.Usage.TokensPerSec > 0);

@@ -863,24 +863,42 @@ public partial class App
             rt.State = "working";
             ScheduleState();
 
-            foreach (var tc in reply.ToolCalls)
+            for (int ti = 0; ti < reply.ToolCalls.Count; ti++)
             {
+                var tc = reply.ToolCalls[ti];
+                // Review #18: every tool call of this reply needs a tool result, even when the turn ends early; otherwise the
+                // next request is rejected by the API (tool_use / tool_calls without a matching tool result).
+                HostedTurnOutcome EndTurn(HostedTurnOutcome outcome, int from, string why)
+                {
+                    for (int j = from; j < reply.ToolCalls.Count; j++)
+                        rt.Messages.Add(new LlmMsg { Role = "tool", ToolCallId = reply.ToolCalls[j].Id, Text = why, IsError = true });
+                    return outcome;
+                }
+
                 if (ct.IsCancellationRequested || shuttingDown || rt.Slot.StopRequested)
-                    return HostedTurnOutcome.Stopped;
+                    return EndTurn(HostedTurnOutcome.Stopped, ti, "Not run: the turn was stopped.");
 
                 if (steps >= rt.Config.MaxSteps)
                 {
                     rt.Messages.Add(new LlmMsg { Role = "tool", ToolCallId = tc.Id, Text = "Step limit reached.", IsError = true });
                     if (!sentMessage)
                         await SendHostedNotice(rt, $"Stopped at the step limit ({rt.Config.MaxSteps} tool calls).", ct);
-                    return HostedTurnOutcome.Ok;
+                    return EndTurn(HostedTurnOutcome.Ok, ti + 1, "Not run: step limit reached.");
                 }
 
                 // Do not nest wait_for_user_message inside a turn: end the turn so the outer loop listens.
                 if (tc.Name == "wait_for_user_message")
                 {
                     rt.Messages.Add(new LlmMsg { Role = "tool", ToolCallId = tc.Id, Text = "Listening for the next message." });
-                    return HostedTurnOutcome.Ok;
+                    return EndTurn(HostedTurnOutcome.Ok, ti + 1, "Not run: the turn ended to listen for the next message.");
+                }
+
+                // Review #17: arguments the model sent as broken JSON are reported back instead of running the tool with {}.
+                if (!string.IsNullOrEmpty(tc.ArgsError))
+                {
+                    steps++;
+                    rt.Messages.Add(new LlmMsg { Role = "tool", ToolCallId = tc.Id, Text = tc.ArgsError, IsError = true });
+                    continue;
                 }
 
                 steps++;
@@ -905,7 +923,7 @@ public partial class App
 
                 // Stop button pressed: CallTool returns STOP_TEXT and sets StopRequested -> end turn now.
                 if (rt.Slot.StopRequested || text.Contains(STOP_TEXT, StringComparison.Ordinal))
-                    return HostedTurnOutcome.Stopped;
+                    return EndTurn(HostedTurnOutcome.Stopped, ti + 1, "Not run: the turn was stopped.");
             }
         }
 
@@ -989,19 +1007,19 @@ public partial class App
             return false;
 
         if (rt.TurnStarts.Count <= 1)
-            return TrimHostedContextIfNeeded(rt);
+            return TrimHostedContextIfNeeded(rt, effective);
 
         // Compact all turns older than the kept recent tail (always keeping at least the current turn)
         int keepTurns = rt.TurnStarts.Count > HOSTED_KEEP_RECENT_TURNS ? HOSTED_KEEP_RECENT_TURNS : 1;
         int compactTurns = rt.TurnStarts.Count - keepTurns;
-        if (compactTurns <= 0) return TrimHostedContextIfNeeded(rt);
+        if (compactTurns <= 0) return TrimHostedContextIfNeeded(rt, effective);
         int compactUntil = rt.TurnStarts[compactTurns];
         if (compactUntil <= 0 || compactUntil >= rt.Messages.Count)
-            return TrimHostedContextIfNeeded(rt);
+            return TrimHostedContextIfNeeded(rt, effective);
 
         var transcript = BuildCompactionTranscript(rt.Messages, compactUntil);
         if (string.IsNullOrWhiteSpace(transcript))
-            return TrimHostedContextIfNeeded(rt);
+            return TrimHostedContextIfNeeded(rt, effective);
 
         try
         {
@@ -1022,7 +1040,7 @@ public partial class App
             var sumReply = await Task.Run(() => provider.Complete(sumReq, sumCts.Token), sumCts.Token);
             var summary = (sumReply?.Text ?? "").Trim();
             if (summary.Length == 0)
-                return TrimHostedContextIfNeeded(rt);
+                return TrimHostedContextIfNeeded(rt, effective);
 
             if (sumReply.Usage != null)
             {
@@ -1059,14 +1077,17 @@ public partial class App
         }
         catch
         {
-            return TrimHostedContextIfNeeded(rt);
+            return TrimHostedContextIfNeeded(rt, effective);
         }
     }
 
-    internal bool TrimHostedContextIfNeeded(HostedRuntime rt)
+    /// <param name="effectiveTokens">Review #13: the estimate that triggered compaction, so the fallback still trims when the
+    /// provider has not reported input tokens yet (first step after a start, after a trim, or providers without usage).</param>
+    internal bool TrimHostedContextIfNeeded(HostedRuntime rt, long effectiveTokens = 0)
     {
         var win = rt.Config.ContextWindow;
-        if (win <= 0 || rt.LastInputTokens < (long)Math.Ceiling(win * HOSTED_TRIM_RATIO))
+        var used = Math.Max(rt.LastInputTokens, effectiveTokens);
+        if (win <= 0 || used < (long)Math.Ceiling(win * HOSTED_TRIM_RATIO))
             return false;
 
         bool changed = false;
@@ -1105,7 +1126,7 @@ public partial class App
 
         if (changed)
         {
-            var prev = rt.LastInputTokens;
+            var prev = used;
             // Reset until the next reply reports the fresh exact input token count, so we don't double-trim on the same step.
             rt.LastInputTokens = 0;
             Sys("info", $"[{rt.Config.Name}] Context trimmed ({prev} / {win} tokens): dropped oldest turns and shortened older tool outputs.");

@@ -13,6 +13,20 @@ public sealed class LlmToolCall
     public string Id = "";
     public string Name = "";
     public JsonObject Args = new();
+    /// <summary>Review #17: set when the model sent arguments that are not a JSON object; the tool is not run.</summary>
+    public string ArgsError;
+
+    /// <summary>Parses streamed tool arguments: empty -> {}, an object -> it, anything else -> ArgsError.</summary>
+    public static LlmToolCall FromRawArgs(string id, string name, string rawArgs)
+    {
+        var tc = new LlmToolCall { Id = id ?? "", Name = name ?? "" };
+        var raw = (rawArgs ?? "").Trim();
+        if (raw.Length == 0) return tc;
+        if (KeylessHarness.Core.Js.Parse(raw) is JsonObject o) { tc.Args = o; return tc; }
+        var shown = raw.Length > 300 ? raw[..300] + "..." : raw;
+        tc.ArgsError = $"Tool \"{tc.Name}\" was not run: its arguments are not a valid JSON object (the reply may have been cut off). Call it again with complete JSON arguments. Received: {shown}";
+        return tc;
+    }
 }
 
 public sealed class LlmImage

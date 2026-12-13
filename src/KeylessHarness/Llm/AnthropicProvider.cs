@@ -119,20 +119,23 @@ public sealed class AnthropicProvider : ILlmProvider, IDisposable
             if (ttftMs == 0) ttftMs = Math.Max(1, sw.ElapsedMilliseconds);
         }
 
+        var sawStop = false;
         await foreach (var (evName, data) in LlmProviders.ReadSseEventsAsync(stream, ct).ConfigureAwait(false))
         {
             var trimmed = data.Trim();
             if (trimmed.Length == 0 || trimmed == "[DONE]") continue;
             if (Js.Parse(trimmed) is not JsonObject ev) continue;
             var type = Js.Str(ev["type"], evName);
+            if (type == "message_stop") sawStop = true;
 
             switch (type)
             {
                 case "message_start":
                     if (ev["message"] is JsonObject mStart && mStart["usage"] is JsonObject mu)
                     {
-                        var inp = (long)Js.NumOr(mu["input_tokens"], 0);
+                        // Review #15: Anthropic input_tokens excludes cache reads/writes; keep InputTokens = the whole prompt
                         var cached = (long)Js.NumOr(mu["cache_read_input_tokens"], 0);
+                        var inp = (long)Js.NumOr(mu["input_tokens"], 0) + cached + (long)Js.NumOr(mu["cache_creation_input_tokens"], 0);
                         var outp = (long)Js.NumOr(mu["output_tokens"], 0);
                         if (inp > 0) usage.InputTokens = inp;
                         if (cached > 0) usage.CachedInputTokens = cached;
@@ -230,6 +233,10 @@ public sealed class AnthropicProvider : ILlmProvider, IDisposable
             }
         }
 
+        // Review #14: a connection that drops before message_stop / a stop_reason is not a complete reply
+        if (!sawStop && string.IsNullOrEmpty(stopReason))
+            throw new LlmException(0, "Stream ended early: the connection closed before the reply was complete (no message_stop or stop_reason)");
+
         var durationMs = Math.Max(1, sw.ElapsedMilliseconds);
         usage.TtftMs = ttftMs;
         usage.DurationMs = durationMs;
@@ -259,8 +266,9 @@ public sealed class AnthropicProvider : ILlmProvider, IDisposable
             }
             else if (b.Type == "tool_use")
             {
-                var parsedInput = Js.Parse(b.InputJson.ToString()) as JsonObject ?? new JsonObject();
-                reply.ToolCalls.Add(new LlmToolCall { Id = b.Id, Name = b.Name, Args = parsedInput });
+                var call = LlmToolCall.FromRawArgs(b.Id, b.Name, b.InputJson.ToString()); // review #17
+                var parsedInput = call.Args;
+                reply.ToolCalls.Add(call);
                 rawContent.Add(new JsonObject
                 {
                     ["type"] = "tool_use",
@@ -509,7 +517,7 @@ public sealed class AnthropicProvider : ILlmProvider, IDisposable
         {
             reply.Usage = new LlmUsage
             {
-                InputTokens = (long)Js.NumOr(u["input_tokens"], 0),
+                InputTokens = (long)Js.NumOr(u["input_tokens"], 0) + (long)Js.NumOr(u["cache_read_input_tokens"], 0) + (long)Js.NumOr(u["cache_creation_input_tokens"], 0), // review #15
                 OutputTokens = (long)Js.NumOr(u["output_tokens"], 0),
                 CachedInputTokens = (long)Js.NumOr(u["cache_read_input_tokens"], 0),
             };
