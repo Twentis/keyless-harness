@@ -60,9 +60,15 @@ public class TelemetryTests
         Assert.True(turns.Count >= 2);
         Assert.NotEmpty(io["topHeavy"] as JsonArray);
 
-        var hud = HostedPanelHelpers.FormatTelemetryHud(tel);
-        Assert.NotEmpty(hud);
-        Assert.Contains("Think", hud);
+        var was = Loc.Lang;
+        Loc.Lang = "en"; // the HUD goes through the dictionary now; the machine language must not decide this test
+        try
+        {
+            var hud = HostedPanelHelpers.FormatTelemetryHud(tel);
+            Assert.NotEmpty(hud);
+            Assert.Contains("Think", hud);
+        }
+        finally { Loc.Lang = was; }
     }
 
     [Fact]

@@ -48,6 +48,65 @@ public class LocalizationGapsTests
             Assert.DoesNotContain("</", Loc.Json); // it sits inside a script tag
         });
 
+    // ── P-40/P-41 telemetry HUD and Turn Inspector (#49 P3) ──
+
+    static readonly string[] TelemetryKeys =
+    {
+        "{0} active", "Think {0}s \u00b7 Tools {1}s", "{0} calls", "Cache {0}%", "think {0}ms ->",
+        "Think / Tool:", "Rate:", "{0}/10s, {1}/60s (in-flight {2})", "Cache Hit:", "Tokens:",
+        "{0} cached / {1} uncached / {2} out", "Cost:", "MCP I/O:",
+        "tools/list {0} B (Code Mode saves {1} B)", "instructions {0} B", "{0} calls ({1} B)",
+    };
+
+    [Fact]
+    public void Telemetry_hud_and_inspector_strings_are_in_ru_json_with_their_placeholders()
+    {
+        var ru = Ru();
+        foreach (var key in TelemetryKeys)
+        {
+            Assert.True(ru.ContainsKey(key), key);
+            var v = ru[key]!.GetValue<string>();
+            Assert.NotEqual(key, v);
+            for (var i = 0; i < 3; i++)
+                Assert.Equal(key.Contains("{" + i + "}"), v.Contains("{" + i + "}"));
+        }
+    }
+
+    [Fact]
+    public void The_desktop_telemetry_hud_follows_the_language()
+    {
+        var tel = new JsonObject
+        {
+            ["timing"] = new JsonObject { ["inFlight"] = 2, ["modelThinkTimeMs"] = 1500, ["toolTimeMs"] = 2500 },
+            ["usage"] = new JsonObject { ["cacheHitPct"] = 40 },
+        };
+        InLang("en", () => Assert.StartsWith("2 active \u00b7 Think ", HostedPanelHelpers.FormatTelemetryHud(tel)));
+        InLang("ru", () =>
+        {
+            var hud = HostedPanelHelpers.FormatTelemetryHud(tel);
+            Assert.StartsWith(RuValue("{0} active").Replace("{0}", "2"), hud);
+            Assert.EndsWith(RuValue("Cache {0}%").Replace("{0}", "40"), hud);
+            Assert.DoesNotContain("active", hud);
+            Assert.DoesNotContain("Cache", hud);
+        });
+    }
+
+    [Fact]
+    public void The_telemetry_texts_go_through_the_dictionary_on_both_screens()
+    {
+        var web = Src("Web/ui.html");
+        foreach (var key in new[] { "Think / Tool:", "Rate:", "Cache Hit:", "Tokens:", "Cost:", "MCP I/O:", "{0} active", "{0} cached / {1} uncached / {2} out", "think {0}ms ->" })
+            Assert.Contains("tr('" + key + "'", web);
+        Assert.DoesNotContain("<b>Rate:</b>", web);
+        Assert.DoesNotContain("<b>Cache Hit:</b>", web);
+        Assert.DoesNotContain("`${tm.inFlight} active`", web);
+        Assert.Contains("Loc.F(\"think {0}ms ->\"", Desk("Panels.cs"));
+        var helpers = Desk("HostedPanelHelpers.cs");
+        Assert.Contains("Loc.F(\"{0} active\"", helpers);
+        Assert.Contains("Loc.F(\"Cache {0}%\"", helpers);
+        Assert.DoesNotContain("$\"Cache {", helpers);
+    }
+
     // ── ru.json ──
 
     [Fact]

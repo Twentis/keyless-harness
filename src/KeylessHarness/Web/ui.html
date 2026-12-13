@@ -1115,25 +1115,25 @@ select option{background:var(--panel);color:var(--text)}
     if (!tel || !pill || !txt) return;
     const tm = tel.timing || {}, us = tel.usage || {}, io = tel.io || {};
     const parts = [];
-    if (tm.inFlight > 0) parts.push(`${tm.inFlight} active`);
-    if (tm.modelThinkTimeMs > 0 || tm.toolTimeMs > 0) parts.push(`Think ${(tm.modelThinkTimeMs / 1000).toFixed(1)}s \u00b7 Tools ${(tm.toolTimeMs / 1000).toFixed(1)}s`);
-    else if (io.callsCount > 0) parts.push(`${io.callsCount} calls`);
+    if (tm.inFlight > 0) parts.push(tr('{0} active', tm.inFlight));
+    if (tm.modelThinkTimeMs > 0 || tm.toolTimeMs > 0) parts.push(tr('Think {0}s \u00b7 Tools {1}s', (tm.modelThinkTimeMs / 1000).toFixed(1), (tm.toolTimeMs / 1000).toFixed(1)));
+    else if (io.callsCount > 0) parts.push(tr('{0} calls', io.callsCount));
     if (tm.rate60s > 0) parts.push(`${tm.rate60s}/m`);
-    if (us.cacheHitPct > 0) parts.push(`Cache ${us.cacheHitPct}%`);
+    if (us.cacheHitPct > 0) parts.push(tr('Cache {0}%', us.cacheHitPct));
     if (us.estimatedCostUsd >= 0.0005) parts.push('$' + Number(us.estimatedCostUsd).toFixed(3));
     txt.textContent = parts.join(' \u00b7 ');
     pill.hidden = parts.length === 0;
     const kv = $('#telKv'), tl = $('#telTurns');
     if (kv) {
       kv.innerHTML =
-        `<div><b>Think / Tool:</b> ${(Number(tm.modelThinkTimeMs || 0) / 1000).toFixed(2)} s / ${(Number(tm.toolTimeMs || 0) / 1000).toFixed(2)} s \u00b7 <b>Rate:</b> ${tm.rate10s || 0}/10s, ${tm.rate60s || 0}/60s (in-flight ${tm.inFlight || 0})</div>` +
-        `<div><b>Cache Hit:</b> ${us.cacheHitPct || 0}% \u00b7 <b>Tokens:</b> ${Number(us.cachedTokens || 0).toLocaleString()} cached / ${Number(us.uncachedTokens || 0).toLocaleString()} uncached / ${Number(us.outputTokens || 0).toLocaleString()} out \u00b7 <b>Cost:</b> $${Number(us.estimatedCostUsd || 0).toFixed(4)}</div>` +
-        `<div><b>MCP I/O:</b> tools/list ${Number(io.toolsListBytes || 0).toLocaleString()} B (Code Mode saves ${Number(io.savedByCodeModeBytes || 0).toLocaleString()} B) \u00b7 instructions ${Number(io.instructionsBytes || 0).toLocaleString()} B \u00b7 ${io.callsCount || 0} calls (${Number(io.totalCallBytes || 0).toLocaleString()} B)</div>`;
+        `<div><b>${esc(tr('Think / Tool:'))}</b> ${(Number(tm.modelThinkTimeMs || 0) / 1000).toFixed(2)} s / ${(Number(tm.toolTimeMs || 0) / 1000).toFixed(2)} s \u00b7 <b>${esc(tr('Rate:'))}</b> ${esc(tr('{0}/10s, {1}/60s (in-flight {2})', tm.rate10s || 0, tm.rate60s || 0, tm.inFlight || 0))}</div>` +
+        `<div><b>${esc(tr('Cache Hit:'))}</b> ${us.cacheHitPct || 0}% \u00b7 <b>${esc(tr('Tokens:'))}</b> ${esc(tr('{0} cached / {1} uncached / {2} out', Number(us.cachedTokens || 0).toLocaleString(), Number(us.uncachedTokens || 0).toLocaleString(), Number(us.outputTokens || 0).toLocaleString()))} \u00b7 <b>${esc(tr('Cost:'))}</b> $${Number(us.estimatedCostUsd || 0).toFixed(4)}</div>` +
+        `<div><b>${esc(tr('MCP I/O:'))}</b> ${esc(tr('tools/list {0} B (Code Mode saves {1} B)', Number(io.toolsListBytes || 0).toLocaleString(), Number(io.savedByCodeModeBytes || 0).toLocaleString()))} \u00b7 ${esc(tr('instructions {0} B', Number(io.instructionsBytes || 0).toLocaleString()))} \u00b7 ${esc(tr('{0} calls ({1} B)', io.callsCount || 0, Number(io.totalCallBytes || 0).toLocaleString()))}</div>`;
     }
     if (tl) {
       const turns = (tel.turns || []).slice(-20).reverse();
       tl.innerHTML = turns.length
-        ? turns.map((e) => `<div style="${e.isError ? 'color:var(--bad)' : ''}">#${e.seq} ${e.thinkBeforeMs ? 'think ' + e.thinkBeforeMs + 'ms -> ' : ''}${esc(e.tool)} \u00b7 ${e.durationMs}ms \u00b7 ${e.reqBytes}B/${e.resBytes}B</div>`).join('')
+        ? turns.map((e) => `<div style="${e.isError ? 'color:var(--bad)' : ''}">#${e.seq} ${e.thinkBeforeMs ? esc(tr('think {0}ms ->', e.thinkBeforeMs)) + ' ' : ''}${esc(e.tool)} \u00b7 ${e.durationMs}ms \u00b7 ${e.reqBytes}B/${e.resBytes}B</div>`).join('')
         : `<div class="hint">${esc(tr('No tool steps recorded yet.'))}</div>`;
     }
   }

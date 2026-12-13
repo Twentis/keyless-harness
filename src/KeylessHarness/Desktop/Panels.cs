@@ -1174,7 +1174,7 @@ public static class Panels
             {
                 var err = Js.Truthy(step["isError"]) ? " [ERR]" : "";
                 var th = (long)Js.NumOr(step["thinkBeforeMs"], 0);
-                var thTxt = th > 0 ? $"think {th}ms -> " : "";
+                var thTxt = th > 0 ? Loc.F("think {0}ms ->", th) + " " : "";
                 tList.Children.Add(Raw($"#{Js.Num(step["seq"]):0} {thTxt}{Js.Str(step["tool"])}{err} · {Js.Num(step["durationMs"]):0}ms · in {Js.Num(step["reqBytes"]):N0}B / out {Js.Num(step["resBytes"]):N0}B", 11.5, Js.Truthy(step["isError"]) ? Red : Text2));
             }
             body.Children.Add(Card(tList, Surface, Edge, 10, 8));

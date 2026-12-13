@@ -138,11 +138,11 @@ public static class HostedPanelHelpers
         var cachePct = Js.NumOr(usage?["cacheHitPct"], 0);
         var cost = Js.NumOr(usage?["estimatedCostUsd"], 0);
         var calls = (int)Js.NumOr(io?["callsCount"], 0);
-        if (inFl > 0) parts.Add($"{inFl} active");
-        if (thinkMs > 0 || toolMs > 0) parts.Add($"Think {thinkMs / 1000.0:0.0}s · Tools {toolMs / 1000.0:0.0}s");
-        else if (calls > 0) parts.Add($"{calls} calls");
+        if (inFl > 0) parts.Add(Loc.F("{0} active", inFl));
+        if (thinkMs > 0 || toolMs > 0) parts.Add(Loc.F("Think {0}s · Tools {1}s", $"{thinkMs / 1000.0:0.0}", $"{toolMs / 1000.0:0.0}"));
+        else if (calls > 0) parts.Add(Loc.F("{0} calls", calls));
         if (rate60 > 0) parts.Add($"{rate60}/m");
-        if (cachePct > 0) parts.Add($"Cache {cachePct:0.#}%");
+        if (cachePct > 0) parts.Add(Loc.F("Cache {0}%", $"{cachePct:0.#}"));
         if (cost >= 0.0005) parts.Add($"${cost:0.###}");
         return string.Join(" · ", parts);
     }
