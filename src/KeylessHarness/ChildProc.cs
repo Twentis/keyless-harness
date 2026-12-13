@@ -79,7 +79,14 @@ public sealed class ChildProc
         var outT = capture ? Pump(p.StandardOutput, false) : Task.CompletedTask;
         var errT = capture ? Pump(p.StandardError, true) : Task.CompletedTask;
         c.Exited = Task.Run(async () => { await p.WaitForExitAsync().ConfigureAwait(false); return SafeCode(p); });
-        c.Closed = Task.Run(async () => { await Task.WhenAll(outT, errT, c.Exited).ConfigureAwait(false); return SafeCode(p); });
+        var closedTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        c.Closed = closedTcs.Task;
+        _ = Task.Run(async () =>
+        {
+            await Task.WhenAll(outT, errT, c.Exited).ConfigureAwait(false);
+            var code = SafeCode(p);
+            loop.Post(() => closedTcs.TrySetResult(code));
+        });
         return c;
     }
 
