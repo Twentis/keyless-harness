@@ -117,7 +117,7 @@ public partial class App
         var msgs = inbox.ToList(); inbox.Clear();
         BindAgentChat(msgs);
         var pending = unanswered != null && !unanswered.Replied ? unanswered.Msgs : new List<InMsg>();
-        unanswered = new Unanswered { Msgs = pending.Concat(msgs).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = 0, Replied = false };
+        unanswered = new Unanswered { Msgs = pending.Concat(msgs).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = 0, Replied = false, Seen = true }; // they arrived inside the result of a working call
         UpdatePrompt();
         // data, not prose: messages that arrived while this call was running
         return "\n\n[keyless] " + Js.Stringify(new JsonObject { ["new_messages"] = MsgsJson(msgs) });
@@ -170,6 +170,7 @@ public partial class App
 
     void NoteToolCall(string name)
     {
+        if (unanswered != null && name != "wait_for_user_message") unanswered.Seen = true; // any other call: the reply that carried them got through
         if (name == "send_message" || name == "ask_user" || name == "team_message") { if (unanswered != null) unanswered.Replied = true; return; }
         if (NEUTRAL_TOOLS.Contains(name)) return;
         lastWork = Js.Now();
@@ -177,6 +178,9 @@ public partial class App
     }
     bool ResumeStale() => unanswered != null && !unanswered.Replied && Js.Now() - Math.Max(unanswered.At, lastWork) >= RESUME_AFTER_MS;
     bool ResumeDue() => ResumeStale() && unanswered.Prompts < RESUME_MAX;
+    /// <summary>The agent got messages but listens again without any other call in between: the reply that carried them most
+    /// likely never reached it (the platform cut the call and keyless did not notice). They are handed over again, once.</summary>
+    bool LostDelivery() => unanswered != null && !unanswered.Replied && !unanswered.Seen && !unanswered.Redelivered;
 
     void BindAgentChat(IEnumerable<InMsg> msgs)
     {
@@ -186,17 +190,18 @@ public partial class App
         if (chats.Any(c => c.Id == chosen.ChatId)) Cur.ActiveChatId = chosen.ChatId;
     }
 
-    ToolResult ResumeReply()
+    ToolResult ResumeReply(bool lost = false)
     {
         if (!string.IsNullOrEmpty(unanswered.ChatId) && chats.Any(c => c.Id == unanswered.ChatId)) Cur.ActiveChatId = unanswered.ChatId;
-        unanswered.Prompts++;
+        if (lost) unanswered.Redelivered = true; else unanswered.Prompts++;
         unanswered.At = Js.Now();
         SetAgentState("working");
-        Sys("warn", $"The agent came back without answering your request (its run was probably interrupted on the agent platform's side) — handing the request over again ({unanswered.Prompts}/{RESUME_MAX})");
+        if (lost) Sys("warn", "The agent is listening again without having seen the last messages (the agent platform probably cut that call) � handing them over again");
+        else Sys("warn", $"The agent came back without answering your request (its run was probably interrupted on the agent platform's side) — handing the request over again ({unanswered.Prompts}/{RESUME_MAX})");
         return new ToolResult(Js.Stringify(new JsonObject
         {
             ["status"] = "unanswered",
-            ["note"] = "These messages from the keyless window have no send_message reply yet; an earlier run probably ended with an error on the agent platform's side (e.g. \"Max retries reached\" or 500). Work already done is still on disk; job_status lists background jobs.",
+            ["note"] = lost ? "These messages were already handed over, but that reply most likely did not reach you (the call was cut on the agent platform's side). Answer them with send_message." : "These messages from the keyless window have no send_message reply yet; an earlier run probably ended with an error on the agent platform's side (e.g. \"Max retries reached\" or 500). Work already done is still on disk; job_status lists background jobs.",
             ["messages"] = MsgsJson(unanswered.Msgs),
         }));
     }

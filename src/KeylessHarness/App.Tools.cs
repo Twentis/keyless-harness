@@ -122,6 +122,7 @@ public partial class App
                 if (!inbox.Any(m => !m.Reset && m.ChatId == Cur.ActiveChatId)) Cur.ActiveChatId = null;
             }
             if (inbox.Count == 0 && ResumeDue()) return ResumeReply();
+            if (inbox.Count == 0 && LostDelivery()) return ResumeReply(lost: true);
         }
         var msgs = await WaitForMessages(secs * 1000, ctx.Signal);
         if (ctx.Signal.IsCancellationRequested)
@@ -159,7 +160,7 @@ public partial class App
         BindAgentChat(real);
         // Still unanswered from an interrupted run: show them again together with the new messages
         var pending = unanswered != null && (fromAsk || !unanswered.Replied) ? unanswered.Msgs : new List<InMsg>(); // a question to the user is not the answer
-        var earlier = !fromAsk && ResumeStale() ? pending : new List<InMsg>();
+        var earlier = !fromAsk && (ResumeStale() || LostDelivery()) ? pending : new List<InMsg>();
         unanswered = new Unanswered { Msgs = pending.Concat(real).TakeLast(10).ToList(), ChatId = Cur.ActiveChatId ?? curChat, At = Js.Now(), Prompts = 0, Replied = false };
         var res = new JsonObject { ["status"] = "messages", ["source"] = "keyless window" };
         if (events.Count > 0) res["events"] = events;

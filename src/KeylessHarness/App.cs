@@ -253,6 +253,7 @@ public partial class App
     public sealed class Unanswered
     {
         public List<InMsg> Msgs; public string ChatId; public long At; public int Prompts; public bool Replied;
+        public bool Seen, Redelivered; // Seen: the agent made another call after getting them; Redelivered: handed over again once after a lost reply
     }
 
     // Per-agent state lives in AgentSlot (App.Team.cs): every connected agent has its own queue, wait call and session.

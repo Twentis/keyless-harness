@@ -106,4 +106,30 @@ public class WaitTimeoutTests
         Assert.Contains("[keyless] Connected", text);
         Assert.DoesNotContain("Waiting in the keyless window", text);
     }
+
+    [Fact]
+    public void Messages_from_a_cut_wait_come_again_once_when_the_agent_listens_again()
+    {
+        using var app = new TestApp("--wait", "30");
+        Call(app, "list_dir", new JsonObject());
+        T.Run(async () => app.PushUserMessage("lost one"));
+        Assert.Contains("lost one", Text(Call(app, "wait_for_user_message", new JsonObject { ["timeout_seconds"] = 5 })));
+        // the platform cut that call: the agent never saw the reply and simply listens again
+        var again = Text(Call(app, "wait_for_user_message", new JsonObject { ["timeout_seconds"] = 5 }));
+        Assert.Contains("lost one", again);
+        Assert.Contains("unanswered", again);
+        // only once: after that it is plain silence
+        Assert.StartsWith(App.NO_MESSAGES, Text(Call(app, "wait_for_user_message", new JsonObject { ["timeout_seconds"] = 5 })));
+    }
+
+    [Fact]
+    public void Messages_the_agent_acted_on_are_not_handed_over_again()
+    {
+        using var app = new TestApp("--wait", "30");
+        Call(app, "list_dir", new JsonObject());
+        T.Run(async () => app.PushUserMessage("seen one"));
+        Assert.Contains("seen one", Text(Call(app, "wait_for_user_message", new JsonObject { ["timeout_seconds"] = 5 })));
+        Call(app, "list_dir", new JsonObject());
+        Assert.StartsWith(App.NO_MESSAGES, Text(Call(app, "wait_for_user_message", new JsonObject { ["timeout_seconds"] = 5 })));
+    }
 }
