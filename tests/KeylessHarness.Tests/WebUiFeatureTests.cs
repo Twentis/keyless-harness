@@ -218,7 +218,7 @@ public class WebUiFeatureTests
     }
 
     [Fact]
-    public void P15_web_middle_mouse_scrolling_supports_hold_drag_and_click_auto_scroll()
+    public void P15_B27_web_middle_mouse_scrolling_is_browser_style_auto_scroll()
     {
         var ui = Ui();
         Assert.Contains("function initMiddleScroll()", ui);
@@ -228,6 +228,10 @@ public class WebUiFeatureTests
         Assert.Contains("phase = 'drag'", ui);
         Assert.Contains("phase = 'auto'", ui);
         Assert.Contains("requestAnimationFrame(tick)", ui);
+        Assert.Contains("start(sv); // B27", ui);                                   // auto-scroll and the anchor start at the press
+        Assert.Contains("if (phase === 'idle' || !scroller || !scroller.isConnected)", ui); // the timer also runs while the button is held
+        Assert.DoesNotContain("sx - dx", ui);                                          // no pan: the content is not dragged with the pointer
+        Assert.DoesNotContain("'grabbing'", ui);
         Assert.Contains("auxclick", ui);
         Assert.Contains("e.stopImmediatePropagation()", ui);
     }

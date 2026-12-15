@@ -1,13 +1,15 @@
 using System.Text.RegularExpressions;
 using Avalonia.Controls;
+using Avalonia.Input;
 using KeylessHarness.Desktop;
 using Xunit;
 
 namespace KeylessHarness.Tests;
 
 /// <summary>
-/// P-15 in the Desktop window: middle-mouse scrolling. Holding the wheel button and dragging pans the scroller under the pointer;
-/// a short wheel click switches auto-scroll on from that point (the farther the pointer, the faster) until any click, Esc, focus loss or closing.
+/// P-15 / B27 in the Desktop window: middle-mouse scrolling as in a browser. Pressing the wheel button over a scroller puts an anchor there and the content
+/// scrolls away from it, faster the farther the pointer is; the content is never dragged along with the pointer. Holding the button and letting go ends it;
+/// a short wheel click leaves it on until any click, Esc, focus loss or closing.
 /// The window needs the Avalonia platform and cannot be built here, so the rules are checked on the plain-number state machine (MiddleScrollMachine, MiddleScrollMath)
 /// and the wiring is read from the sources.
 /// </summary>
@@ -16,13 +18,22 @@ public class MiddleScrollTests
     static string Src(string rel) => File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/" + rel));
     static ScrollMetrics M(double extentW, double extentH, double viewW, double viewH, bool canX = true, bool canY = true) => new(extentW, extentH, viewW, viewH, canX, canY);
 
-    /// <summary>Auto-scroll switched on by a wheel click at (100, 100); the pointer is now at (px, py).</summary>
+    /// <summary>Auto-scroll left on by a wheel click at (100, 100); the pointer is now at (px, py).</summary>
     static MiddleScrollMachine Auto(double px, double py)
     {
         var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 0, 0);
+        m.Press(true, 100, 100);
         Assert.Equal(MiddleScrollPhase.AutoScrolling, m.Release(true));
-        m.Move(px, py, 1000, 1000, out _, out _);
+        m.Move(px, py);
+        return m;
+    }
+
+    /// <summary>The wheel button held at (100, 100) and the pointer moved to (px, py) without letting go.</summary>
+    static MiddleScrollMachine Held(double px, double py)
+    {
+        var m = new MiddleScrollMachine();
+        m.Press(true, 100, 100);
+        m.Move(px, py);
         return m;
     }
 
@@ -35,6 +46,8 @@ public class MiddleScrollTests
         Assert.True(m.Overflows);
         Assert.Equal(600, m.MaxY);
         Assert.Equal(0, m.MaxX);
+        Assert.True(m.ScrollsY);
+        Assert.False(m.ScrollsX);
     }
 
     [Fact]
@@ -44,6 +57,8 @@ public class MiddleScrollTests
         Assert.True(m.Overflows);
         Assert.Equal(600, m.MaxX);
         Assert.Equal(0, m.MaxY);
+        Assert.True(m.ScrollsX);
+        Assert.False(m.ScrollsY);
     }
 
     [Fact]
@@ -114,6 +129,14 @@ public class MiddleScrollTests
         Assert.Null(MiddleScroll.FindScroller(new ScrollViewer())); // it exists but has nothing to scroll
     }
 
+    [Fact]
+    public void The_cursor_shows_the_axes_that_scroll()
+    {
+        Assert.Equal(StandardCursorType.SizeNorthSouth, MiddleScroll.CursorFor(M(300, 1000, 300, 400))); // a vertical list
+        Assert.Equal(StandardCursorType.SizeWestEast, MiddleScroll.CursorFor(M(900, 200, 300, 200)));    // a wide code block
+        Assert.Equal(StandardCursorType.SizeAll, MiddleScroll.CursorFor(M(900, 900, 300, 300)));         // both
+    }
+
     // ── the numbers ──
 
     [Theory]
@@ -152,106 +175,104 @@ public class MiddleScrollTests
         Assert.Equal(0, MiddleScrollMath.Clamp(5, double.NaN));
     }
 
-    // ── hold and drag (pan) ──
+    // ── press and hold (B27: auto-scroll from the anchor, not a pan) ──
 
     [Fact]
     public void Other_buttons_do_not_start_anything()
     {
         var m = new MiddleScrollMachine();
-        Assert.Equal(MiddleScrollPress.Ignored, m.Press(false, 10, 10, 0, 0));
+        Assert.Equal(MiddleScrollPress.Ignored, m.Press(false, 10, 10));
         Assert.Equal(MiddleScrollPhase.Idle, m.Phase);
+        Assert.False(m.Running);
         Assert.Equal(MiddleScrollPhase.Idle, m.Release(false));
-        Assert.False(m.Move(50, 50, 100, 100, out _, out _));
+        Assert.False(m.Move(50, 50));
+        Assert.False(m.Tick(0.05, 10, 10, 1000, 1000, out _, out _));
     }
 
     [Fact]
-    public void The_wheel_button_going_down_remembers_where()
+    public void The_wheel_button_going_down_puts_the_anchor_there_and_starts_at_once()
     {
         var m = new MiddleScrollMachine();
-        Assert.Equal(MiddleScrollPress.Started, m.Press(true, 120, 80, 0, 300));
+        Assert.Equal(MiddleScrollPress.Started, m.Press(true, 120, 80));
         Assert.Equal(MiddleScrollPhase.Pressed, m.Phase);
+        Assert.True(m.Running);
         Assert.Equal(120, m.AnchorX);
         Assert.Equal(80, m.AnchorY);
     }
 
     [Fact]
-    public void A_small_move_is_still_a_press()
+    public void A_small_move_is_still_a_press_and_nothing_moves_yet()
     {
         var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 0, 300);
-        Assert.False(m.Move(103, 104, 0, 1000, out var x, out var y)); // 5 px: under the threshold
+        m.Press(true, 100, 100);
+        Assert.False(m.Move(103, 104)); // 5 px: under the threshold
         Assert.Equal(MiddleScrollPhase.Pressed, m.Phase);
-        Assert.Equal(0, x);
-        Assert.Equal(300, y); // nothing to set
+        Assert.False(m.Tick(0.05, 0, 300, 0, 1000, out _, out var y)); // inside the dead zone
+        Assert.Equal(300, y);
     }
 
     [Fact]
-    public void Moving_past_the_threshold_starts_a_pan_and_the_content_follows_the_pointer()
+    public void Moving_away_with_the_button_held_scrolls_from_the_anchor_like_a_browser()
     {
-        var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 200, 300);
-        Assert.True(m.Move(100, 150, 500, 1000, out var x, out var y)); // pointer 50 down: the content goes 50 down, so the offset shrinks
-        Assert.Equal(MiddleScrollPhase.Dragging, m.Phase);
+        var m = Held(100, 100 + MiddleScrollMath.DeadZone + 50); // 50 below the dead zone
+        Assert.Equal(MiddleScrollPhase.Holding, m.Phase);
+        Assert.True(m.Tick(0.05, 200, 300, 500, 1000, out var x, out var y));
         Assert.Equal(200, x);
-        Assert.Equal(250, y);
-        Assert.True(m.Move(100, 50, 500, 1000, out _, out y)); // 50 up from the anchor
-        Assert.Equal(350, y);
-        Assert.True(m.Move(130, 50, 500, 1000, out x, out _)); // 30 right: the content goes right
-        Assert.Equal(170, x);
+        Assert.Equal(300 + 50 * MiddleScrollMath.Gain * 0.05, y, 6); // the content goes down (the offset grows): it runs, it is not dragged
+        m.Tick(0.05, 200, y, 500, 1000, out _, out var y2);
+        Assert.True(y2 > y); // and it keeps going while the pointer stays put
     }
 
     [Fact]
-    public void The_pan_does_not_jump_when_the_threshold_is_crossed()
+    public void Holding_above_the_anchor_scrolls_up()
     {
-        var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 0, 300);
-        Assert.True(m.Move(100, 110, 0, 1000, out _, out var y)); // just past 6 px
-        Assert.Equal(290, y); // the content stays under the pointer: 10 px, not 4
+        var m = Held(100, 100 - MiddleScrollMath.DeadZone - 50);
+        Assert.True(m.Tick(0.05, 0, 300, 0, 1000, out _, out var y));
+        Assert.True(y < 300);
     }
 
     [Fact]
-    public void The_pan_stays_inside_the_scroller()
+    public void The_move_itself_never_sets_the_offset()
     {
         var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 20, 900);
-        m.Move(100, 300, 500, 1000, out var x, out var y); // 200 down from 900 is 700, but 20 sideways is 20
-        Assert.Equal(700, y);
-        m.Move(100, 1500, 500, 1000, out x, out y);        // far down: the top
-        Assert.Equal(0, y);
-        m.Move(100, -700, 500, 1000, out x, out y);        // far up: the bottom
-        Assert.Equal(1000, y);
-        m.Move(-5000, 100, 500, 1000, out x, out _);       // far left of the anchor: the content goes left, the offset is capped
-        Assert.Equal(500, x);
+        m.Press(true, 100, 100);
+        Assert.True(m.Move(100, 150));  // true only because the phase changed: a press became a hold
+        Assert.False(m.Move(100, 300)); // later moves only change the speed
+        Assert.Equal(300, m.PointerY);
+        Assert.Equal(100, m.AnchorY);   // the anchor stays where the button went down
     }
 
     [Fact]
-    public void Letting_go_after_a_pan_ends_it()
+    public void Letting_go_after_a_hold_ends_it()
     {
-        var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 0, 300);
-        m.Move(100, 160, 0, 1000, out _, out _);
+        var m = Held(100, 160);
         Assert.Equal(MiddleScrollPhase.Idle, m.Release(true));
-        Assert.Equal(MiddleScrollPhase.Idle, m.Phase);
+        Assert.False(m.Running);
+        Assert.False(m.Tick(0.05, 0, 0, 1000, 1000, out _, out _));
     }
 
     [Fact]
-    public void Another_button_letting_go_changes_nothing_in_a_pan()
+    public void Another_button_changes_nothing_while_the_wheel_is_held()
     {
         var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 0, 300);
+        m.Press(true, 100, 100);
         Assert.Equal(MiddleScrollPhase.Pressed, m.Release(false));
-        m.Move(100, 160, 0, 1000, out _, out _);
-        Assert.Equal(MiddleScrollPhase.Dragging, m.Release(false));
+        m.Move(100, 160);
+        Assert.Equal(MiddleScrollPhase.Holding, m.Release(false));
+        Assert.Equal(MiddleScrollPress.Ignored, m.Press(false, 5, 5));
+        Assert.Equal(MiddleScrollPress.Ignored, m.Press(true, 5, 5)); // a second wheel press does not move the anchor
+        Assert.Equal(100, m.AnchorX);
+        Assert.Equal(MiddleScrollPhase.Holding, m.Phase);
     }
 
-    // ── click: auto-scroll ──
+    // ── click: auto-scroll stays on ──
 
     [Fact]
-    public void A_wheel_click_without_a_drag_switches_auto_scroll_on_at_the_anchor()
+    public void A_wheel_click_without_moving_leaves_auto_scroll_on_at_the_anchor()
     {
         var m = new MiddleScrollMachine();
-        m.Press(true, 100, 100, 0, 300);
-        m.Move(102, 101, 0, 1000, out _, out _); // a twitch
+        m.Press(true, 100, 100);
+        m.Move(102, 101); // a twitch
         Assert.Equal(MiddleScrollPhase.AutoScrolling, m.Release(true));
         Assert.Equal(100, m.AnchorX);
         Assert.Equal(100, m.AnchorY);
@@ -352,7 +373,7 @@ public class MiddleScrollTests
     public void Moving_the_pointer_in_auto_scroll_only_changes_the_speed()
     {
         var m = Auto(100, 100);
-        Assert.False(m.Move(100, 400, 1000, 1000, out _, out _)); // the scroller is not set from a move
+        Assert.False(m.Move(100, 400));
         Assert.Equal(MiddleScrollPhase.AutoScrolling, m.Phase);
         Assert.Equal(400, m.PointerY);
         Assert.True(m.Tick(0.05, 0, 0, 1000, 1000, out _, out var y));
@@ -360,18 +381,21 @@ public class MiddleScrollTests
     }
 
     [Theory]
-    [InlineData(MiddleScrollPhase.Idle)]
     [InlineData(MiddleScrollPhase.Pressed)]
-    [InlineData(MiddleScrollPhase.Dragging)]
-    public void Only_auto_scroll_runs_on_the_timer(MiddleScrollPhase phase)
+    [InlineData(MiddleScrollPhase.Holding)]
+    [InlineData(MiddleScrollPhase.AutoScrolling)]
+    public void The_timer_moves_the_content_in_every_running_phase(MiddleScrollPhase phase)
     {
         var m = new MiddleScrollMachine();
-        if (phase != MiddleScrollPhase.Idle) m.Press(true, 100, 100, 0, 0);
-        if (phase == MiddleScrollPhase.Dragging) m.Move(100, 400, 1000, 1000, out _, out _);
+        m.Press(true, 100, 100);
+        if (phase == MiddleScrollPhase.AutoScrolling) m.Release(true);
+        if (phase == MiddleScrollPhase.Holding) m.Move(100, 400);
+        else m.Move(100, 104); // keeps a press a press
+        if (phase == MiddleScrollPhase.AutoScrolling) m.Move(100, 400);
         Assert.Equal(phase, m.Phase);
-        Assert.False(m.Tick(0.05, 10, 10, 1000, 1000, out var x, out var y));
-        Assert.Equal(10, x);
-        Assert.Equal(10, y);
+        var moved = m.Tick(0.05, 10, 10, 1000, 1000, out _, out var y);
+        Assert.Equal(phase != MiddleScrollPhase.Pressed, moved); // a press is still inside the dead zone
+        Assert.Equal(phase != MiddleScrollPhase.Pressed, y > 10);
     }
 
     // ── leaving the mode ──
@@ -382,7 +406,7 @@ public class MiddleScrollTests
     public void Any_click_ends_auto_scroll_and_does_not_start_another(bool wheel)
     {
         var m = Auto(100, 400);
-        Assert.Equal(MiddleScrollPress.Stopped, m.Press(wheel, 300, 300, 0, 0));
+        Assert.Equal(MiddleScrollPress.Stopped, m.Press(wheel, 300, 300));
         Assert.Equal(MiddleScrollPhase.Idle, m.Phase);
         Assert.False(m.Tick(0.05, 0, 0, 1000, 1000, out _, out _));
     }
@@ -391,12 +415,12 @@ public class MiddleScrollTests
     public void Stop_leaves_every_phase()
     {
         var m = new MiddleScrollMachine();
-        m.Press(true, 1, 1, 0, 0);
+        m.Press(true, 1, 1);
         m.Stop();
         Assert.Equal(MiddleScrollPhase.Idle, m.Phase);
-        m.Press(true, 1, 1, 0, 0);
-        m.Move(1, 100, 10, 10, out _, out _);
-        Assert.Equal(MiddleScrollPhase.Dragging, m.Phase);
+        m.Press(true, 1, 1);
+        m.Move(1, 100);
+        Assert.Equal(MiddleScrollPhase.Holding, m.Phase);
         m.Stop();
         Assert.Equal(MiddleScrollPhase.Idle, m.Phase);
         var a = Auto(1, 1);
@@ -410,11 +434,11 @@ public class MiddleScrollTests
     {
         var m = Auto(100, 400);
         m.Stop();
-        Assert.Equal(MiddleScrollPress.Started, m.Press(true, 20, 30, 5, 6));
+        Assert.Equal(MiddleScrollPress.Started, m.Press(true, 20, 30));
         Assert.Equal(20, m.AnchorX);
         Assert.Equal(30, m.AnchorY);
         Assert.Equal(MiddleScrollPhase.AutoScrolling, m.Release(true));
-        m.Move(20, 30, 10, 10, out _, out _);
+        m.Move(20, 30);
         Assert.False(m.Tick(0.05, 5, 6, 1000, 1000, out _, out _)); // the pointer is on the anchor: the dead zone
     }
 
@@ -446,7 +470,7 @@ public class MiddleScrollTests
         var windows = all.Sum(s => Regex.Matches(s, @"class \w+ : Window\b").Count);
         var attached = all.Sum(s => Regex.Matches(s, @"MiddleScroll\.Attach\(this\)").Count);
         Assert.True(windows >= 2); // the main window and the live window
-        Assert.Equal(windows, attached); // one per window: two would pan twice as fast
+        Assert.Equal(windows, attached); // one per window: two would scroll twice as fast
     }
 
     [Fact]
@@ -456,6 +480,28 @@ public class MiddleScrollTests
         foreach (var ev in new[] { "PointerPressedEvent, OnPressed", "PointerMovedEvent, OnMoved", "PointerReleasedEvent, OnReleased", "KeyDownEvent, OnKey" })
             Assert.Contains("w.AddHandler(InputElement." + ev + ", RoutingStrategies.Tunnel, handledEventsToo: true);", ms);
         Assert.Contains("FirstScrollable(source.GetSelfAndVisualAncestors().OfType<ScrollViewer>(), Metrics)", ms); // the nearest scroller above the pointer that has overflow
+    }
+
+    [Fact]
+    public void B27_a_held_wheel_button_never_drags_the_content()
+    {
+        var ms = Src("MiddleScroll.cs");
+        var onMoved = Regex.Match(ms, @"void OnMoved\(object sender, PointerEventArgs e\)\s*\{(?<body>[\s\S]*?)\n    \}").Groups["body"].Value;
+        Assert.NotEmpty(onMoved);
+        Assert.DoesNotContain("_sv.Offset", onMoved); // a move only changes the speed; the timer moves the content
+        Assert.DoesNotContain("Dragging", ms);
+        Assert.DoesNotContain("StandardCursorType.Hand", ms); // no grab hand: it is not a pan
+        Assert.Matches(@"_m\.Press\(true, p\.X, p\.Y\);[\s\S]*?StartAuto\(\);", ms); // auto-scroll starts at the press, not at the release
+    }
+
+    [Fact]
+    public void An_anchor_mark_shows_where_the_wheel_went_down_and_goes_away_with_the_mode()
+    {
+        var ms = Src("MiddleScroll.cs");
+        Assert.Matches(@"void StartAuto\(\)\s*\{[^}]*ShowAnchor\(\);", ms);
+        Assert.Contains("AdornerLayer.GetAdornerLayer(_sv)", ms);
+        Assert.Contains("IsHitTestVisible = false", ms); // the mark never takes the pointer
+        Assert.Matches(@"void End\(\)\s*\{[^}]*HideAnchor\(\);", ms);
     }
 
     [Fact]
@@ -472,7 +518,7 @@ public class MiddleScrollTests
     }
 
     [Fact]
-    public void The_timer_runs_only_in_auto_scroll_and_never_outlives_it()
+    public void The_timer_starts_in_one_place_and_never_outlives_the_mode()
     {
         var ms = Src("MiddleScroll.cs");
         Assert.Single(Regex.Matches(ms, @"_timer\.Start\(\)")); // only StartAuto starts it
@@ -491,7 +537,7 @@ public class MiddleScrollTests
     public void The_cursor_changes_while_it_runs_and_goes_back()
     {
         var ms = Src("MiddleScroll.cs");
-        Assert.Contains("StandardCursorType.Hand", ms);
+        Assert.Contains("StandardCursorType.SizeNorthSouth", ms);
         Assert.Contains("StandardCursorType.SizeAll", ms);
         Assert.Matches(@"void End\(\)\s*\{\s*_timer\.Stop\(\);\s*RestoreCursor\(\);\s*ReleaseCapture\(\);", ms);
         Assert.Contains("_w.Cursor = _wCursor;", ms); // what it was before

@@ -2679,11 +2679,11 @@ select option{background:var(--panel);color:var(--text)}
     jumpCheckpoint((cpIdx < 0 ? checkpoints.length - 1 : cpIdx) + (e.key === 'ArrowUp' ? -1 : 1));
   });
 
-  // -- P-15: middle-mouse scrolling (hold-drag pan + click-toggle auto-scroll) --
+  // -- P-15 / B27: middle-mouse scrolling as in a browser: the press puts an anchor and auto-scroll starts; held and let go = it stops; a click = it stays on --
   (function initMiddleScroll() {
     const DRAG_T = 6, DEAD = 12, GAIN = 8, MAX_SPD = 2400, MAX_DT = 0.1;
     const anchor = $('#msAnchor');
-    let phase = 'idle', scroller = null, ax = 0, ay = 0, px = 0, py = 0, sx = 0, sy = 0, raf = 0, lastT = 0, swallowAux = false;
+    let phase = 'idle', scroller = null, ax = 0, ay = 0, px = 0, py = 0, raf = 0, lastT = 0, swallowAux = false;
     function canScrollAxis(overflow, size, client) {
       return size > client + 1 && (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay');
     }
@@ -2706,8 +2706,23 @@ select option{background:var(--panel);color:var(--text)}
       document.documentElement.style.cursor = '';
       if (anchor) anchor.hidden = true;
     }
+    function start(sv) {
+      const cs = getComputedStyle(sv);
+      const y = canScrollAxis(cs.overflowY, sv.scrollHeight, sv.clientHeight), x = canScrollAxis(cs.overflowX, sv.scrollWidth, sv.clientWidth);
+      document.documentElement.style.cursor = x && y ? 'all-scroll' : x ? 'ew-resize' : 'ns-resize';
+      if (anchor) {
+        const v = y || !x;
+        anchor.innerHTML = '<svg width="18" height="18" viewBox="0 0 18 18" fill="var(--accent)" aria-hidden="true">'
+          + (v ? '<path d="M5 6.5 9 2l4 4.5z"/><path d="M5 11.5 9 16l4-4.5z"/>' : '')
+          + (x ? '<path d="M6.5 5 2 9l4.5 4z"/><path d="M11.5 5 16 9l-4.5 4z"/>' : '')
+          + '<circle cx="9" cy="9" r="1.5"/></svg>';
+        anchor.style.left = ax + 'px'; anchor.style.top = ay + 'px'; anchor.hidden = false;
+      }
+      lastT = performance.now();
+      if (!raf) raf = requestAnimationFrame(tick);
+    }
     function tick(now) {
-      if (phase !== 'auto' || !scroller || !scroller.isConnected) { stop(); return; }
+      if (phase === 'idle' || !scroller || !scroller.isConnected) { stop(); return; } // runs while pressed, held and after a click
       const dt = Math.min(MAX_DT, Math.max(0, (now - lastT) / 1000));
       lastT = now;
       const vx = autoSpeed(px - ax), vy = autoSpeed(py - ay);
@@ -2728,7 +2743,7 @@ select option{background:var(--panel);color:var(--text)}
       e.preventDefault();
       swallowAux = true;
       scroller = sv; ax = px = e.clientX; ay = py = e.clientY;
-      sx = sv.scrollLeft; sy = sv.scrollTop;
+      start(sv); // B27: auto-scroll runs from the press, not from the release
       phase = 'pressed';
     }, true);
     document.addEventListener('mousemove', (e) => {
@@ -2740,20 +2755,15 @@ select option{background:var(--panel);color:var(--text)}
       if (phase === 'pressed') {
         if (Math.hypot(dx, dy) < DRAG_T) return;
         phase = 'drag';
-        document.documentElement.style.cursor = 'grabbing';
+        // held past the threshold: letting go now ends it; the speed still comes from the distance to the anchor
       }
-      scroller.scrollLeft = Math.max(0, Math.min(scroller.scrollWidth - scroller.clientWidth, sx - dx));
-      scroller.scrollTop = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, sy - dy));
+      // B27: no pan, the content is never dragged with the pointer; tick() moves it
     }, true);
     document.addEventListener('mouseup', (e) => {
       if (e.button !== 1 || (phase !== 'pressed' && phase !== 'drag')) return;
       e.preventDefault();
       if (phase === 'pressed') {
-        phase = 'auto';
-        document.documentElement.style.cursor = 'all-scroll';
-        if (anchor) { anchor.style.left = ax + 'px'; anchor.style.top = ay + 'px'; anchor.hidden = false; }
-        lastT = performance.now();
-        raf = requestAnimationFrame(tick);
+        phase = 'auto'; // a click: it stays on until any click (the anchor and the timer already run)
       } else stop();
     }, true);
     document.addEventListener('auxclick', (e) => { if (e.button === 1 && swallowAux) { swallowAux = false; e.preventDefault(); } }, true);

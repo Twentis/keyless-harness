@@ -4,20 +4,22 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Shapes = Avalonia.Controls.Shapes;
 
 namespace KeylessHarness.Desktop;
 
-/// <summary>Where the middle-mouse scroll is (P-15).</summary>
+/// <summary>Where the middle-mouse scroll is (P-15, B27: browser-style auto-scroll).</summary>
 public enum MiddleScrollPhase
 {
     Idle,
-    /// <summary>The wheel button is down and the pointer has not moved far yet: letting go now is a click that switches auto-scroll on.</summary>
+    /// <summary>The wheel button is down and the pointer has not moved far yet. Auto-scroll already runs from the anchor; letting go now is a click that leaves it on.</summary>
     Pressed,
-    /// <summary>The wheel button is down and the pointer moved: the content is dragged along with it (pan).</summary>
-    Dragging,
-    /// <summary>A click switched auto-scroll on: the content runs away from the anchor, faster the farther the pointer is from it.</summary>
+    /// <summary>The wheel button is held and the pointer moved away from the anchor: auto-scroll runs while it is held, and letting go ends it (as in a browser).</summary>
+    Holding,
+    /// <summary>A click switched auto-scroll on: the content runs away from the anchor, faster the farther the pointer is from it, until any click.</summary>
     AutoScrolling,
 }
 
@@ -26,9 +28,9 @@ public enum MiddleScrollPress
 {
     /// <summary>Not the wheel button, and nothing was running: not ours.</summary>
     Ignored,
-    /// <summary>The wheel button went down: pan or auto-scroll may start.</summary>
+    /// <summary>The wheel button went down: auto-scroll starts from this point.</summary>
     Started,
-    /// <summary>Auto-scroll was running: this click ended it.</summary>
+    /// <summary>Auto-scroll was on after a click: this click ended it.</summary>
     Stopped,
 }
 
@@ -39,8 +41,12 @@ public readonly record struct ScrollMetrics(double ExtentW, double ExtentH, doub
     public double MaxX => CanX ? Math.Max(0, ExtentW - ViewW) : 0;
     /// <summary>How far it can scroll down (0 when that axis is switched off).</summary>
     public double MaxY => CanY ? Math.Max(0, ExtentH - ViewH) : 0;
-    /// <summary>Content is larger than the view on an axis that scrolls (a rounding crumb does not count).</summary>
-    public bool Overflows => MaxX > MiddleScrollMath.Epsilon || MaxY > MiddleScrollMath.Epsilon;
+    /// <summary>It really scrolls sideways (a rounding crumb does not count).</summary>
+    public bool ScrollsX => MaxX > MiddleScrollMath.Epsilon;
+    /// <summary>It really scrolls up and down (a rounding crumb does not count).</summary>
+    public bool ScrollsY => MaxY > MiddleScrollMath.Epsilon;
+    /// <summary>Content is larger than the view on an axis that scrolls.</summary>
+    public bool Overflows => ScrollsX || ScrollsY;
 }
 
 /// <summary>The numbers of middle-mouse scrolling: dead zone, speed, clamping, which scroller to take.</summary>
@@ -48,7 +54,7 @@ public static class MiddleScrollMath
 {
     /// <summary>Layout rounds sizes, so a difference below this is not an overflow.</summary>
     public const double Epsilon = 0.5;
-    /// <summary>How far the pointer must move with the button down before a click becomes a drag.</summary>
+    /// <summary>How far the pointer must move with the button down before letting go ends auto-scroll instead of leaving it on.</summary>
     public const double DragThreshold = 6;
     /// <summary>Auto-scroll does not move while the pointer is this close to the anchor (on an axis).</summary>
     public const double DeadZone = 12;
@@ -82,70 +88,69 @@ public static class MiddleScrollMath
 }
 
 /// <summary>
-/// The state machine of middle-mouse scrolling, without any window: Idle -> Pressed -> Dragging (pan) -> Idle,
-/// or Idle -> Pressed -> AutoScrolling (a click) -> Idle. Positions are in the scroller's own coordinates.
+/// The state machine of middle-mouse scrolling, without any window, as in a browser:
+/// Idle -> Pressed (auto-scroll runs) -> Holding (the pointer moved; letting go ends it) -> Idle,
+/// or Idle -> Pressed -> AutoScrolling (a click left it on) -> Idle on any click.
+/// The content is never dragged with the pointer: its speed comes from the pointer's distance to the anchor. Positions are in the scroller's own coordinates.
 /// </summary>
 public sealed class MiddleScrollMachine
 {
     public MiddleScrollPhase Phase { get; private set; }
+    /// <summary>Something is running: the timer should move the content.</summary>
+    public bool Running => Phase != MiddleScrollPhase.Idle;
     /// <summary>Where the wheel button went down.</summary>
     public double AnchorX { get; private set; }
     public double AnchorY { get; private set; }
     /// <summary>The last pointer position seen.</summary>
     public double PointerX { get; private set; }
     public double PointerY { get; private set; }
-    double _startX, _startY; // the scroller's offset when the button went down
 
-    /// <summary>A mouse button went down. While auto-scroll runs any button ends it; otherwise only the wheel button starts something.</summary>
-    public MiddleScrollPress Press(bool middle, double x, double y, double offsetX, double offsetY)
+    /// <summary>
+    /// A mouse button went down. After a click left auto-scroll on, any button ends it. While the wheel button is held, other presses change nothing.
+    /// Otherwise only the wheel button starts auto-scroll, with the anchor at the pointer.
+    /// </summary>
+    public MiddleScrollPress Press(bool middle, double x, double y)
     {
         if (Phase == MiddleScrollPhase.AutoScrolling) { Stop(); return MiddleScrollPress.Stopped; }
-        if (!middle) return MiddleScrollPress.Ignored;
+        if (Phase != MiddleScrollPhase.Idle || !middle) return MiddleScrollPress.Ignored;
         AnchorX = PointerX = x; AnchorY = PointerY = y;
-        _startX = offsetX; _startY = offsetY;
         Phase = MiddleScrollPhase.Pressed;
         return MiddleScrollPress.Started;
     }
 
     /// <summary>
-    /// The pointer moved. While the button is down and the pointer is past the threshold, returns true with the offset that keeps the content under the pointer
-    /// (pan: the content follows the hand). In every other phase returns false.
+    /// The pointer moved: it only sets the speed and direction. Past the threshold with the button still down, a press becomes a hold.
+    /// Returns true when the phase changed.
     /// </summary>
-    public bool Move(double x, double y, double maxX, double maxY, out double offsetX, out double offsetY)
+    public bool Move(double x, double y)
     {
-        offsetX = _startX; offsetY = _startY;
         if (Phase == MiddleScrollPhase.Idle) return false;
         PointerX = x; PointerY = y;
-        if (Phase == MiddleScrollPhase.AutoScrolling) return false;
+        if (Phase != MiddleScrollPhase.Pressed) return false;
         var dx = x - AnchorX;
         var dy = y - AnchorY;
-        if (Phase == MiddleScrollPhase.Pressed)
-        {
-            if (Math.Sqrt(dx * dx + dy * dy) < MiddleScrollMath.DragThreshold) return false;
-            Phase = MiddleScrollPhase.Dragging;
-        }
-        offsetX = MiddleScrollMath.Clamp(_startX - dx, maxX);
-        offsetY = MiddleScrollMath.Clamp(_startY - dy, maxY);
+        if (Math.Sqrt(dx * dx + dy * dy) < MiddleScrollMath.DragThreshold) return false;
+        Phase = MiddleScrollPhase.Holding;
         return true;
     }
 
-    /// <summary>A mouse button went up. The wheel button: a drag ends; a click without a drag switches auto-scroll on. Returns the phase after.</summary>
+    /// <summary>A mouse button went up. The wheel button: a hold ends; a click without moving leaves auto-scroll on. Returns the phase after.</summary>
     public MiddleScrollPhase Release(bool middle)
     {
         if (!middle) return Phase;
         if (Phase == MiddleScrollPhase.Pressed) Phase = MiddleScrollPhase.AutoScrolling;
-        else if (Phase == MiddleScrollPhase.Dragging) Phase = MiddleScrollPhase.Idle;
+        else if (Phase == MiddleScrollPhase.Holding) Phase = MiddleScrollPhase.Idle;
         return Phase;
     }
 
     /// <summary>
-    /// A timer tick of auto-scroll after <paramref name="dtSeconds"/>: the new offset, clamped to [0, max]. Returns true when it differs from the current one.
-    /// Nothing moves outside auto-scroll or while the pointer is in the dead zone.
+    /// A timer tick after <paramref name="dtSeconds"/>: the new offset, clamped to [0, max]. Returns true when it differs from the current one.
+    /// It runs in every phase but Idle (while held, too); nothing moves while the pointer is in the dead zone.
     /// </summary>
     public bool Tick(double dtSeconds, double offsetX, double offsetY, double maxX, double maxY, out double newX, out double newY)
     {
         newX = offsetX; newY = offsetY;
-        if (Phase != MiddleScrollPhase.AutoScrolling) return false;
+        if (!Running) return false;
         var dt = double.IsNaN(dtSeconds) ? 0 : Math.Clamp(dtSeconds, 0, MiddleScrollMath.MaxStep);
         newX = MiddleScrollMath.Clamp(offsetX + MiddleScrollMath.AutoSpeed(PointerX - AnchorX) * dt, maxX);
         newY = MiddleScrollMath.Clamp(offsetY + MiddleScrollMath.AutoSpeed(PointerY - AnchorY) * dt, maxY);
@@ -157,20 +162,25 @@ public sealed class MiddleScrollMachine
 }
 
 /// <summary>
-/// Middle-mouse scrolling for a window (P-15). Hold the wheel button over a scroller and drag to pan it, or click the wheel button once to start auto-scroll from that point
-/// (the farther the pointer from the anchor, the faster). Any click, Esc, the window losing focus or closing ends it.
+/// Middle-mouse scrolling for a window (P-15, B27), as in a browser. Press the wheel button over a scroller: an anchor mark appears there and the content
+/// scrolls away from it, faster the farther the pointer is. Holding the button and letting go ends it; a short click leaves it on until any click.
+/// Esc, the window losing focus or closing end it too.
 /// Events are caught on the window while they tunnel down, so it works over the chat, the sidebar, panels, the terminal, files and diffs alike.
 /// </summary>
 public sealed class MiddleScroll : IDisposable
 {
+    const double MarkSize = 26;
+
     readonly Window _w;
     readonly MiddleScrollMachine _m = new();
     readonly DispatcherTimer _timer;
     readonly Stopwatch _clock = Stopwatch.StartNew();
     ScrollViewer _sv;
     IPointer _pointer;
-    Cursor _hand, _all;
+    Cursor _cursor;
     Cursor _wCursor, _svCursor; // the cursors from before the mode started
+    AdornerLayer _layer;
+    Control _mark;
     bool _cursorSet, _disposed;
     long _lastTicks;
 
@@ -203,6 +213,12 @@ public sealed class MiddleScroll : IDisposable
     public static ScrollViewer FindScroller(Visual source)
         => source == null ? null : MiddleScrollMath.FirstScrollable(source.GetSelfAndVisualAncestors().OfType<ScrollViewer>(), Metrics);
 
+    /// <summary>The cursor for the axes a scroller has: up-down for a vertical list, sideways for a wide one, all four for both.</summary>
+    public static StandardCursorType CursorFor(ScrollMetrics m)
+        => m.ScrollsX && m.ScrollsY ? StandardCursorType.SizeAll
+         : m.ScrollsX ? StandardCursorType.SizeWestEast
+         : StandardCursorType.SizeNorthSouth;
+
     static (double x, double y) MaxOffset(ScrollViewer sv) { var m = Metrics(sv); return (m.MaxX, m.MaxY); }
 
     void OnPressed(object sender, PointerPressedEventArgs e)
@@ -212,49 +228,48 @@ public sealed class MiddleScroll : IDisposable
         if (_m.Phase == MiddleScrollPhase.AutoScrolling)
         {
             // any click leaves auto-scroll; the wheel click that does it is not passed on, the others still reach what they were aimed at
-            _m.Press(middle, 0, 0, 0, 0);
+            _m.Press(middle, 0, 0);
             End();
             if (middle) e.Handled = true;
             return;
         }
+        if (_m.Running) { if (middle) e.Handled = true; return; } // the wheel button is still held: another button changes nothing
         if (!middle) return;
         var sv = FindScroller(e.Source as Visual);
         if (sv == null) return;
         var p = e.GetPosition(sv);
-        _m.Press(true, p.X, p.Y, sv.Offset.X, sv.Offset.Y);
+        _m.Press(true, p.X, p.Y);
         _sv = sv;
         _pointer = e.Pointer;
-        e.Pointer.Capture(_w); // so the drag goes on (and ends) even when the pointer leaves the window
+        e.Pointer.Capture(_w); // so the hold goes on (and ends) even when the pointer leaves the window
         e.Handled = true;
+        StartAuto();
     }
 
     void OnMoved(object sender, PointerEventArgs e)
     {
-        if (_disposed || _m.Phase == MiddleScrollPhase.Idle || _sv == null) return;
+        if (_disposed || !_m.Running || _sv == null) return;
         var holding = _m.Phase != MiddleScrollPhase.AutoScrolling;
         if (holding && !e.GetCurrentPoint(_w).Properties.IsMiddleButtonPressed) { Stop(); return; } // the release never came
         if (_sv.GetVisualRoot() == null) { Stop(); return; }
-        var before = _m.Phase;
         var p = e.GetPosition(_sv);
-        var (mx, my) = MaxOffset(_sv);
-        if (_m.Move(p.X, p.Y, mx, my, out var x, out var y)) _sv.Offset = new Vector(x, y);
-        if (before != _m.Phase) ShowCursor(); // the pointer moved far enough: now it is a drag
+        _m.Move(p.X, p.Y); // only the speed and direction change; the timer moves the content
         if (holding) e.Handled = true;
     }
 
     void OnReleased(object sender, PointerReleasedEventArgs e)
     {
         if (_disposed || e.InitialPressMouseButton != MouseButton.Middle) return;
-        if (_m.Phase is not (MiddleScrollPhase.Pressed or MiddleScrollPhase.Dragging)) return;
+        if (_m.Phase is not (MiddleScrollPhase.Pressed or MiddleScrollPhase.Holding)) return;
         e.Handled = true;
-        if (_m.Release(true) == MiddleScrollPhase.AutoScrolling) { ReleaseCapture(); StartAuto(); }
+        if (_m.Release(true) == MiddleScrollPhase.AutoScrolling) ReleaseCapture(); // a click: auto-scroll stays on, the timer keeps running
         else End();
     }
 
     void OnCaptureLost(object sender, PointerCaptureLostEventArgs e)
     {
-        // something else took the pointer in the middle of a drag; our own release in ReleaseCapture() comes with the phase already changed
-        if (!_disposed && _m.Phase is MiddleScrollPhase.Pressed or MiddleScrollPhase.Dragging) Stop();
+        // something else took the pointer while the button was held; our own release in ReleaseCapture() comes with the phase already changed
+        if (!_disposed && _m.Phase is MiddleScrollPhase.Pressed or MiddleScrollPhase.Holding) Stop();
     }
 
     void OnKey(object sender, KeyEventArgs e)
@@ -272,7 +287,7 @@ public sealed class MiddleScroll : IDisposable
 
     void Tick()
     {
-        if (_disposed || _m.Phase != MiddleScrollPhase.AutoScrolling || _sv == null) { _timer.Stop(); return; }
+        if (_disposed || !_m.Running || _sv == null) { _timer.Stop(); return; }
         if (_sv.GetVisualRoot() == null || !_sv.IsEffectivelyVisible) { Stop(); return; } // the panel it belonged to closed
         var now = _clock.ElapsedTicks;
         var dt = (now - _lastTicks) / (double)Stopwatch.Frequency;
@@ -281,22 +296,23 @@ public sealed class MiddleScroll : IDisposable
         if (_m.Tick(dt, _sv.Offset.X, _sv.Offset.Y, mx, my, out var x, out var y)) _sv.Offset = new Vector(x, y);
     }
 
+    /// <summary>Auto-scroll starts at the press: the anchor mark, the cursor and the timer.</summary>
     void StartAuto()
     {
         _lastTicks = _clock.ElapsedTicks;
+        ShowAnchor();
         ShowCursor();
         _timer.Start();
     }
 
     void ShowCursor()
     {
-        var c = _m.Phase == MiddleScrollPhase.Dragging ? (_hand ??= new Cursor(StandardCursorType.Hand))
-              : _m.Phase == MiddleScrollPhase.AutoScrolling ? (_all ??= new Cursor(StandardCursorType.SizeAll))
-              : null;
-        if (c == null) return;
-        if (!_cursorSet) { _wCursor = _w.Cursor; _svCursor = _sv?.Cursor; _cursorSet = true; }
-        _w.Cursor = c;
-        if (_sv != null) _sv.Cursor = c;
+        if (_sv == null) return;
+        _cursor?.Dispose();
+        _cursor = new Cursor(CursorFor(Metrics(_sv)));
+        if (!_cursorSet) { _wCursor = _w.Cursor; _svCursor = _sv.Cursor; _cursorSet = true; }
+        _w.Cursor = _cursor;
+        _sv.Cursor = _cursor;
     }
 
     void RestoreCursor()
@@ -307,6 +323,46 @@ public sealed class MiddleScroll : IDisposable
         if (_sv != null) _sv.Cursor = _svCursor;
     }
 
+    /// <summary>The round anchor mark at the press point, with arrows for the axes that scroll; it does not take the pointer.</summary>
+    void ShowAnchor()
+    {
+        HideAnchor();
+        if (_sv == null) return;
+        var layer = AdornerLayer.GetAdornerLayer(_sv);
+        if (layer == null) return;
+        var mark = AnchorMark(Metrics(_sv));
+        Canvas.SetLeft(mark, _m.AnchorX - MarkSize / 2);
+        Canvas.SetTop(mark, _m.AnchorY - MarkSize / 2);
+        var overlay = new Canvas { IsHitTestVisible = false };
+        overlay.Children.Add(mark);
+        AdornerLayer.SetAdornedElement(overlay, _sv);
+        layer.Children.Add(overlay);
+        _layer = layer;
+        _mark = overlay;
+    }
+
+    void HideAnchor()
+    {
+        try { if (_layer != null && _mark != null) _layer.Children.Remove(_mark); } catch { }
+        _layer = null;
+        _mark = null;
+    }
+
+    static Control AnchorMark(ScrollMetrics m)
+    {
+        var c = new Canvas { Width = MarkSize, Height = MarkSize, IsHitTestVisible = false, Opacity = 0.92 };
+        c.Children.Add(new Shapes.Ellipse { Width = MarkSize, Height = MarkSize, Fill = UiKit.AccentBg, Stroke = UiKit.Accent, StrokeThickness = 1.5 });
+        void Arrow(string d) => c.Children.Add(new Shapes.Path { Data = Geometry.Parse(d), Fill = UiKit.Accent });
+        var v = m.ScrollsY || !m.ScrollsX;
+        if (v) { Arrow("M 9,10 L 13,5 L 17,10 Z"); Arrow("M 9,16 L 13,21 L 17,16 Z"); }
+        if (m.ScrollsX) { Arrow("M 10,9 L 5,13 L 10,17 Z"); Arrow("M 16,9 L 21,13 L 16,17 Z"); }
+        var dot = new Shapes.Ellipse { Width = 3, Height = 3, Fill = UiKit.Accent };
+        Canvas.SetLeft(dot, MarkSize / 2 - 1.5);
+        Canvas.SetTop(dot, MarkSize / 2 - 1.5);
+        c.Children.Add(dot);
+        return c;
+    }
+
     void ReleaseCapture()
     {
         var p = _pointer;
@@ -314,12 +370,13 @@ public sealed class MiddleScroll : IDisposable
         try { if (p != null && ReferenceEquals(p.Captured, _w)) p.Capture(null); } catch { }
     }
 
-    /// <summary>Leaves the mode: the timer stops, the cursor and the pointer go back.</summary>
+    /// <summary>Leaves the mode: the timer stops, the cursor and the pointer go back, the anchor mark goes away.</summary>
     void End()
     {
         _timer.Stop();
         RestoreCursor();
         ReleaseCapture();
+        HideAnchor();
         _sv = null;
     }
 
@@ -343,7 +400,6 @@ public sealed class MiddleScroll : IDisposable
         _w.PointerCaptureLost -= OnCaptureLost;
         _w.Deactivated -= OnDeactivated;
         _w.Closed -= OnClosed;
-        _hand?.Dispose();
-        _all?.Dispose();
+        _cursor?.Dispose();
     }
 }
