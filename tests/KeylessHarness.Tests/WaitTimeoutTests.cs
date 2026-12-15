@@ -14,7 +14,7 @@ public class WaitTimeoutTests
 
     static JsonObject Call(TestApp app, string tool, JsonObject args) => T.Run(async () =>
     {
-        app.SetCurrentAgent(app.Lead);
+        app.SetCurrentAgent(app.FirstAgent); // the agent of the main link (P-46: the acting lead may be someone else)
         return await app.CallTool(tool, args, ToolCtx.None);
     });
 

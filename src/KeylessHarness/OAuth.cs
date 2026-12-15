@@ -314,7 +314,7 @@ public partial class App
         // Multi-agent target: a link or the approval card can name the agent this MCP client should act as.
         // Without a name the client signs in as the lead, exactly as before.
         var requestedAgent = Query(ctx.Request, "agent").Trim().ToLowerInvariant();
-        var targetAgent = requestedAgent.Length == 0 ? Lead : agents.FirstOrDefault(a => !a.IsApi && a.Name == requestedAgent);
+        var targetAgent = requestedAgent.Length == 0 ? FirstAgent : agents.FirstOrDefault(a => !a.IsApi && a.Name == requestedAgent);
         if (targetAgent == null) { await OAuthError(ctx, 400, "invalid_request", "Unknown agent."); return; }
 
         PruneOAuthState();
@@ -356,7 +356,7 @@ public partial class App
             </style>
             <main>
               <h1>{{safeHeading}}</h1>
-              <p><strong>{{safeClient}}</strong> {{safeIntro}} <strong>{{WebUtility.HtmlEncode(pending.AgentName ?? Lead.Name)}}</strong></p>
+              <p><strong>{{safeClient}}</strong> {{safeIntro}} <strong>{{WebUtility.HtmlEncode(pending.AgentName ?? FirstAgent.Name)}}</strong></p>
               <p>{{safeInstructions}}</p>
               <p id="status">{{safeWaiting}}</p>
             </main>
@@ -420,7 +420,7 @@ public partial class App
         else
         {
             // An approval for a removed agent must not silently bind the lead: reject it instead.
-            var wanted = string.IsNullOrWhiteSpace(agentName) ? (p.AgentName ?? Lead.Name) : agentName.Trim().ToLowerInvariant();
+            var wanted = string.IsNullOrWhiteSpace(agentName) ? (p.AgentName ?? FirstAgent.Name) : agentName.Trim().ToLowerInvariant();
             var target = agents.FirstOrDefault(a => !a.IsApi && a.Name == wanted);
             if (target == null) return false;
             p.Decision = "approved";
@@ -467,10 +467,10 @@ public partial class App
         .Select(p => (JsonNode)new JsonObject
         {
             ["id"] = p.Id, ["client"] = p.ClientName, ["redirectHost"] = new Uri(p.RedirectUri).Host,
-            ["agent"] = p.AgentName ?? Lead.Name, ["title"] = Loc.T("MCP client requests access"),
+            ["agent"] = p.AgentName ?? FirstAgent.Name, ["title"] = Loc.T("MCP client requests access"),
             // The approval card can pick the agent this client signs in as when the team has more than one member.
-            ["agents"] = Js.Arr(agents.Where(a => !a.IsApi).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["lead"] = a == Lead })),
-            ["details"] = $"{Loc.T("Client")}: {p.ClientName}\n{Loc.T("Callback host")}: {new Uri(p.RedirectUri).Host}\n{Loc.T("Agent")}: {p.AgentName ?? Lead.Name}\n{Loc.T("Access")}: {Loc.T("all enabled MCP tools")}\n{Loc.T("Approve only if you started this sign-in and trust this client.")}",
+            ["agents"] = Js.Arr(agents.Where(a => !a.IsApi).Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["lead"] = a == FirstAgent })),
+            ["details"] = $"{Loc.T("Client")}: {p.ClientName}\n{Loc.T("Callback host")}: {new Uri(p.RedirectUri).Host}\n{Loc.T("Agent")}: {p.AgentName ?? FirstAgent.Name}\n{Loc.T("Access")}: {Loc.T("all enabled MCP tools")}\n{Loc.T("Approve only if you started this sign-in and trust this client.")}",
         }));
 
     bool AnswerOAuthLine(string line)

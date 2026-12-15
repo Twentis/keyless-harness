@@ -181,7 +181,7 @@ public partial class App
     // ─────────────────────────── Connection watchdog ───────────────────────────
     // The agent must keep calling wait_for_user_message without breaks. If it left the loop without /stop,
     // we warn the user and keep messages in the queue until the agent comes back.
-    void Watchdog() { foreach (var a in agents.ToList()) WithAgent(a, WatchdogOne); }
+    void Watchdog() { foreach (var a in agents.ToList()) WithAgent(a, WatchdogOne); CheckLeadChange(); }
 
     void WatchdogOne()
     {

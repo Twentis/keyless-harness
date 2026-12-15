@@ -271,7 +271,7 @@ public partial class App
     public (bool ok, string error) SelectActiveModel(string agentName, string rawModel)
     {
         var n = (agentName ?? "").Trim().ToLowerInvariant();
-        var parent = string.IsNullOrEmpty(n) ? Lead : agents.FirstOrDefault(a => a.Name == n && !a.IsApi && a.ParentAgent == null);
+        var parent = string.IsNullOrEmpty(n) ? FirstAgent : agents.FirstOrDefault(a => a.Name == n && !a.IsApi && a.ParentAgent == null);
         if (parent == null) return (false, $"No agent \"{agentName}\"");
         if (string.IsNullOrWhiteSpace(rawModel))
         {

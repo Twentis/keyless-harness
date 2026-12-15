@@ -236,6 +236,7 @@ public partial class App
         if (agentState == s) return;
         agentState = s;
         UpdatePrompt();
+        CheckLeadChange(); // P-46: an agent going offline or coming back may move the lead's role
     }
 
     public int QueueCount() => agents.Sum(a => a.Inbox.Count(m => m.Text != STOP && !m.Reset));

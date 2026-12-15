@@ -51,9 +51,27 @@ public partial class App
     static readonly string[] AgentColors = { "#BDBDBD", "#86EFAC", "#FDBA74", "#F0ABFC", "#FDE68A", "#FCA5A5", "#D9F99D", "#E7E5E4" };
     static readonly Regex AgentNameRe = new(@"^[a-z0-9_-]{1,24}$");
 
-    public AgentSlot Lead => agents[0];
-    /// <summary>The agent whose MCP request is being handled; the lead outside a request.</summary>
-    public AgentSlot Cur => _cur.Value ?? Lead;
+    /// <summary>The first agent of the team: the one whose link has no name in it, and the lead whenever it is online.</summary>
+    public AgentSlot FirstAgent => agents[0];
+
+    /// <summary>
+    /// P-46: the agent acting as lead (gets the user's messages without an @mention, the board reports, the lead's say).
+    /// It is <see cref="FirstAgent"/>, unless FirstAgent is offline while a teammate is online: then the first online teammate in the
+    /// team order takes over, and FirstAgent takes the role back as soon as it is online again. "Offline" already comes with a
+    /// grace of 2-3 minutes without calls (the watchdog), so a short break does not hand the role around.
+    /// </summary>
+    public AgentSlot Lead
+    {
+        get
+        {
+            var home = agents[0];
+            if (agents.Count < 2 || home.State != "offline") return home;
+            return agents.FirstOrDefault(a => !a.IsApi && a.ParentAgent == null && a.State != "offline") ?? home;
+        }
+    }
+
+    /// <summary>The agent whose MCP request is being handled; the first agent outside a request.</summary>
+    public AgentSlot Cur => _cur.Value ?? FirstAgent;
     /// <summary>The agent of the current request, or null outside one (UI, timers).</summary>
     public AgentSlot CurExplicit => _cur.Value;
     public bool TeamMode => agents.Count > 1;
@@ -73,7 +91,7 @@ public partial class App
     /// <summary>The agent of a link: no name is the lead; an unknown name joins the team.</summary>
     public AgentSlot AgentFor(string name)
     {
-        if (string.IsNullOrEmpty(name)) return Lead;
+        if (string.IsNullOrEmpty(name)) return FirstAgent; // the main link always belongs to the first agent, whoever leads
         name = Uri.UnescapeDataString(name).Trim().ToLowerInvariant();
         if (!AgentNameRe.IsMatch(name)) return null;
         var a = agents.FirstOrDefault(x => x.Name == name);
@@ -264,9 +282,9 @@ public partial class App
 
     public string AgentLink(string name, bool withKey)
     {
-        var a = string.IsNullOrEmpty(name) ? Lead : agents.FirstOrDefault(x => x.Name == name);
+        var a = string.IsNullOrEmpty(name) ? FirstAgent : agents.FirstOrDefault(x => x.Name == name);
         if (withKey && a?.Key != null) return McpBase(CurrentBase()) + "/" + a.Key; // the agent's own link
-        return (withKey ? McpUrl(CurrentBase()) : McpBase(CurrentBase())) + (a == null || a == Lead ? "" : "/" + a.Name);
+        return (withKey ? McpUrl(CurrentBase()) : McpBase(CurrentBase())) + (a == null || a == FirstAgent ? "" : "/" + a.Name);
     }
 
     // ─────────────────────────── Each agent's own key ───────────────────────────
@@ -420,6 +438,7 @@ public partial class App
         {
             ["on"] = TeamMode,
             ["lead"] = Lead.Name,
+            ["homeLead"] = FirstAgent.Name, // P-46: differs from lead while a teammate stands in
             ["agents"] = Js.Arr(agents.Select((a, i) =>
             {
                 var o = new JsonObject
@@ -464,7 +483,7 @@ public partial class App
         var mates = string.Join("\n", agents.Where(a => a != me).Select(a => $"- {a.Name}{(a == Lead ? " (lead)" : "")}{(a.Role != null ? $": {a.Role}" : "")} — {a.State}"));
         return $"TEAM MODE. Several agents work in this chat and on this project at the same time. You are agent \"{me.Name}\"{(me.Role != null ? $", role: {me.Role}" : "")}.\n" +
             (lead
-                ? "You are the LEAD. The user's messages without an @mention come to you. Split the work into tasks on the shared board (team_board add, with an assignee), hand them to your teammates with team_message, answer their questions, check their results and send the user the final answer via send_message. Do small things yourself; give independent parts to teammates so you work in parallel.\n"
+                ? (me != FirstAgent ? $"You STAND IN as the lead while \"{FirstAgent.Name}\" is offline; it takes the role back as soon as it is online again. " : "") + "You are the LEAD. The user's messages without an @mention come to you. Split the work into tasks on the shared board (team_board add, with an assignee), hand them to your teammates with team_message, answer their questions, check their results and send the user the final answer via send_message. Do small things yourself; give independent parts to teammates so you work in parallel.\n"
                 : $"You are a TEAMMATE. Tasks come from the lead (\"{Lead.Name}\") or from the user when they write @{me.Name}. Report progress, questions and results to the lead with team_message. Use send_message only when the user addressed you directly.\n") +
             $"Your teammates:\n{mates}\n" +
             "How you work together:\n" +
@@ -505,6 +524,41 @@ public partial class App
         var recent = teamLog.Where(x => !Js.Truthy(x["toUser"])).TakeLast(12).ToList();
         sb.Append("\nRecent team messages:\n" + (recent.Count == 0 ? "(none)" : string.Join("\n", recent.Select(x => $"[{Hhmm((long)Js.Num(x["at"]))}] {Js.Str(x["from"])} → {Js.Str(x["to"])}: {Js.Slice(Js.Str(x["text"]), 0, 300)}"))));
         return Task.FromResult(new ToolResult(sb.ToString()));
+    }
+
+    string _leadSeen; // P-46: the acting lead the last check saw
+
+    /// <summary>
+    /// P-46: notices that the acting lead changed (called whenever an agent's state changes and by the watchdog).
+    /// When the lead went offline, the user's waiting messages that did not @mention it by name go to the new lead, so
+    /// nothing sits in the queue of an agent that is gone. Everybody gets the new team picture with their next call.
+    /// </summary>
+    internal void CheckLeadChange()
+    {
+        if (!TeamMode) { _leadSeen = null; return; }
+        var lead = Lead;
+        if (_leadSeen == null || _leadSeen == lead.Name) { _leadSeen = lead.Name; return; }
+        var prev = agents.FirstOrDefault(a => a.Name == _leadSeen);
+        _leadSeen = lead.Name;
+        var moved = 0;
+        if (prev != null && prev != lead && prev.State == "offline")
+        {
+            foreach (var slot in agents.Where(a => a == prev || a.ParentAgent == prev.Name).ToList())
+            {
+                var waiting = slot.Inbox.Where(m => m.From == null && !MentionRe.Matches(m.Text ?? "").Any(x => x.Groups[1].Value.ToLowerInvariant().Split(':')[0] == prev.Name)).ToList();
+                if (waiting.Count == 0) continue;
+                foreach (var m in waiting) slot.Inbox.Remove(m);
+                ResolveGroupTarget(lead).Inbox.AddRange(waiting);
+                moved += waiting.Count;
+            }
+        }
+        foreach (var a in agents) a.Session.TeamNews = true;
+        if (lead == FirstAgent)
+            Sys("info", $"\"{lead.Name}\" is online again and leads the team again.");
+        else
+            Sys("info", $"\"{FirstAgent.Name}\" is offline: \"{lead.Name}\" stands in as the lead until it is back." + (moved > 0 ? $" {moved} waiting message(s) were handed to it." : ""));
+        if (moved > 0) Deliver(ResolveGroupTarget(lead));
+        ScheduleState();
     }
 
     void Notify(AgentSlot to, string from, string text)
