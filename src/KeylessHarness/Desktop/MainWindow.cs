@@ -113,6 +113,7 @@ public sealed class MainWindow : Window, IPanelHost
     // P-16: the user's own messages as checkpoints of the chat: a pill in the top bar (position, Prev / Next, a list) and Alt+Up / Alt+Down
     readonly CheckpointList<Control> _checkpoints = new();
     readonly Border _cpNav;
+    readonly Canvas _cpRail; // P-52: one mark per user message, at its place in the chat
     readonly TextBlock _cpLabel;
     readonly Button _cpPrev, _cpNext;
     readonly DispatcherTimer _cpFlashTimer;
@@ -335,11 +336,22 @@ public sealed class MainWindow : Window, IPanelHost
         var cpMid = new Border { Background = Brushes.Transparent, Padding = new Thickness(6, 0), Cursor = new Cursor(StandardCursorType.Hand), Child = _cpLabel };
         ToolTip.SetTip(cpMid, Loc.T("User message checkpoints"));
         cpMid.PointerPressed += (_, e) => { if (e.GetCurrentPoint(cpMid).Properties.IsLeftButtonPressed) Safe(ShowCheckpointList); };
+        // P-52: the checkpoints are a column on the left of the chat, as in Antigravity: Prev, the "2/5" label (a click opens the list),
+        // one mark per user message at its place in the chat (a click jumps there), Next. Nothing of it is in the top bar any more.
+        _cpRail = new Canvas { Name = "CheckpointRail", Width = 14, HorizontalAlignment = HorizontalAlignment.Center, Background = Brushes.Transparent, ClipToBounds = true };
+        _cpRail.SizeChanged += (_, _) => Safe(RenderCheckpointRail);
+        var railDock = new DockPanel { LastChildFill = true };
+        DockPanel.SetDock(_cpPrev, Dock.Top); DockPanel.SetDock(cpMid, Dock.Top); DockPanel.SetDock(_cpNext, Dock.Bottom);
+        cpMid.Padding = new Thickness(0, 4);
+        _cpLabel.HorizontalAlignment = HorizontalAlignment.Center;
+        _cpPrev.HorizontalAlignment = _cpNext.HorizontalAlignment = HorizontalAlignment.Center;
+        railDock.Children.Add(_cpPrev); railDock.Children.Add(cpMid); railDock.Children.Add(_cpNext); railDock.Children.Add(_cpRail);
         _cpNav = new Border
         {
-            IsVisible = false, Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(13),
-            Padding = new Thickness(1, 0), VerticalAlignment = VerticalAlignment.Center,
-            Child = new StackPanel { Orientation = Orientation.Horizontal, Children = { _cpPrev, cpMid, _cpNext } },
+            Name = "CheckpointColumn",
+            IsVisible = false, Background = Brushes.Transparent, Width = 40,
+            Padding = new Thickness(0, 8), Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Stretch,
+            Child = railDock,
         };
         _hostedPills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
         _hudLabel = Raw("", 11, Text2, FontWeight.Medium);
@@ -365,7 +377,7 @@ public sealed class MainWindow : Window, IPanelHost
         };
         _topCtxPill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(_topCtxPill).Properties.IsLeftButtonPressed) Safe(ShowAgentContext); };
 
-        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hostedPills, _topCtxPill, _hudPill, statusPill);
+        var topRight = Row(_searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hostedPills, _topCtxPill, _hudPill, statusPill);
         var top = new DockPanel { Name = "TopBarInner", Height = 46, Margin = new Thickness(14, 0, 14, 0) };
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
@@ -411,7 +423,9 @@ public sealed class MainWindow : Window, IPanelHost
         };
         ToolTip.SetTip(_jumpBottomBtn, Loc.T("Jump to bottom"));
         _jumpBottomBtn.Click += (_, _) => Safe(JumpToBottomSmooth);
-        var feedArea = new Grid();
+        var feedArea = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") }; // P-52: the checkpoint column, then the chat
+        Grid.SetColumn(_welcome, 1); Grid.SetColumn(_feedScroll, 1); Grid.SetColumn(_jumpBottomBtn, 1);
+        feedArea.Children.Add(_cpNav);
         feedArea.Children.Add(_welcome);
         feedArea.Children.Add(_feedScroll);
         feedArea.Children.Add(_jumpBottomBtn);
@@ -887,6 +901,7 @@ public sealed class MainWindow : Window, IPanelHost
         var tops = new double[n];
         for (var i = 0; i < n; i++) tops[i] = CheckpointTop(_checkpoints.Items[i].Tag);
         if (_checkpoints.Sync(tops, _feedScroll.Offset.Y)) UpdateCheckpointNav();
+        else RenderCheckpointRail(); // the chat grew or moved: the marks follow it
     }
 
     /// <summary>The pill shows only when the chat has a message of the user; Prev / Next are dimmed at the ends.</summary>
@@ -900,6 +915,38 @@ public sealed class MainWindow : Window, IPanelHost
         _cpNext.IsEnabled = CheckpointMath.CanNext(cur, n);
         _cpPrev.Opacity = _cpPrev.IsEnabled ? 1 : 0.35;
         _cpNext.Opacity = _cpNext.IsEnabled ? 1 : 0.35;
+        RenderCheckpointRail();
+    }
+
+    /// <summary>
+    /// P-52: one mark per user message in the column, placed where the message is in the whole chat (like marks on a scroll bar),
+    /// the current one longer and in the accent colour. Hovering shows what was written, a click jumps there.
+    /// </summary>
+    internal void RenderCheckpointRail()
+    {
+        _cpRail.Children.Clear();
+        var n = _checkpoints.Count;
+        var h = _cpRail.Bounds.Height;
+        var extent = _feedScroll.Extent.Height;
+        if (n == 0 || h <= 0 || extent <= 0) return;
+        for (var i = 0; i < n; i++)
+        {
+            var at = i;
+            var cp = _checkpoints.Items[i];
+            var top = CheckpointTop(cp.Tag);
+            if (double.IsNaN(top)) continue;
+            var cur = i == _checkpoints.Current;
+            var mark = new Border
+            {
+                Name = "CheckpointMark", Tag = at, Width = cur ? 14 : 9, Height = 4, CornerRadius = new CornerRadius(2),
+                Background = cur ? Accent : Text3, Opacity = cur ? 1 : 0.7, Cursor = new Cursor(StandardCursorType.Hand),
+            };
+            ToolTip.SetTip(mark, (cp.Preview.Length > 0 ? cp.Preview : Loc.T("(attachment)")) + "  ·  " + KeylessHarness.App.Hhmm(cp.At)); // what the user wrote is data: not translated
+            mark.PointerPressed += (_, e) => { if (e.GetCurrentPoint(mark).Properties.IsLeftButtonPressed) { e.Handled = true; Safe(() => JumpToCheckpoint(at)); } };
+            Canvas.SetTop(mark, Math.Clamp(top / extent * (h - 4), 0, h - 4));
+            Canvas.SetLeft(mark, cur ? 0 : 2.5);
+            _cpRail.Children.Add(mark);
+        }
     }
 
     /// <summary>Alt+Up / Alt+Down: the previous / next message of the user. It tunnels down the window, so it works while the message box has the keyboard (the box would use the keys to move its caret).</summary>
@@ -971,7 +1018,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (at == _checkpoints.Current) here = row;
             list.Children.Add(row);
         }
-        fly = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = list }, Placement = PlacementMode.BottomEdgeAlignedRight };
+        fly = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = list }, Placement = PlacementMode.RightEdgeAlignedTop }; // P-52: the list opens next to the column
         fly.Opened += (_, _) => here?.BringIntoView();
         fly.ShowAt(_cpNav);
     }

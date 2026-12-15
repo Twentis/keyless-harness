@@ -379,11 +379,13 @@ public class CheckpointsTests
     }
 
     [Fact]
-    public void The_pill_is_in_the_top_bar_before_the_search_and_stays_hidden_while_there_are_no_messages()
+    public void P52_the_navigator_is_a_column_left_of_the_chat_not_in_the_top_bar_and_stays_hidden_while_there_are_no_messages()
     {
         var mw = Src("MainWindow.cs");
-        Assert.Contains("var topRight = Row(_cpNav, _searchBox,", mw);
-        Assert.Contains("IsVisible = false, Background = Surface, BorderBrush = Edge", mw);
+        Assert.Contains("var topRight = Row(_searchBox,", mw);
+        Assert.DoesNotContain("Row(_cpNav", mw);
+        Assert.Contains("feedArea.Children.Add(_cpNav);", mw);
+        Assert.Contains("IsVisible = false, Background = Brushes.Transparent, Width = 40,", mw);
         Assert.Contains("_cpNav.IsVisible = n > 0;", mw);
         Assert.Contains("_cpLabel.Text = CheckpointMath.Label(cur, n);", mw);
         Assert.Contains("_cpPrev.IsEnabled = CheckpointMath.CanPrev(cur, n);", mw);

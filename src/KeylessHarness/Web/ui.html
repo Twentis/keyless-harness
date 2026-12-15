@@ -178,12 +178,18 @@ body.side-off .top{padding-left:44px}
 .tctx{display:inline-flex;align-items:center;gap:4px;font:500 11px var(--mono);padding:2px 7px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
 .tctx.warn{color:var(--warn);border-color:var(--warn)}.tctx.hot{color:var(--bad);border-color:var(--bad)}
 /* P-16: user-message checkpoints navigator */
-.cpnav{position:relative;display:inline-flex;align-items:center;gap:2px;background:var(--panel);border:1px solid var(--line);border-radius:99px;padding:1px 3px}
+.feedrow{flex:1;min-height:0;display:flex}
+body.fresh .feedrow{display:none}
+.cpnav{position:relative;flex:none;width:40px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 0}
 .cpnav[hidden]{display:none}
-.cpnav button{border:0;background:none;color:var(--muted);height:22px;padding:0 6px;border-radius:99px;font:500 11.5px var(--mono);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.cpnav button{border:0;background:none;color:var(--muted);height:24px;min-width:26px;padding:0 4px;border-radius:8px;font:500 11px var(--mono);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
 .cpnav button:hover{background:var(--panel2);color:var(--text)}
 .cpnav button:disabled{opacity:.35;cursor:default}
-.cppop{position:absolute;top:calc(100% + 6px);right:0;width:min(340px,82vw);max-height:52vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:4px;z-index:35;box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.cprail{position:relative;flex:1;width:14px;margin:4px 0}
+.cprail .cpmark{position:absolute;left:2.5px;width:9px;height:4px;min-width:0;padding:0;border-radius:2px;background:var(--faint);opacity:.7;cursor:pointer}
+.cprail .cpmark:hover{opacity:1;background:var(--text)}
+.cprail .cpmark.cur{left:0;width:14px;background:var(--accent);opacity:1}
+.cppop{position:absolute;top:8px;left:calc(100% + 6px);width:min(340px,82vw);max-height:52vh;overflow:auto;background:var(--panel);border:1px solid var(--line2);border-radius:12px;padding:4px;z-index:35;box-shadow:0 12px 32px rgba(0,0,0,.35)}
 .cppop[hidden]{display:none}
 .cppop button{display:flex;align-items:center;gap:8px;width:100%;height:auto;min-height:32px;padding:6px 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:12.5px var(--sans);text-align:left;cursor:pointer}
 .cppop button:hover,.cppop button.actv{background:var(--panel2);color:var(--text)}
@@ -622,19 +628,23 @@ select option{background:var(--panel);color:var(--text)}
     <span class="title" id="title">Agent</span>
     <span class="sp"></span>
     <span class="chatsearch" id="searchBox" hidden><input id="searchIn" placeholder="Search in this chat…"><span id="searchN"></span><button class="iconbtn" id="searchX" title="Close search" data-ic="x"></button></span>
-    <div class="cpnav" id="cpNav" hidden>
-      <button id="cpPrev" type="button" title="Previous checkpoint (Alt+Up)">&#8593;</button>
-      <button id="cpBtn" type="button" title="User message checkpoints"><span id="cpLabel">0/0</span></button>
-      <button id="cpNext" type="button" title="Next checkpoint (Alt+Down)">&#8595;</button>
-      <div class="cppop" id="cpPop" hidden></div>
-    </div>
     <button class="iconbtn" id="searchBtn" title="Search in this chat" data-ic="search"></button>
     <span class="hpills" id="hostedPills" hidden></span>
     <button class="pill ctx-pill" id="ctxPill" type="button" hidden><i></i><span id="ctxText">~0 tok · 0%</span></button>
     <button class="pill ctx-pill" id="hudPill" type="button" hidden title="Telemetry &amp; Turn Inspector"><span id="hudText"></span></button>
     <span class="pill st-offline" id="status"><i></i><span id="statusText">not connected</span></span>
   </div>
+  <div class="feedrow">
+  <!-- P-52: the user-message checkpoints are a column left of the chat, as in Antigravity -->
+  <div class="cpnav" id="cpNav" hidden>
+    <button id="cpPrev" type="button" title="Previous checkpoint (Alt+Up)">&#8593;</button>
+    <button id="cpBtn" type="button" title="User message checkpoints"><span id="cpLabel">0/0</span></button>
+    <div class="cprail" id="cpRail"></div>
+    <button id="cpNext" type="button" title="Next checkpoint (Alt+Down)">&#8595;</button>
+    <div class="cppop" id="cpPop" hidden></div>
+  </div>
   <div id="feed"><div class="inner" id="inner"></div></div>
+  </div>
   <button id="quoteBtn" hidden title="Quote (Ctrl+Shift+Q)">Quote</button>
   <div class="fresh-hero" id="freshHero">
     <div class="fresh-card">
@@ -1079,6 +1089,7 @@ select option{background:var(--panel);color:var(--text)}
     if (stick) { toBottom(); unreadBelow = 0; }
     else if (!replaying) { unreadBelow++; }
     syncJumpBottom();
+    if (checkpoints.length) scheduleCpRail();
     return d;
   }
   function clearView() { inner.innerHTML = ''; cmds.clear(); act = null; lastRow = null; pend = ''; count = 0; unreadBelow = 0; clearCheckpoints(); body.classList.add('fresh'); syncLive(); syncJumpBottom(); }
@@ -2630,6 +2641,7 @@ select option{background:var(--panel);color:var(--text)}
     checkpoints = []; cpIdx = -1;
     if ($('#cpNav')) $('#cpNav').hidden = true;
     if ($('#cpPop')) $('#cpPop').hidden = true;
+    if ($('#cpRail')) $('#cpRail').replaceChildren();
   }
   function updateCpNav() {
     const nav = $('#cpNav');
@@ -2641,7 +2653,35 @@ select option{background:var(--panel);color:var(--text)}
     $('#cpLabel').textContent = `${cur + 1}/${n}`;
     $('#cpPrev').disabled = cur <= 0;
     $('#cpNext').disabled = cur >= n - 1;
+    scheduleCpRail();
   }
+  // P-52: one mark per user message, placed where it is in the whole chat (like marks on a scroll bar); a click jumps there
+  let cpRailRaf = 0;
+  function scheduleCpRail() { if (!cpRailRaf) cpRailRaf = requestAnimationFrame(renderCpRail); }
+  function renderCpRail() {
+    cpRailRaf = 0;
+    const rail = $('#cpRail');
+    if (!rail) return;
+    rail.replaceChildren();
+    const n = checkpoints.length, h = rail.clientHeight, total = feed.scrollHeight;
+    if (!n || h <= 0 || total <= 0) return;
+    const ft = feed.getBoundingClientRect().top - feed.scrollTop;
+    const cur = cpIdx >= 0 && cpIdx < n ? cpIdx : n - 1;
+    checkpoints.forEach((cp, i) => {
+      if (!cp.el || !cp.el.isConnected) return;
+      const y = cp.el.getBoundingClientRect().top - ft;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'cpmark' + (i === cur ? ' cur' : '');
+      b.dataset.cp = String(i);
+      b.dataset.noI18n = '';
+      b.title = (cp.text ? cpPreview(cp.text) : 'attachment') + ' \u00b7 ' + hhmm(cp.at); // what the user wrote is data: not translated
+      b.style.top = Math.max(0, Math.min(h - 4, y / total * (h - 4))) + 'px';
+      b.onclick = (e) => { e.stopPropagation(); jumpCheckpoint(i); };
+      rail.append(b);
+    });
+  }
+  if (window.ResizeObserver) new ResizeObserver(scheduleCpRail).observe(feed);
   function renderCpPop() {
     const pop = $('#cpPop');
     if (!pop) return;
