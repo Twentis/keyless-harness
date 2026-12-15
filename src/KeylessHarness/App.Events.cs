@@ -47,7 +47,7 @@ public partial class App
     string ResolveEmitChatId(string type)
     {
         if (_emitChatOverride.Value is { Length: > 0 } forced && chats.Any(c => c.Id == forced)) return forced;
-        if (type is "user" or "divider" or "connect" or "approval" or "approval_done") return curChat;
+        if (type is "user" or "divider" or "connect") return curChat;
         if (CurExplicit is { IsApi: false, ActiveChatId: { Length: > 0 } cid } && chats.Any(c => c.Id == cid)) return cid;
         return curChat;
     }

@@ -2,6 +2,23 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
+## [Unreleased]
+
+### Added
+- **Desktop ↔ Web UI parity (B26):** card `#main` 16px over `--bg`, sidebar 248px without right border, topbar 46px with neutral 1px line, `#ctxPill` in topbar, Team button, `Project | All` segment, New chat like Web, chat row actions on hover, Ctrl+L, pulsing dot, welcome like `.fresh-card`.
+- **Show HTML preview via WebView2 (P-pv):** embedded HTML preview in a right-side panel (`PreviewPane` + `WebView2Host`), fallback to Edge window when WebView2 unavailable. Security: local page with token only, outbound links on user click only to public addresses, subframes checked, `file://` blocked. `THIRD-PARTY-NOTICES.txt` with WebView2 BSD-3-Clause notice shipped with the installer.
+
+### Changed
+- **Desktop middle-mouse scroll like a browser (B27):** MiddleScroll anchor + smooth auto-scroll from the anchor, faster the farther the cursor, dead zone 12 px, click = sticky mode, anchor indicator. Same in Web UI (`initMiddleScroll`).
+- **Desktop toggles (B25):** `SwitchThumb` animates when toggled, aligned to the right of the row like Web.
+- **Hosted Web UI field styles (B28):** `#hName/#hRole/#hBaseUrl/#hModel`, `input[type=number]` (84px), password and select brought to common field styles — border/background restored.
+
+### Removed
+- **Desktop bottom status bar:** removed, its data moved to the composer footer (`.cfoot`) like Web.
+
+### Fixed
+- **Test build warnings (MSB3277):** excluded unused `Microsoft.Web.WebView2.Wpf` / `Microsoft.Web.WebView2.WinForms` wrappers from the test project; test build now has 0 warnings.
+
 ## [0.6.1] - 2026-12-13
 
 Hotfix for Desktop startup crash in `0.6.0`.

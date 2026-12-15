@@ -172,7 +172,9 @@ public partial class App
         var real = msgs.Where(m => !m.Reset).ToList();
         if (real.Count == 0)
         {
-            Cur.ActiveChatId = curChat;
+            var noticeChatId = msgs.LastOrDefault(m => m.Reset && !string.IsNullOrEmpty(m.ChatId))?.ChatId;
+            if (!string.IsNullOrEmpty(noticeChatId) && chats.Any(c => c.Id == noticeChatId))
+                Cur.ActiveChatId = noticeChatId;
             return new ToolResult(Js.Stringify(new JsonObject { ["status"] = "events", ["events"] = events }));
         }
         BindAgentChat(real);

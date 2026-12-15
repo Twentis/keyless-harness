@@ -130,13 +130,20 @@ public partial class App
         return string.Join("\n", q.Replace("\r\n", "\n").Split('\n').Select(l => "> " + l));
     }
 
-    public virtual List<JsonObject> RecentChatMessages()
+    string AgentChatIdOrCur() => CurExplicit is { IsApi: false, ActiveChatId: { Length: > 0 } cid } && chats.Any(c => c.Id == cid) ? cid : curChat;
+    Chat ChatById(string chatId) => !string.IsNullOrEmpty(chatId) ? chats.FirstOrDefault(x => x.Id == chatId) : ChatCur();
+    IReadOnlyList<JsonObject> EventsOfChat(string chatId) => string.IsNullOrEmpty(chatId) || chatId == curChat ? history : (chats.FirstOrDefault(x => x.Id == chatId)?.Events ?? (IReadOnlyList<JsonObject>)Array.Empty<JsonObject>());
+
+    public virtual List<JsonObject> RecentChatMessages() => RecentChatMessagesFor(curChat);
+
+    public List<JsonObject> RecentChatMessagesFor(string chatId)
     {
+        var evs = EventsOfChat(chatId);
         var selected = new List<JsonObject>();
         var remaining = 32000;
-        for (int i = history.Count - 1; i >= 0 && selected.Count < 40 && remaining > 0; i--)
+        for (int i = evs.Count - 1; i >= 0 && selected.Count < 40 && remaining > 0; i--)
         {
-            var e = history[i];
+            var e = evs[i];
             var type = Js.Str(e["type"]);
             var text = Js.Str(e["text"]);
             if ((type != "user" && type != "agent") || text.Length == 0) continue;
@@ -149,22 +156,24 @@ public partial class App
         return selected;
     }
 
-    /// <summary>The current chat as data (JSON): title, saved memory and the recent messages of the keyless window.</summary>
+    /// <summary>The target chat as data (JSON): title, saved memory and recent messages (defaults to the agent's bound chat).</summary>
     public virtual string AgentContext()
     {
+        var cid = AgentChatIdOrCur();
+        var ch = ChatById(cid);
         var o = new JsonObject
         {
-            ["chat"] = Js.Slice(ChatCur()?.Title ?? "", 0, 60),
+            ["chat"] = Js.Slice(ch?.Title ?? "", 0, 60),
             ["project"] = ActiveProject?.Name ?? "No Project",
             ["root"] = ROOT,
         };
         if (S.Memory)
         {
-            var entries = Js.Slice(RedactContext(string.Join("\n", VisibleMem().TakeLast(60).Select(MemLine))), -16000);
+            var entries = Js.Slice(RedactContext(string.Join("\n", VisibleMemFor(cid).TakeLast(60).Select(MemLine))), -16000);
             o["memory"] = Js.StrArr(entries.Split('\n').Where(l => l.Trim().Length > 0));
         }
         else o["memory"] = "disabled";
-        o["recent_messages"] = Js.Arr(RecentChatMessages().Select(m => (JsonNode)new JsonObject
+        o["recent_messages"] = Js.Arr(RecentChatMessagesFor(cid).Select(m => (JsonNode)new JsonObject
         {
             ["from"] = Js.Str(m["role"]) == "user" ? "user" : "agent",
             ["text"] = Js.Str(m["content"]),
@@ -188,10 +197,8 @@ public partial class App
         if (t == null || t.Id == curChat) return;
         if (t.ProjectId != activeProjectId && (t.ProjectId == null || projects.Any(p => p.Id == t.ProjectId)))
             SwitchProject(t.ProjectId, switchChat: false);
+        // Viewing another chat only switches the UI view; it must NOT hijack agents, emit dividers, or wake listeners.
         OpenChat(t);
-        Emit("divider", new JsonObject { ["text"] = $"Chat \"{t.Title}\": the agent received the latest messages" });
-        var context = AgentContext();
-        QueueNotice(Js.Stringify(new JsonObject { ["event"] = "switched_chat", ["chat"] = t.Title, ["context"] = Js.Parse(context) ?? JsonValue.Create(context) }));
     }
 
     public void DeleteChat(string id)
@@ -201,10 +208,11 @@ public partial class App
         chats = chats.Where(x => x.Id != id).ToList();
         foreach (var a in agents)
         {
-            if (a.ActiveChatId == id) a.ActiveChatId = curChat;
+            if (a.ActiveChatId == id) a.ActiveChatId = null;
             a.Inbox.RemoveAll(m => m.ChatId == id);
             if (a.Unanswered?.ChatId == id) a.Unanswered = null;
         }
+        ClearHostedChatState(id);
         if (memory.Any(m => m.Chat == id)) { memory = memory.Where(m => m.Chat != id).ToList(); SaveMemory(); }
         ScheduleState(); SaveChatsSoon();
     }
@@ -255,7 +263,8 @@ public partial class App
     public JsonArray MemoryJson() => Js.Arr(memory.Select(m => (JsonNode)m.ToJson()));
 
     /// <summary>A chat sees global entries plus its own.</summary>
-    public virtual IEnumerable<MemEntry> VisibleMem() => memory.Where(m => m.Chat == null || m.Chat == curChat);
+    public virtual IEnumerable<MemEntry> VisibleMem() => VisibleMemFor(curChat);
+    public IEnumerable<MemEntry> VisibleMemFor(string chatId) => memory.Where(m => m.Chat == null || m.Chat == (chatId ?? curChat));
     public static string MemLine(MemEntry m) => $"#{m.Id} [{Js.Slice(m.Updated ?? m.At, 0, 10)}]{(m.Chat != null ? " [this chat]" : "")} {m.Text}";
     string MemText(IEnumerable<MemEntry> list = null)
     {
@@ -267,7 +276,8 @@ public partial class App
     {
         var t = Js.Slice((text ?? "").Trim(), 0, 800);
         if (t.Length == 0) throw new Exception("Empty entry");
-        var chat = scope == "chat" && curChat != null ? curChat : null;
+        var targetChat = AgentChatIdOrCur();
+        var chat = scope == "chat" && targetChat != null ? targetChat : null;
         var dup = memory.FirstOrDefault(x => x.Text == t && x.Chat == chat);
         if (dup != null) { dup.Updated = Js.IsoNow(); SaveMemory(); return dup; }
         if (memory.Count >= 500) throw new Exception("Memory is full (500 entries): delete outdated ones via memory_forget");
@@ -291,7 +301,7 @@ public partial class App
         if (MemOff() is { } off) return Task.FromResult(off);
         var q = Js.Str(a["query"]).ToLowerInvariant();
         var words = Regex.Split(q, @"\s+").Where(w => w.Length > 0).ToList();
-        var l = VisibleMem().Where(m => words.All(w => m.Text.ToLowerInvariant().Contains(w))).ToList();
+        var l = VisibleMemFor(AgentChatIdOrCur()).Where(m => words.All(w => m.Text.ToLowerInvariant().Contains(w))).ToList();
         return Task.FromResult(new ToolResult($"Long-term memory ({l.Count}):\n{MemText(l)}"));
     }
 
