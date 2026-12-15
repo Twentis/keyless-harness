@@ -284,4 +284,48 @@ public class ModelGroupsTests
             await srv.DisposeAsync();
         }
     }
+
+    static (AgentSlot parent, AgentSlot a, AgentSlot b) TwoModels(TestApp env)
+    {
+        var parent = env.FirstAgent;
+        Assert.True(env.ConfigureModelGroup(new JsonObject { ["agent"] = parent.Name, ["multiModel"] = true }).ok);
+        var (a, _) = env.ResolveModelSlot(parent, "model-a", null);
+        var (b, _) = env.ResolveModelSlot(parent, "model-b", null);
+        Assert.True(env.SelectActiveModel(parent.Name, "model-a").ok);
+        return (parent, a, b);
+    }
+
+    [Fact]
+    public void P49_messages_go_to_the_active_model_while_it_is_online()
+    {
+        using var env = new TestApp();
+        var (_, a, b) = TwoModels(env);
+        a.State = "listening"; b.State = "listening";
+        Assert.Same(a, env.RouteUserMessage("hello").Single());
+    }
+
+    [Fact]
+    public void P49_an_offline_active_model_does_not_swallow_messages_while_another_model_is_online()
+    {
+        using var env = new TestApp();
+        var (parent, a, b) = TwoModels(env);
+        a.State = "offline"; b.State = "listening"; parent.State = "offline";
+        Assert.Same(b, env.RouteUserMessage("hello").Single());
+        b.State = "offline"; parent.State = "listening"; // only the plain link is there
+        Assert.Same(parent, env.RouteUserMessage("hello").Single());
+        parent.State = "offline"; // nobody: it waits for the active model
+        Assert.Same(a, env.RouteUserMessage("hello").Single());
+        Assert.Same(b, env.RouteUserMessage("@" + b.Name + " only you").Single()); // an explicit model mention still wins
+    }
+
+    [Fact]
+    public void P49_removing_the_active_model_hands_the_role_to_an_online_model_first()
+    {
+        using var env = new TestApp();
+        var (parent, a, b) = TwoModels(env);
+        var (c, _) = env.ResolveModelSlot(parent, "model-c", null);
+        b.State = "offline"; c.State = "listening";
+        Assert.True(env.RemoveModelSlot(parent.Name, "model-a").ok);
+        Assert.Equal("model-c", parent.ActiveModel);
+    }
 }

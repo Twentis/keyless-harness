@@ -134,7 +134,14 @@ public partial class App
         if (!string.IsNullOrEmpty(a.ActiveModel))
         {
             var act = kids.FirstOrDefault(k => k.ModelTag == a.ActiveModel);
-            if (act != null) return act;
+            // P-49: an offline active model does not swallow the messages while another model or the plain link is online
+            if (act != null && act.State != "offline") return act;
+            if (act != null)
+            {
+                var other = kids.FirstOrDefault(k => k != act && k.State != "offline");
+                if (other != null) return other;
+                return a.State != "offline" ? a : act; // nobody else is there: it waits for the active model
+            }
         }
         // Prefer an online model sub-slot if the parent itself is offline; otherwise keep parent.
         if (a.State == "offline")
@@ -302,8 +309,8 @@ public partial class App
         Kick(slot);
         foreach (var k in parent.SessionModelMap.Where(kv => kv.Value == tag).Select(kv => kv.Key).ToList())
             parent.SessionModelMap.Remove(k);
-        if (parent.ActiveModel == tag)
-            parent.ActiveModel = ModelChildrenOf(parent.Name).FirstOrDefault()?.ModelTag;
+        if (parent.ActiveModel == tag) // P-49: an online model takes over first
+            parent.ActiveModel = (ModelChildrenOf(parent.Name).FirstOrDefault(k => k.State != "offline") ?? ModelChildrenOf(parent.Name).FirstOrDefault())?.ModelTag;
         foreach (var a in agents) a.Session.TeamNews = true;
         SaveModelGroupsConfig();
         ScheduleState();
