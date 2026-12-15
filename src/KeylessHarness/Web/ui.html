@@ -375,6 +375,13 @@ body.fresh .composer{max-width:600px;padding:0 20px;margin:0 auto auto}
 .qbar[hidden]{display:none}.qbar .qt{flex:1}.qbar b{cursor:pointer;color:var(--faint);display:inline-grid;place-items:center}.qbar b:hover{color:var(--text)}
 #quoteBtn{position:fixed;z-index:50;border:1px solid var(--line2);background:var(--panel2);color:var(--text);border-radius:8px;padding:4px 10px;font-size:12px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.25)}
 #quoteBtn[hidden]{display:none}
+.jump-anchor{position:relative;height:0;overflow:visible;z-index:20;pointer-events:none}
+#jumpBottom{pointer-events:auto;position:absolute;right:20px;bottom:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:34px;height:34px;padding:0 10px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.32);transition:opacity .15s,background .15s,border-color .15s}
+#jumpBottom[hidden]{display:none}
+#jumpBottom:hover{background:var(--panel);border-color:var(--accent)}
+#jumpBottom .jcnt{background:var(--accent);color:#fff;font-size:11px;font-weight:600;line-height:1;padding:2px 6px;border-radius:999px}
+#jumpBottom .jcnt[hidden]{display:none}
+body.fresh #jumpBottom{display:none}
 .fchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.fchip{cursor:pointer}.fchip:hover{background:var(--panel2)}
 #input{width:100%;background:none;border:0;outline:0;resize:none;color:var(--text);font:14px/1.5 var(--sans);max-height:220px;padding:14px 16px 6px}
 #input::placeholder{color:var(--faint)}
@@ -653,6 +660,7 @@ select option{background:var(--panel);color:var(--text)}
   <div id="asleepBanner" class="banner warn" hidden style="max-width:860px;margin:8px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px"><span>The connected agent looks asleep — Handoff summary is ready on reconnect.</span><button class="btn primary" id="copyWakeBtn" type="button">Copy wake prompt</button></div>
   <div id="questions"></div>
   <div id="approvals"></div>
+  <div class="jump-anchor"><button id="jumpBottom" type="button" hidden title="Jump to bottom" aria-label="Jump to bottom"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg><span class="jcnt" id="jumpBottomCount" hidden></span></button></div>
   <div class="composer">
     <div class="pop" id="plusMenu" hidden>
       <button data-act="memory" data-ic="brain">Agent memory</button>
@@ -1038,16 +1046,42 @@ select option{background:var(--panel);color:var(--text)}
   }
 
   const nearBottom = () => feed.scrollHeight - feed.scrollTop - feed.clientHeight < 160;
+  // following the end must not animate: #feed has scroll-behavior:smooth, and a half-finished animation made the next
+  // message think the user had scrolled away, so bursts of messages stopped following and were counted as unread (P-51)
+  const toBottom = () => feed.scrollTo({ top: feed.scrollHeight, behavior: 'instant' });
+  const jumpBtn = $('#jumpBottom'), jumpCnt = $('#jumpBottomCount');
+  let unreadBelow = 0;
+  function syncJumpBottom() {
+    if (!jumpBtn) return;
+    const maxY = Math.max(0, feed.scrollHeight - feed.clientHeight);
+    const dist = maxY - feed.scrollTop;
+    if (dist < 120) unreadBelow = 0;
+    const show = !body.classList.contains('fresh') && feed.clientHeight > 0 && dist >= Math.max(220, feed.clientHeight * 0.85);
+    jumpBtn.hidden = !show;
+    if (jumpCnt) {
+      jumpCnt.hidden = !(show && unreadBelow > 0);
+      jumpCnt.textContent = unreadBelow > 99 ? '99+' : String(unreadBelow);
+    }
+  }
+  feed.addEventListener('scroll', syncJumpBottom, { passive: true });
+  jumpBtn?.addEventListener('click', () => {
+    unreadBelow = 0;
+    jumpBtn.hidden = true;
+    if (jumpCnt) jumpCnt.hidden = true;
+    feed.scrollTo({ top: feed.scrollHeight, behavior: 'smooth' });
+  });
   function add(html, cls = '') {
     if (!cls.startsWith('notice') && body.classList.contains('fresh')) body.classList.remove('fresh');
     const stick = nearBottom();
     const d = document.createElement('div');
     d.className = 'ev ' + cls; d.innerHTML = html;
     inner.appendChild(d); count++;
-    if (stick) feed.scrollTop = feed.scrollHeight;
+    if (stick) { toBottom(); unreadBelow = 0; }
+    else if (!replaying) { unreadBelow++; }
+    syncJumpBottom();
     return d;
   }
-  function clearView() { inner.innerHTML = ''; cmds.clear(); act = null; lastRow = null; pend = ''; count = 0; clearCheckpoints(); body.classList.add('fresh'); syncLive(); }
+  function clearView() { inner.innerHTML = ''; cmds.clear(); act = null; lastRow = null; pend = ''; count = 0; unreadBelow = 0; clearCheckpoints(); body.classList.add('fresh'); syncLive(); syncJumpBottom(); }
   function planHtml(plan, done) {
     if (!Array.isArray(plan) || !plan.length) return '';
     const n = plan.length, d = Math.min(Number(done) || 0, n), pct = Math.round(d / n * 100);
@@ -1111,7 +1145,7 @@ select option{background:var(--panel);color:var(--text)}
     const stick = nearBottom();
     act.querySelector('.steps').appendChild(el); lastRow = el; actN++;
     act.querySelector('.at').textContent = title; setLive(title);
-    if (stick) feed.scrollTop = feed.scrollHeight;
+    if (stick) toBottom();
     return el;
   }
   // P-40/P-41 HUD + Turn Inspector & P-28 asleep banner
@@ -1265,7 +1299,7 @@ select option{background:var(--panel);color:var(--text)}
         sth.hidden = !(showTh && ev.thinking);
         sth.textContent = ev.thinking || '';
         el.querySelector('.sb').textContent = ev.text || '';
-        if (stick) feed.scrollTop = feed.scrollHeight;
+        if (stick) toBottom();
         break;
       }
       case 'agent': {
@@ -1295,7 +1329,7 @@ select option{background:var(--panel);color:var(--text)}
         const el = cmds.get(ev.cid); if (!el) break;
         const stick = nearBottom(); const pre = el.querySelector('pre');
         pre.textContent += ev.chunk; pre.scrollTop = pre.scrollHeight;
-        if (stick) feed.scrollTop = feed.scrollHeight; break;
+        if (stick) toBottom(); break;
       }
       case 'command_end': {
         const el = cmds.get(ev.cid); if (!el) break;
@@ -1319,7 +1353,7 @@ select option{background:var(--panel);color:var(--text)}
         pre.appendChild(span);
         if (pre.textContent.length > 32768) pre.textContent = pre.textContent.slice(-32768);
         pre.scrollTop = pre.scrollHeight;
-        if (stick) feed.scrollTop = feed.scrollHeight;
+        if (stick) toBottom();
         break;
       }
       case 'job_end': {
@@ -2580,7 +2614,7 @@ select option{background:var(--panel);color:var(--text)}
       if (state.agentState === 'working' || (state.approvals && state.approvals.length) || (state.oauthApprovals && state.oauthApprovals.length)) {
         if (!act && lastType !== 'agent' && lastType !== 'question') startAct('Thinking…', lastType === 'user' ? lastUserT : 0);
       } else actEnd();
-      feed.scrollTop = feed.scrollHeight;
+      toBottom();
     });
     es.addEventListener('message', (e) => render(JSON.parse(e.data)));
     es.onerror = () => { $('#status').className = 'pill st-offline'; $('#statusText').textContent = 'server unavailable…'; };

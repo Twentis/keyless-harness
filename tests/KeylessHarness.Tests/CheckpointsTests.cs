@@ -416,7 +416,8 @@ public class CheckpointsTests
     public void Scrolling_is_followed_once_per_idle_moment_not_once_per_event()
     {
         var mw = Src("MainWindow.cs");
-        Assert.Contains("_feedScroll.ScrollChanged += (_, _) => QueueCheckpointSync();", mw);
+        // P-51 runs the cheap jump-button check on the same event; the checkpoint sync itself stays queued once per idle moment
+        Assert.Contains("_feedScroll.ScrollChanged += (_, _) => { QueueCheckpointSync(); SyncJumpBottom(); };", mw);
         Assert.Matches(@"void QueueCheckpointSync\(\)\s*\{\s*if \(_cpPosted \|\| _checkpoints\.Count == 0\) return;\s*_cpPosted = true;\s*Dispatcher\.UIThread\.Post\(\(\) => \{ _cpPosted = false; Safe\(SyncCheckpoints\); \}, DispatcherPriority\.Background\);", mw);
         Assert.Contains("_checkpoints.Sync(tops, _feedScroll.Offset.Y)", mw);
     }

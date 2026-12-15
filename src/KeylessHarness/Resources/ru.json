@@ -915,6 +915,7 @@
   "Model is required": "Укажите модель",
   "API agent saved": "API-агент сохранён",
   "Models on this key": "Модели на этом ключе",
+  "Jump to bottom": "Вниз, к новым сообщениям",
   "Keep several models of this provider here and switch the active one without creating another agent.": "Держите здесь несколько моделей этого провайдера и переключайте активную, не создавая нового агента.",
   "+ Keep this model": "+ Оставить эту модель",
   "Make this the active model": "Сделать активной",

@@ -37,6 +37,13 @@ public sealed class MainWindow : Window, IPanelHost
     readonly Control _welcome;
     readonly ScrollViewer _feedScroll;
     readonly StackPanel _feed;
+    readonly Button _jumpBottomBtn;
+    readonly Border _jumpBottomBadge;
+    readonly TextBlock _jumpBottomCount;
+    readonly DispatcherTimer _jumpScrollTimer;
+    double _jumpFromY, _jumpToY;
+    int _jumpStep;
+    int _unreadBelow;
     readonly Border _live;
     readonly TextBlock _liveText;
     readonly Button _liveStop;
@@ -381,11 +388,33 @@ public sealed class MainWindow : Window, IPanelHost
         _wInstr = T("default", 11.5, Text, FontWeight.Medium);
         _wWf = T("0", 11.5, Text, FontWeight.Medium);
         _feedScroll = new ScrollViewer { Content = _feed, IsVisible = false };
-        _feedScroll.ScrollChanged += (_, _) => QueueCheckpointSync(); // P-16: which user message the view is at
+        _feedScroll.ScrollChanged += (_, _) => { QueueCheckpointSync(); SyncJumpBottom(); }; // P-16 + P-51
         _welcome = BuildWelcome();
+        _jumpBottomCount = new TextBlock { Name = "JumpBottomCount", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+        _jumpBottomBadge = new Border { Name = "JumpBottomBadge", Background = Accent, CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 1), IsVisible = false, Child = _jumpBottomCount };
+        _jumpBottomBtn = new Button
+        {
+            Name = "JumpBottomBtn",
+            MinWidth = 34,
+            Height = 34,
+            Padding = new Thickness(9, 0),
+            CornerRadius = new CornerRadius(17),
+            Background = Surface2,
+            BorderBrush = Edge2,
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(0, 0, 18, 14),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            IsVisible = false,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Children = { Icon(Ic.Down, 15, Text), _jumpBottomBadge } },
+        };
+        ToolTip.SetTip(_jumpBottomBtn, Loc.T("Jump to bottom"));
+        _jumpBottomBtn.Click += (_, _) => Safe(JumpToBottomSmooth);
         var feedArea = new Grid();
         feedArea.Children.Add(_welcome);
         feedArea.Children.Add(_feedScroll);
+        feedArea.Children.Add(_jumpBottomBtn);
 
         // ── live bar & approvals ──
         _liveText = T("Working…", 12, Text2);
@@ -632,6 +661,26 @@ public sealed class MainWindow : Window, IPanelHost
             if (IsNearFeedBottom()) PostFeedScrollToEnd();
         });
 
+        // P-51: smooth ease-out scroll to bottom when clicking JumpBottomBtn
+        _jumpScrollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _jumpScrollTimer.Tick += (_, _) => Safe(() =>
+        {
+            const int totalSteps = 8;
+            _jumpStep++;
+            var targetY = Math.Max(0, _feedScroll.Extent.Height - _feedScroll.Viewport.Height);
+            if (_jumpStep >= totalSteps || Math.Abs(targetY - _jumpFromY) < 4)
+            {
+                _jumpScrollTimer.Stop();
+                _feedScroll.Offset = new Vector(_feedScroll.Offset.X, targetY);
+                _feedScroll.ScrollToEnd();
+                SyncJumpBottom();
+                return;
+            }
+            var t = (double)_jumpStep / totalSteps;
+            var ease = 1.0 - Math.Pow(1.0 - t, 3);
+            _feedScroll.Offset = new Vector(_feedScroll.Offset.X, _jumpFromY + (targetY - _jumpFromY) * ease);
+        });
+
         _app.OnUiEvent += OnEvent;
         _app.OnUiHistory += OnHistory;
         _app.OnUiState += OnState;
@@ -644,6 +693,7 @@ public sealed class MainWindow : Window, IPanelHost
             _skillTimer.Stop();
             _acTimer.Stop();
             _cpFlashTimer.Stop();
+            _jumpScrollTimer.Stop();
             _middleScroll.Dispose();
             foreach (var c in _commands.Values) c.Stop();
             foreach (var p in _panes.ToList()) p.Stop();
@@ -677,7 +727,7 @@ public sealed class MainWindow : Window, IPanelHost
     {
         foreach (var c in _commands.Values) c.Stop();
         _feed.Children.Clear(); _items.Clear(); _commands.Clear(); _thoughts.Clear();
-        _checkpoints.Clear(); EndCheckpointFlash(); ClearStreamBubble(); // P-16/P-25: reset transient state
+        _checkpoints.Clear(); EndCheckpointFlash(); ClearStreamBubble(); _unreadBelow = 0; _jumpScrollTimer.Stop(); // P-16/P-25/P-51
         foreach (var ev in list.Skip(Math.Max(0, list.Count - REPLAY_MAX))) Append(ev, false, true);
         _liveRecent.Clear();
         _liveRecent.AddRange(list.Skip(Math.Max(0, list.Count - LIVE_MAX)));
@@ -728,8 +778,14 @@ public sealed class MainWindow : Window, IPanelHost
         if (cmd != null) _commands[(int)Js.NumOr(ev["cid"], 0)] = cmd;
         var isThought = type == "thought";
         if (isThought) ctrl.IsVisible = _showThoughts;
+        var wasNear = IsNearFeedBottom();
         _feed.Children.Add(ctrl);
         _items.Add((ctrl, Feed.SearchText(ev), isThought));
+        if (!replay && !wasNear && !isThought)
+        {
+            _unreadBelow++;
+            SyncJumpBottom();
+        }
         var cp = Feed.UserCheckpoint(ev); // P-16: a message of the user is a checkpoint of the chat
         if (cp != null) _checkpoints.Add(cp.Value.text, cp.Value.at, ctrl);
         if (_items.Count > REPLAY_MAX * 2) { var oldest = _items[0].Item1; _feed.Children.RemoveAt(0); _items.RemoveAt(0); _checkpoints.Remove(oldest); }
@@ -762,6 +818,29 @@ public sealed class MainWindow : Window, IPanelHost
     }
 
     bool IsNearFeedBottom() => _feedScroll.Offset.Y >= _feedScroll.Extent.Height - _feedScroll.Viewport.Height - 120;
+
+    internal void SyncJumpBottom()
+    {
+        var maxY = Math.Max(0, _feedScroll.Extent.Height - _feedScroll.Viewport.Height);
+        var dist = maxY - _feedScroll.Offset.Y;
+        if (dist < 120) _unreadBelow = 0;
+        var show = _feedScroll.IsVisible && _feedScroll.Viewport.Height > 0 && dist >= Math.Max(220, _feedScroll.Viewport.Height * 0.85);
+        _jumpBottomBtn.IsVisible = show;
+        _jumpBottomBadge.IsVisible = show && _unreadBelow > 0;
+        _jumpBottomCount.Text = _unreadBelow > 99 ? "99+" : _unreadBelow.ToString();
+    }
+
+    void JumpToBottomSmooth()
+    {
+        _unreadBelow = 0;
+        _jumpBottomBadge.IsVisible = false;
+        _jumpBottomBtn.IsVisible = false;
+        _jumpFromY = _feedScroll.Offset.Y;
+        _jumpToY = Math.Max(0, _feedScroll.Extent.Height - _feedScroll.Viewport.Height);
+        _jumpStep = 0;
+        if (Math.Abs(_jumpToY - _jumpFromY) < 4) { _feedScroll.ScrollToEnd(); SyncJumpBottom(); return; }
+        _jumpScrollTimer.Start();
+    }
 
     void PostFeedScrollToEnd()
     {
