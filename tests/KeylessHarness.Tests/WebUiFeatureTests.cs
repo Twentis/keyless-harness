@@ -326,6 +326,17 @@ public class WebUiFeatureTests
             Loc.Lang = prev;
         }
     }
+
+    [Fact]
+    public void B28_hosted_modal_inputs_have_text_type_and_consistent_form_styles()
+    {
+        var ui = Ui();
+        foreach (var id in new[] { "hName", "hRole", "hBaseUrl", "hModel" })
+            Assert.Matches($@"<input[^>]*\bid=""{id}""[^>]*\btype=""text""", ui);
+        Assert.Contains(".sh-body input:not([type]),.sh-body input[type=number],.sh-body input[type=text],.sh-body input[type=password],.sh-body select,.sh-body textarea", ui);
+        Assert.Contains(".sh-body .col input[type=number],#hostedEdit input[type=number]{width:100%;font-family:var(--mono)}", ui);
+        Assert.Contains(".sh-body input:not([type=checkbox]):not([type=color]):focus,.sh-body textarea:focus,#memIn:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg)}", ui);
+    }
 }
 
 

@@ -453,10 +453,15 @@ body.fresh #acMenu{left:20px;right:20px}
 .sh-ft{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
 .row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:8px 0;border-bottom:1px solid var(--line);font-size:13.5px}
 .col{display:block;padding:8px 0;font-size:13.5px}.col span{display:block;margin-bottom:6px}
-.sh-body input[type=number],.sh-body input[type=text],.sh-body input[type=password],.sh-body select,.sh-body textarea,#skName,#skTitle,#skDesc,#skTriggers,#skFiles,#skBody,#memIn{width:100%;background-color:var(--term);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:7px 10px;font:13px var(--sans)}
+.sh-body input:not([type]),.sh-body input[type=number],.sh-body input[type=text],.sh-body input[type=password],.sh-body select,.sh-body textarea,#skName,#skTitle,#skDesc,#skTriggers,#skFiles,#skBody,#memIn{width:100%;min-height:34px;background-color:var(--term);border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:7px 10px;font:13px var(--sans)}
 .sh-body .row select{width:auto;max-width:56%;min-width:140px}
 .sh-body select{padding-right:30px}
-.sh-body input[type=number]{width:84px}.sh-body input[type=text],.sh-body input[type=password],.sh-body textarea{font-family:var(--mono)}.sh-body textarea{resize:vertical}
+.sh-body input[type=number]{width:84px}.sh-body .col input[type=number],#hostedEdit input[type=number]{width:100%;font-family:var(--mono)}.sh-body input:not([type]),.sh-body input[type=text],.sh-body input[type=password],.sh-body textarea{font-family:var(--mono)}.sh-body textarea{resize:vertical}
+.sh-body .col .row input:not([type=checkbox]):not([type=color]){width:auto;flex:1;min-width:0}
+.sh-body input:not([type=checkbox]):not([type=color]):hover,.sh-body textarea:hover,#memIn:hover{border-color:var(--faint)}
+.sh-body input:not([type=checkbox]):not([type=color]):focus,.sh-body textarea:focus,#memIn:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-bg)}
+.sh-body input:not([type=checkbox]):not([type=color]):disabled,.sh-body textarea:disabled{opacity:.55;cursor:default}
+.sh-body input::placeholder,.sh-body textarea::placeholder,#memIn::placeholder{color:var(--faint)}
 /* P-19: one look for every select. appearance:none removes the system arrow, the two gradients draw
    a small chevron from --faint (no image, so it follows the theme); the popup itself is darkened by
    color-scheme above, which is what makes the option list readable on dark themes. */
@@ -737,15 +742,15 @@ select option{background:var(--panel);color:var(--text)}
     <div id="hostedEdit" hidden>
       <div class="col"><span>Preset</span><select id="hPreset"><option value="custom">Custom</option><option value="openai">OpenAI (api.openai.com)</option><option value="anthropic">Anthropic (api.anthropic.com)</option><option value="openrouter">OpenRouter (openrouter.ai)</option><option value="ollama">Ollama (localhost:11434)</option><option value="lmstudio">LM Studio (localhost:1234)</option></select></div>
       <div class="hgrid">
-        <label class="col"><span>Name</span><input id="hName" maxlength="40" placeholder="local-qwen" autocomplete="off" spellcheck="false"></label>
-        <label class="col"><span>Role (optional)</span><input id="hRole" maxlength="160" placeholder="code review, fast helper" autocomplete="off"></label>
+        <label class="col"><span>Name</span><input id="hName" type="text" maxlength="40" placeholder="local-qwen" autocomplete="off" spellcheck="false"></label>
+        <label class="col"><span>Role (optional)</span><input id="hRole" type="text" maxlength="160" placeholder="code review, fast helper" autocomplete="off"></label>
       </div>
       <div class="hgrid">
         <div class="col"><span>Provider</span><select id="hProvider"><option value="openai">OpenAI-compatible</option><option value="anthropic">Anthropic</option></select></div>
-        <label class="col"><span>Base URL</span><input id="hBaseUrl" placeholder="http://localhost:11434/v1" autocomplete="off" spellcheck="false"></label>
+        <label class="col"><span>Base URL</span><input id="hBaseUrl" type="text" placeholder="http://localhost:11434/v1" autocomplete="off" spellcheck="false"></label>
       </div>
       <label class="col"><span>API key</span><div class="row" style="padding:0;border:0;gap:6px"><input id="hKey" type="password" placeholder="Optional for local models" autocomplete="off" spellcheck="false" style="flex:1"><button class="btn" id="hClearKey" type="button" hidden>Clear key</button></div><div class="hint" id="hKeyHint">Protected with Windows DPAPI on this PC; never sent to LAN/remote views.</div></label>
-      <label class="col"><span>Model</span><div class="row" style="padding:0;border:0;gap:6px"><input id="hModel" list="hModels" placeholder="qwen2.5-coder:14b" autocomplete="off" spellcheck="false" style="flex:1"><datalist id="hModels"></datalist><button class="btn" id="hTest" type="button">Test &amp; fetch models</button></div><div class="hint" id="hTestOut"></div></label>
+      <label class="col"><span>Model</span><div class="row" style="padding:0;border:0;gap:6px"><input id="hModel" type="text" list="hModels" placeholder="qwen2.5-coder:14b" autocomplete="off" spellcheck="false" style="flex:1"><datalist id="hModels"></datalist><button class="btn" id="hTest" type="button">Test &amp; fetch models</button></div><div class="hint" id="hTestOut"></div></label>
       <div class="hgrid">
         <div class="col"><span>Reasoning effort</span><select id="hEffort"><option value="">Default (none)</option><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></div>
         <label class="col"><span>Context window (tokens)</span><input id="hCtx" type="number" min="1024" max="2000000" value="32768"></label>
