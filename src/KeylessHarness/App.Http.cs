@@ -84,7 +84,17 @@ public partial class App
     static readonly byte[] APP_ICON_PNG = Embedded.Bytes("app-icon.png");
     string UiUrl() => $"http://127.0.0.1:{args.Port}/ui/{UI_TOKEN}";
 
-    bool IsLocalRequest(HttpContext ctx) => IsLoopbackIp(RemoteIp(ctx)) && !ViaProxy(ctx);   // requests through the tunnel also come from 127.0.0.1, but carry these headers
+    bool IsLocalRequest(HttpContext ctx) => IsLoopbackIp(RemoteIp(ctx)) && !ViaProxy(ctx);
+
+    /// <summary>
+    /// The request names this PC in its Host header (127.0.0.1, localhost or [::1] on our port). A page on another site that
+    /// re-points its own domain to 127.0.0.1 (DNS rebinding) still sends its own host name, so it fails here.
+    /// </summary>
+    bool HostIsLocal(HttpContext ctx)
+    {
+        var h = (H(ctx, "host") ?? "").Trim().ToLowerInvariant();
+        return h == $"127.0.0.1:{args.Port}" || h == $"localhost:{args.Port}" || h == $"[::1]:{args.Port}";
+    }   // requests through the tunnel also come from 127.0.0.1, but carry these headers
 
     bool OriginOk(HttpContext ctx)
     {
@@ -875,6 +885,44 @@ if(j.url)location.replace(j.url);else e.textContent=j.error||'Error'}catch(x){e.
         if (await HandlePairing(ctx, path)) return;
 
         if (method == "GET" && (path == "/" || path == "/health")) { await Text(ctx, 200, "keyless: ok"); return; }
+
+        if (method == "GET" && path == "/app")
+        {
+            // the redirect hands out the UI token: only to this PC, and only when it is addressed by a local name (no DNS rebinding)
+            if (!args.Ui || !IsLocalRequest(ctx) || !HostIsLocal(ctx)) { await NotFound(ctx); return; }
+            ctx.Response.StatusCode = 302;
+            ctx.Response.Headers["Location"] = $"/ui/{UI_TOKEN}";
+            ctx.Response.Headers["Cache-Control"] = "no-store";
+            return;
+        }
+        if (method == "GET" && path == "/manifest.webmanifest")
+        {
+            var client = UiClient(ctx);
+            if (!args.Ui || client == null) { await NotFound(ctx); return; }
+            var manifest = new JsonObject
+            {
+                ["name"] = "Keyless Harness",
+                ["short_name"] = "Keyless",
+                ["start_url"] = client == "local" ? "/app" : "/",
+                ["scope"] = "/",
+                ["display"] = "standalone",
+                ["background_color"] = "#060608",
+                ["theme_color"] = "#060608",
+                ["icons"] = new JsonArray
+                {
+                    new JsonObject { ["src"] = "/icon.png", ["sizes"] = "1024x1024", ["type"] = "image/png", ["purpose"] = "any" },
+                },
+            };
+            await Text(ctx, 200, Js.Stringify(manifest), "application/manifest+json; charset=utf-8", Hd(("Cache-Control", "no-store")));
+            return;
+        }
+        if (method == "GET" && path == "/sw.js")
+        {
+            if (!args.Ui || UiClient(ctx) == null) { await NotFound(ctx); return; }
+            const string sw = "self.addEventListener('install',()=>self.skipWaiting());self.addEventListener('activate',e=>e.waitUntil(self.clients.claim()));";
+            await Text(ctx, 200, sw, "application/javascript; charset=utf-8", Hd(("Cache-Control", "no-store"), ("Service-Worker-Allowed", "/")));
+            return;
+        }
 
         if (path.StartsWith("/ui/")) { await HandleUi(ctx, path); return; }
 

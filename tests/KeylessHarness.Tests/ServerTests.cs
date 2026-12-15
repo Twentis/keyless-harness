@@ -50,6 +50,36 @@ public class ServerTests
             var uiPage = await Http.GetStringAsync($"http://127.0.0.1:{port}/ui/{app.UI_TOKEN}");
             Assert.Contains("<html", uiPage);
             Assert.Contains("Connect an agent", uiPage);
+            Assert.Contains("/manifest.webmanifest", uiPage);
+
+            // Local /app redirects to the active UI token, while tunnel/proxy requests are blocked.
+            using var noFollow = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
+            var appRedirect = await noFollow.GetAsync($"http://127.0.0.1:{port}/app");
+            Assert.Equal(302, (int)appRedirect.StatusCode);
+            Assert.Equal($"/ui/{app.UI_TOKEN}", appRedirect.Headers.Location?.ToString());
+
+            var appViaTunnel = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/app");
+            appViaTunnel.Headers.Add("X-Forwarded-For", "203.0.113.5");
+            Assert.Equal(404, (int)(await noFollow.SendAsync(appViaTunnel)).StatusCode);
+
+            // DNS rebinding: a page on another site that points its own name at 127.0.0.1 still sends that name as Host,
+            // so it must not get the redirect that carries the UI token.
+            var appRebound = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/app");
+            appRebound.Headers.Host = $"evil.example:{port}";
+            Assert.Equal(404, (int)(await noFollow.SendAsync(appRebound)).StatusCode);
+            var appLocalhost = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{port}/app");
+            appLocalhost.Headers.Host = $"localhost:{port}";
+            Assert.Equal(302, (int)(await noFollow.SendAsync(appLocalhost)).StatusCode);
+
+            var manifestResp = await Http.GetAsync($"http://127.0.0.1:{port}/manifest.webmanifest");
+            Assert.Equal(200, (int)manifestResp.StatusCode);
+            var manifest = JsonNode.Parse(await manifestResp.Content.ReadAsStringAsync())!;
+            Assert.Equal("/app", Js.Str(manifest["start_url"]));
+            Assert.Equal("standalone", Js.Str(manifest["display"]));
+
+            var swResp = await Http.GetAsync($"http://127.0.0.1:{port}/sw.js");
+            Assert.Equal(200, (int)swResp.StatusCode);
+            Assert.Equal("/", swResp.Headers.GetValues("Service-Worker-Allowed").Single());
         }
         finally { await server.StopAsync(); }
     }

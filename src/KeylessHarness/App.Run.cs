@@ -117,6 +117,23 @@ public partial class App
 
     WebApplication server;
 
+    /// <summary>The process id recorded in running.json, or -1 when there is none or it cannot be read.</summary>
+    int RunFilePid()
+    {
+        try { return (int)Js.NumOr((JsonNode.Parse(File.ReadAllText(RUN_FILE)) as JsonObject)?["pid"], -1); } catch { return -1; }
+    }
+
+    /// <summary>
+    /// running.json belongs to another keyless that is still alive. A second copy in console mode (a test server, the web UI
+    /// script on another port) must not take it over: the desktop window and start-webui.ps1 use it to find the running copy.
+    /// </summary>
+    bool RunFileOwnedByAnother()
+    {
+        var pid = RunFilePid();
+        if (pid <= 0 || pid == Pid) return false;
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited; } catch { return false; }
+    }
+
     /// <summary>Ends keyless processes from older builds and the ngrok copy keyless downloaded itself.</summary>
     async Task CleanUpStaleCopies()
     {
@@ -152,7 +169,7 @@ public partial class App
         Terminal.Write("\n" + gray("Shutting down…") + "\n");
         foreach (var j in jobs.Values) if (j.Running) j.Child?.KillTree();
         tunnelProc?.Kill();
-        if (args.Window == true) try { File.Delete(RUN_FILE); } catch { }
+        if (args.Ui && RunFilePid() == Pid) try { File.Delete(RUN_FILE); } catch { } // only our own record: another copy may own it
         foreach (var res in sseClients) res.End();
         try { logStream?.Flush(); logStream?.Dispose(); } catch { }
         _ = server?.StopAsync(new CancellationTokenSource(200).Token);
@@ -251,7 +268,7 @@ public partial class App
         }
         if (args.Port != basePort) Sys("warn", $"Port {basePort} was busy, using {args.Port} instead.");
 
-        if (args.Window == true) try { Js.WriteAllTextPrivateSync(RUN_FILE, Js.Stringify(new JsonObject { ["pid"] = Pid, ["port"] = args.Port, ["url"] = UiUrl() })); } catch { }
+        if (args.Ui && (args.Window == true || !RunFileOwnedByAnother())) try { Js.WriteAllTextPrivateSync(RUN_FILE, Js.Stringify(new JsonObject { ["pid"] = Pid, ["port"] = args.Port, ["url"] = UiUrl() })); } catch { }
         Sys("info", $"Local server: http://127.0.0.1:{args.Port}");
         if (args.Ui)
         {
