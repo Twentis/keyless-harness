@@ -74,8 +74,8 @@ public class TelemetryTests
     [Fact]
     public void Desktop_and_Web_wire_telemetry_hud_turn_inspector_and_asleep_banner()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var mw = T.DesktopSrc("MainWindow");
+        var panels = T.DesktopSrc("Panels");
         var ui = File.ReadAllText(T.RepoFile("src/KeylessHarness/Web/ui.html"));
         var ru = File.ReadAllText(T.RepoFile("src/KeylessHarness/Resources/ru.json"));
 

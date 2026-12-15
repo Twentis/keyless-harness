@@ -38,7 +38,7 @@ public class DesktopUiLoadTests
     [Fact]
     public void MainWindow_throttles_and_coalesces_ScrollToEnd_and_stops_timers_on_close()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("readonly DispatcherTimer _tick, _scrollTimer;", mw);
         Assert.Contains("void PostFeedScrollToEnd()", mw);
         Assert.Contains("if (_scrollPosted) return;", mw);

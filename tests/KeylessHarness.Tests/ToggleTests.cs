@@ -141,6 +141,6 @@ public class ToggleTests
         Assert.Contains("input type=\"checkbox\" data-toggle=", ui);
         Assert.Contains("s.enabled ? ' checked' : ''", ui);
         Assert.Contains("const t = e.target.closest('[data-toggle]')", ui);
-        Assert.Contains("app.SetSkillMode", File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs")));
+        Assert.Contains("app.SetSkillMode", T.DesktopSrc("Panels"));
     }
 }

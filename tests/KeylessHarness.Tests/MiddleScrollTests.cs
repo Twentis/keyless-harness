@@ -15,7 +15,7 @@ namespace KeylessHarness.Tests;
 /// </summary>
 public class MiddleScrollTests
 {
-    static string Src(string rel) => File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/" + rel));
+    static string Src(string rel) => T.DesktopSrc(rel);
     static ScrollMetrics M(double extentW, double extentH, double viewW, double viewH, bool canX = true, bool canY = true) => new(extentW, extentH, viewW, viewH, canX, canY);
 
     /// <summary>Auto-scroll left on by a wheel click at (100, 100); the pointer is now at (px, py).</summary>

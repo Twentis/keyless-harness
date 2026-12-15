@@ -104,7 +104,7 @@ public class PanelsRenderTests
     [Fact]
     public void Connect_and_Skills_free_the_kept_controls_before_reusing_them()
     {
-        var src = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var src = T.DesktopSrc("Panels");
         Assert.Contains("var (_, n, r) = draft[i]; Reparent.Free(n); Reparent.Free(r);", src);
         Assert.Contains("sp.Children.Add(Reparent.Free(tryBox));", src);
         Assert.Contains("sp.Children.Add(Reparent.Free(tryOut));", src);

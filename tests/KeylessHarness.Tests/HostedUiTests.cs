@@ -125,7 +125,7 @@ public class HostedUiTests
     [Fact]
     public void Panels_wires_HostedAgents_with_OnBack_and_P21_team_controls()
     {
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var panels = T.DesktopSrc("Panels");
         Assert.Contains("public static PanelSpec HostedAgents(KeylessHarness.App app, IPanelHost host)", panels);
         Assert.Contains("host.OpenPanel(HostedAgents(app, host))", panels);
         Assert.Contains("app.TestHostedModelsAsync(req)", panels);
@@ -152,8 +152,8 @@ public class HostedUiTests
     [Fact]
     public void Desktop_and_Web_wire_live_agent_stream_bubble_and_telemetry()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var mw = T.DesktopSrc("MainWindow");
+        var panels = T.DesktopSrc("Panels");
         var ui = File.ReadAllText(T.RepoFile("src/KeylessHarness/Web/ui.html"));
 
         Assert.Contains("if (type == \"agent_stream\") { if (!replay) ApplyAgentStream(ev); return; }", mw);

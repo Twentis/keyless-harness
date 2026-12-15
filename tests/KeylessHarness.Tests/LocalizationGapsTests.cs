@@ -17,7 +17,7 @@ namespace KeylessHarness.Tests;
 public class LocalizationGapsTests
 {
     static string Src(string rel) => File.ReadAllText(T.RepoFile("src/KeylessHarness/" + rel));
-    static string Desk(string file) => Src("Desktop/" + file);
+    static string Desk(string file) => T.DesktopSrc(file);
     static JsonObject Ru() => (JsonObject)JsonNode.Parse(Src("Resources/ru.json"))!;
     static string RuValue(string key) => Ru()[key]!.GetValue<string>();
 

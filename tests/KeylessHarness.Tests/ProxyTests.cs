@@ -190,7 +190,7 @@ public class ProxyTests
         Assert.Contains("proxy: state.remote ? undefined : S$('s_proxy').value.trim()", ui);
         Assert.Contains("S$('s_proxy').value = state.remote ? '' : (c.proxy || '')", ui);
 
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var panels = T.DesktopSrc("Panels");
         Assert.Contains("Field(\"Proxy for the internet\", proxyBox,", panels);
         Assert.Contains("[\"proxy\"] = (proxyBox.Text ?? \"\").Trim(),", panels);
     }

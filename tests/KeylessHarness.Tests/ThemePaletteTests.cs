@@ -90,7 +90,7 @@ public class ThemePaletteTests
     [Fact]
     public void The_settings_panel_uses_the_helpers_when_a_preset_is_picked_and_the_palette_is_written()
     {
-        var src = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var src = T.DesktopSrc("Panels");
         var m = Regex.Match(src, @"theme\.SelectionChanged\s*\+=\s*\(_, _\)\s*=>\s*\{([\s\S]*?)\};");
         Assert.True(m.Success, "theme.SelectionChanged handler not found in Panels.cs");
         var body = m.Groups[1].Value;

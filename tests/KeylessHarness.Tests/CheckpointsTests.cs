@@ -13,7 +13,7 @@ namespace KeylessHarness.Tests;
 /// </summary>
 public class CheckpointsTests
 {
-    static string Src(string rel) => File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/" + rel));
+    static string Src(string rel) => T.DesktopSrc(rel);
     static JsonObject Ru() => (JsonObject)JsonNode.Parse(File.ReadAllText(T.RepoFile("src/KeylessHarness/Resources/ru.json")))!;
 
     static CheckpointList<string> List(params string[] texts)

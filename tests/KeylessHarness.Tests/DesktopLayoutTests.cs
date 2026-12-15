@@ -107,7 +107,7 @@ public class DesktopLayoutTests
         Assert.Contains("header.Children.Add(FlexRow(pathT,", feed);
         Assert.Contains("d.Children.Add(FlexRow(detailT ?? titleT,", feed);
 
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("Child = FlexRow(_title, Icon(Ic.Code, 14, Accent), _title),", mw);
         Assert.Contains("top.Children.Add(FlexRow(titleTab, _showSide, titleTab));", mw);
         Assert.Contains("var cfootRow = FlexRow(8, folderBtn, folderBtn, modeBtn);", mw);
@@ -119,14 +119,14 @@ public class DesktopLayoutTests
         Assert.Contains("top.Children.Add(FlexRow(nm,", lp);
         Assert.Contains("_teamClaims.Children.Add(FlexRow(p,", lp);
 
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var panels = T.DesktopSrc("Panels");
         Assert.Contains("head.Children.Add(FlexRow(nameTb,", panels);
     }
 
     [Fact]
     public void BuildWelcome_wraps_action_buttons_and_scrolls_vertically()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("var btns = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };", mw);
         Assert.Contains("_wProj.MaxWidth = 180;", mw);
         Assert.Contains("HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,", mw);
@@ -136,7 +136,7 @@ public class DesktopLayoutTests
     [Fact]
     public void MainWindow_wires_FitSheet_and_FitLivePane_on_resize_scale_and_sidebar()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("DesktopLayout.SheetSize(Bounds.Width, Bounds.Height, _uiScale, _panel.Width)", mw);
         Assert.Contains("DesktopLayout.LivePaneWidth(Bounds.Width, _uiScale, _sidebar.IsVisible, _sidebar.Width, _liveWidth)", mw);
         Assert.Contains("SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });", mw);
@@ -160,7 +160,7 @@ public class DesktopLayoutTests
     [Fact]
     public void Panel_ComboBoxes_avoid_rigid_narrow_Width_that_clips_localized_labels()
     {
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
+        var panels = T.DesktopSrc("Panels");
         var matches = Regex.Matches(panels, @"new ComboBox\s*\{[^}]*\bWidth\s*=");
         Assert.Empty(matches);
     }

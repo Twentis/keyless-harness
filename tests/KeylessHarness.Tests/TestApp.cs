@@ -58,5 +58,19 @@ public static class T
         return Path.Combine(new[] { dir?.FullName ?? "." }.Concat(parts).ToArray());
     }
 
+    /// <summary>
+    /// P-11: the source of a Desktop class as one text, whether it lives in one file or in partial files:
+    /// <c>DesktopSrc("MainWindow")</c> reads <c>MainWindow.cs</c> and then every <c>MainWindow.*.cs</c> (sorted),
+    /// so source checks keep working when a large class is split up.
+    /// </summary>
+    public static string DesktopSrc(string name)
+    {
+        if (name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)) name = name[..^3];
+        var dir = RepoFile("src", "KeylessHarness", "Desktop");
+        var parts = new List<string> { Path.Combine(dir, name + ".cs") };
+        parts.AddRange(Directory.GetFiles(dir, name + ".*.cs").OrderBy(p => p, StringComparer.Ordinal));
+        return string.Join("\n", parts.Where(File.Exists).Select(File.ReadAllText));
+    }
+
     public static JsonObject Msg(string content) => new() { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = content } }) };
 }

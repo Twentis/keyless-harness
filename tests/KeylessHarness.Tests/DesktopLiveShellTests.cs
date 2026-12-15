@@ -158,7 +158,7 @@ public class DesktopLiveShellTests
     [Fact]
     public void MainWindow_wires_ResolveShared_and_CtrlL_and_pulse_dot()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("ResolveShared = fid => _app.SharedFilePath(fid),", mw);
         Assert.Contains("else if (!modal && ctrl && e.Key == Key.L) { ClearFeedView(); e.Handled = true; }", mw);
         Assert.Contains("var pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.Sin(_pulseStep * 0.45));", mw);

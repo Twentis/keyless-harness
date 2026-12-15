@@ -141,7 +141,7 @@ public class AskUserTests
     [Fact]
     public void Desktop_and_Web_wire_interactive_question_cards_and_web_live_job_streaming()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         var ui = File.ReadAllText(T.RepoFile("src/KeylessHarness/Web/ui.html"));
         var ru = File.ReadAllText(T.RepoFile("src/KeylessHarness/Resources/ru.json"));
 

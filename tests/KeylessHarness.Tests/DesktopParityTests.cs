@@ -12,7 +12,7 @@ public class DesktopParityTests
     {
         Assert.False(string.IsNullOrWhiteSpace(UiKit.Ic.Down));
         Assert.NotEqual(UiKit.Ic.Up, UiKit.Ic.Down);
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.DoesNotContain("IcArrowDown", mw);
         Assert.Contains("IconBtn(Ic.Down,", mw);
     }
@@ -20,7 +20,7 @@ public class DesktopParityTests
     [Fact]
     public void MainWindow_wires_API_agents_sidebar_entry_and_cached_topbar_hosted_pills()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("NavBtn(Ic.Agent, \"API agents\", ShowHostedAgents)", mw);
         Assert.Contains("void ShowHostedAgents() => OpenPanel(Panels.HostedAgents(_app, this));", mw);
         Assert.Contains("SyncHostedPills(s[\"hostedAgents\"] as JsonArray);", mw);
@@ -32,8 +32,8 @@ public class DesktopParityTests
     public void Desktop_and_Web_share_identical_theme_presets_and_core_parity_controls()
     {
         var ui = File.ReadAllText(T.RepoFile("src/KeylessHarness/Web/ui.html"));
-        var panels = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var panels = T.DesktopSrc("Panels");
+        var mw = T.DesktopSrc("MainWindow");
 
         // Exact same 7 theme preset IDs in Desktop UiKit and Web #s_theme
         var desktopIds = UiKit.ThemePresetList.Select(x => x.id).ToArray();

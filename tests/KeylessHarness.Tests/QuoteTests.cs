@@ -98,7 +98,7 @@ public class QuoteTests
     [Fact]
     public void The_desktop_composer_sends_the_quote()
     {
-        var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
+        var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("Quote = q =>", mw);
         Assert.Contains("SetQuote(null)", mw);
         Assert.Contains("pinned, exclude, quote)", mw);
