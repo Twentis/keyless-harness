@@ -33,14 +33,21 @@ public partial class App
 
     void LoadChats()
     {
+        var stripped = false;
         try
         {
             var d = JsonNode.Parse(File.ReadAllText(CHATS_FILE));
             if (d?["chats"] is JsonArray arr)
-                chats = arr.OfType<JsonObject>().Select(x => new Chat
+                chats = arr.OfType<JsonObject>().Select(x =>
                 {
-                    Id = Js.Str(x["id"]), Title = Js.Str(x["title"]), ProjectId = Js.StrOrNull(x["projectId"]), Created = (long)Js.NumOr(x["created"], 0), Updated = (long)Js.NumOr(x["updated"], 0),
-                    Events = ((x["events"] as JsonArray) ?? new JsonArray()).OfType<JsonObject>().Select(e => (JsonObject)e.DeepClone()).ToList(),
+                    var raw = ((x["events"] as JsonArray) ?? new JsonArray()).OfType<JsonObject>().ToList();
+                    var clean = raw.Where(e => Js.Str(e["type"]) != "agent_stream").Select(e => (JsonObject)e.DeepClone()).ToList();
+                    if (clean.Count != raw.Count) stripped = true;
+                    return new Chat
+                    {
+                        Id = Js.Str(x["id"]), Title = Js.Str(x["title"]), ProjectId = Js.StrOrNull(x["projectId"]), Created = (long)Js.NumOr(x["created"], 0), Updated = (long)Js.NumOr(x["updated"], 0),
+                        Events = clean,
+                    };
                 }).ToList();
             curChat = Js.StrOrNull(d?["current"]);
         }
@@ -50,6 +57,7 @@ public partial class App
         var cur = ChatCur();
         history.AddRange(cur.Events); cur.Events = new List<JsonObject>();
         evSeq = history.Aggregate(0L, (m, e) => Math.Max(m, (long)Js.NumOr(e["eid"], 0)));
+        if (stripped) SaveChats();
     }
 
     public void SaveChats()

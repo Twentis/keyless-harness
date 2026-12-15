@@ -73,6 +73,7 @@ public partial class App
         var targetChatId = ResolveEmitChatId(type);
         if (!string.IsNullOrEmpty(targetChatId) && targetChatId != curChat)
         {
+            if (type == "agent_stream") return ev;
             var bg = chats.FirstOrDefault(x => x.Id == targetChatId);
             if (bg != null)
             {
@@ -88,6 +89,15 @@ public partial class App
                 }
                 return ev;
             }
+        }
+
+        // Transient live-streaming frames replace an in-flight bubble and are ignored on replay,
+        // so keeping them out of history/chats.json prevents quadratic save bloat.
+        if (type == "agent_stream")
+        {
+            Broadcast("message", ev);
+            try { OnUiEvent?.Invoke((JsonObject)ev.DeepClone()); } catch { }
+            return ev;
         }
 
         history.Add(ev);

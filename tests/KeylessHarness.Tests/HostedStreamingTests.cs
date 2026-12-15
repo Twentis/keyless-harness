@@ -263,4 +263,61 @@ public class HostedStreamingTests
         Assert.Equal("call_0", reply.ToolCalls[0].Id);
         Assert.Equal("list_dir", reply.ToolCalls[0].Name);
     }
+
+    [Fact]
+    public void Real_Emit_skips_history_for_agent_stream_and_LoadChats_strips_legacy_stream_events()
+    {
+        var home = Directory.CreateTempSubdirectory("keyless-stream-real-").FullName;
+        try
+        {
+            var cfgDir = Path.Combine(home, ".keyless");
+            var workDir = Path.Combine(home, "work");
+            Directory.CreateDirectory(cfgDir);
+            Directory.CreateDirectory(workDir);
+
+            // Seed a bloated legacy chats.json containing agent_stream frames
+            var legacy = new JsonObject
+            {
+                ["current"] = "c1",
+                ["chats"] = new JsonArray
+                {
+                    new JsonObject
+                    {
+                        ["id"] = "c1",
+                        ["title"] = "Legacy",
+                        ["created"] = 1,
+                        ["updated"] = 1,
+                        ["events"] = new JsonArray
+                        {
+                            new JsonObject { ["type"] = "user", ["text"] = "hi", ["eid"] = 1, ["at"] = 1 },
+                            new JsonObject { ["type"] = "agent_stream", ["text"] = new string('x', 5000), ["eid"] = 2, ["at"] = 2 },
+                            new JsonObject { ["type"] = "agent", ["text"] = "hello", ["eid"] = 3, ["at"] = 3 },
+                        },
+                    },
+                },
+            };
+            File.WriteAllText(Path.Combine(cfgDir, "chats.json"), Js.Stringify(legacy));
+
+            var app = new App();
+            var args = Args.Parse(new[] { "--no-tunnel", "--no-open", "--no-window", "--no-log", "--root", workDir }, out _);
+            app.Init(args, home);
+
+            Assert.DoesNotContain(app.history, e => Js.Str(e["type"]) == "agent_stream");
+            Assert.Equal(2, app.history.Count);
+            Assert.DoesNotContain("agent_stream", File.ReadAllText(Path.Combine(cfgDir, "chats.json")));
+
+            var liveSeen = new List<string>();
+            app.OnUiEvent += ev => liveSeen.Add(Js.Str(ev["type"]));
+            app.Emit("agent_stream", new JsonObject { ["id"] = "s1", ["text"] = "partial", ["done"] = false });
+
+            Assert.Single(liveSeen, "agent_stream");
+            Assert.DoesNotContain(app.history, e => Js.Str(e["type"]) == "agent_stream");
+            app.SaveChats();
+            Assert.DoesNotContain("agent_stream", File.ReadAllText(Path.Combine(cfgDir, "chats.json")));
+        }
+        finally
+        {
+            try { Directory.Delete(home, true); } catch { }
+        }
+    }
 }
