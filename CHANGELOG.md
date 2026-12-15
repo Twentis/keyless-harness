@@ -7,6 +7,7 @@ All notable changes to Keyless Harness are documented in this file.
 ### Added
 - **Desktop ↔ Web UI parity (B26):** card `#main` 16px over `--bg`, sidebar 248px without right border, topbar 46px with neutral 1px line, `#ctxPill` in topbar, Team button, `Project | All` segment, New chat like Web, chat row actions on hover, Ctrl+L, pulsing dot, welcome like `.fresh-card`.
 - **Show HTML preview via WebView2 (P-pv):** embedded HTML preview in a right-side panel (`PreviewPane` + `WebView2Host`), fallback to Edge window when WebView2 unavailable. Security: local page with token only, outbound links on user click only to public addresses, subframes checked, `file://` blocked. `THIRD-PARTY-NOTICES.txt` with WebView2 BSD-3-Clause notice shipped with the installer.
+- **Floating Quote button in the Desktop feed (B26-i):** selecting text over a message shows the shadowed `Quote` button like the Web UI `#quoteBtn`; a selection over user messages works too (`DesktopLiveFeedQuoteTests`).
 
 ### Changed
 - **Desktop middle-mouse scroll like a browser (B27):** MiddleScroll anchor + smooth auto-scroll from the anchor, faster the farther the cursor, dead zone 12 px, click = sticky mode, anchor indicator. Same in Web UI (`initMiddleScroll`).
@@ -18,6 +19,7 @@ All notable changes to Keyless Harness are documented in this file.
 
 ### Fixed
 - **Test build warnings (MSB3277):** excluded unused `Microsoft.Web.WebView2.Wpf` / `Microsoft.Web.WebView2.WinForms` wrappers from the test project; test build now has 0 warnings.
+- **Chat isolation (B29):** viewing or switching a chat in the sidebar only changes the view — it no longer marks the chat active, writes a `divider` or wakes the agent; `AgentContext`, recent messages, memory reads/writes and approvals are bound to the agent chat, and `HostedRuntime` keeps isolated state per chat (`ChatRoutingTests`, `HostedAgentTests`).
 
 ## [0.6.1] - 2026-12-13
 
