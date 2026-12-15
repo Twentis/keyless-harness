@@ -21,7 +21,10 @@ public partial class App
         public string Role = "";
         public string Provider = "openai";      // "openai" | "anthropic"
         public string BaseUrl = LlmProviders.DefaultOpenAiBaseUrl;
+        /// <summary>The active model: every request goes to it.</summary>
         public string Model = "";
+        /// <summary>P-50: models kept for this provider and key; one of them is <see cref="Model"/>. Switching needs no restart.</summary>
+        public List<string> Models = new();
         public string Effort;                   // null | "low" | "medium" | "high"
         public int ContextWindow = 32768;
         public int MaxOutputTokens = 4096;
@@ -140,6 +143,7 @@ public partial class App
         ["provider"] = rt.Config.Provider,
         ["baseUrl"] = rt.Config.BaseUrl,
         ["model"] = rt.Config.Model,
+        ["models"] = Js.Arr(rt.Config.Models.Select(m => (JsonNode)m)),
         ["effort"] = rt.Config.Effort,
         ["contextWindow"] = rt.Config.ContextWindow,
         ["maxOutputTokens"] = rt.Config.MaxOutputTokens,
@@ -193,6 +197,7 @@ public partial class App
                 Provider = provider,
                 BaseUrl = baseUrl,
                 Model = model,
+                Models = HostedModelList(item["models"], model),
                 Effort = effort,
                 ContextWindow = Math.Clamp((int)Js.NumOr(item["contextWindow"], 32768), 1024, 2_000_000),
                 MaxOutputTokens = Math.Clamp((int)Js.NumOr(item["maxOutputTokens"], 4096), 64, 128_000),
@@ -262,6 +267,7 @@ public partial class App
                 ["provider"] = c.Provider,
                 ["baseUrl"] = c.BaseUrl,
                 ["model"] = c.Model,
+                ["models"] = Js.Arr(c.Models.Select(m => (JsonNode)m)),
                 ["effort"] = c.Effort,
                 ["contextWindow"] = c.ContextWindow,
                 ["maxOutputTokens"] = c.MaxOutputTokens,
@@ -302,6 +308,8 @@ public partial class App
 
         var model = (body.ContainsKey("model") ? Js.Str(body["model"]) : existing?.Config.Model ?? "").Trim();
         if (model.Length == 0) return (false, "model is required", null);
+        if (model.Length > MaxHostedModelLength) return (false, "model name is too long", null);
+        var models = HostedModelList(body.ContainsKey("models") ? body["models"] : existing != null ? Js.Arr(existing.Config.Models.Select(m => (JsonNode)m)) : null, model);
 
         string eErr = null;
         var effort = body.ContainsKey("effort")
@@ -344,6 +352,7 @@ public partial class App
             Provider = provider,
             BaseUrl = baseUrl,
             Model = model,
+            Models = models,
             Effort = effort,
             ContextWindow = ctxWin,
             MaxOutputTokens = maxOut,
@@ -1134,6 +1143,45 @@ public partial class App
         return changed;
     }
 
+    const int MaxHostedModels = 20, MaxHostedModelLength = 128;
+
+    /// <summary>P-50: the saved model list of a hosted agent: trimmed, unique, at most 20, and always with the active model first if it was missing.</summary>
+    internal static List<string> HostedModelList(JsonNode raw, string active)
+    {
+        var list = new List<string>();
+        foreach (var m in (raw as JsonArray ?? new JsonArray()).Select(x => Js.Str(x).Trim()))
+            if (m.Length > 0 && m.Length <= MaxHostedModelLength && !list.Contains(m, StringComparer.Ordinal) && list.Count < MaxHostedModels) list.Add(m);
+        active = (active ?? "").Trim();
+        if (active.Length > 0 && !list.Contains(active, StringComparer.Ordinal))
+        {
+            if (list.Count >= MaxHostedModels) list.RemoveAt(list.Count - 1);
+            list.Insert(0, active);
+        }
+        return list;
+    }
+
+    /// <summary>
+    /// P-50: makes <paramref name="model"/> the active model of a hosted agent (adding it to its list when it is new). The same provider
+    /// and key serve it, the next request already goes to it, and the conversation goes on: nothing restarts.
+    /// </summary>
+    public (bool ok, string error, HostedRuntime rt) SwitchHostedModel(string name, string model)
+    {
+        name = (name ?? "").Trim().ToLowerInvariant();
+        var rt = hostedAgents.FirstOrDefault(x => x.Config.Name == name);
+        if (rt == null) return (false, $"No API agent \"{name}\"", null);
+        model = (model ?? "").Trim();
+        if (model.Length == 0) return (false, "model is required", rt);
+        if (model.Length > MaxHostedModelLength) return (false, "model name is too long", rt);
+        if (rt.Config.Model == model) return (true, null, rt);
+        var was = rt.Config.Model;
+        rt.Config.Model = model;
+        rt.Config.Models = HostedModelList(Js.Arr(rt.Config.Models.Select(m => (JsonNode)m)), model);
+        SaveHostedConfig();
+        Sys("info", $"Agent \"{name}\" now uses the model {model} (was {was}).");
+        ScheduleState();
+        return (true, null, rt);
+    }
+
     // ─────────────────────────── HTTP routes (/api/hosted, this PC only) ───────────────────────────
     internal async Task HandleHostedApi(HttpContext ctx, string method, string sub, JsonObject body, bool lan)
     {
@@ -1181,6 +1229,14 @@ public partial class App
             var (ok, err) = DeleteHostedAgent(name);
             if (!ok) { await SendJson(ctx, 404, new JsonObject { ["ok"] = false, ["error"] = err }); return; }
             await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["agents"] = HostedSnapshot() });
+            return;
+        }
+
+        if (method == "POST" && parts.Length == 2 && parts[1] == "model")
+        {
+            var (ok, err, rt) = SwitchHostedModel(Uri.UnescapeDataString(parts[0]), Js.Str(body?["model"]));
+            if (!ok) { await SendJson(ctx, rt == null ? 404 : 400, new JsonObject { ["ok"] = false, ["error"] = err }); return; }
+            await SendJson(ctx, 200, new JsonObject { ["ok"] = true, ["agent"] = HostedAgentJson(rt), ["agents"] = HostedSnapshot() });
             return;
         }
 

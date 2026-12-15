@@ -658,4 +658,47 @@ public class PanelsParityTests
         wTel.CaptureRenderedFrame()?.Save(Path.Combine(Shots, "desktop-b26l-telemetry.png"));
         wTel.Close();
     }
+
+    [AvaloniaFact]
+    public void P50_HostedAgents_keeps_several_models_and_switches_the_active_one_from_the_list()
+    {
+        T.Run(() => Task.CompletedTask);
+        using var app = new TestApp();
+        var (ok, err, rt) = app.SaveHostedAgent(new JsonObject { ["name"] = "local", ["provider"] = "openai", ["baseUrl"] = "http://localhost:11434/v1", ["model"] = "qwen2.5-coder:14b", ["models"] = new JsonArray("llama3.3"), ["enabled"] = false });
+        Assert.True(ok, err);
+
+        var w = new Window { Width = 760, Height = 820, Background = UiKit.Surface };
+        var host = new StubHost(w);
+        var spec = Panels.HostedAgents(app, host);
+        w.Content = new ScrollViewer { Content = spec.Body, Padding = new Thickness(18) };
+        w.Show();
+        Pump(150);
+
+        var sw = w.GetVisualDescendants().OfType<WrapPanel>().First(p => p.Name == "HostedModelSwitch");
+        var llama = sw.Children.OfType<Button>().First(b => Equals(b.Tag, "llama3.3"));
+        Assert.True(llama.IsEnabled);
+        Assert.False(sw.Children.OfType<Button>().First(b => Equals(b.Tag, "qwen2.5-coder:14b")).IsEnabled); // the active one
+        ClickButton(w, llama);
+        Pump(150);
+        Assert.Equal("llama3.3", rt.Config.Model);
+        w.CaptureRenderedFrame()?.Save(Path.Combine(Shots, "desktop-p50-model-switch.png"));
+
+        // the form shows the list, keeps a new model and sends the list with Save
+        var edit = w.GetVisualDescendants().OfType<Button>().First(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == Loc.T("Edit")));
+        ClickButton(w, edit);
+        Pump(100);
+        var saved = w.GetVisualDescendants().OfType<WrapPanel>().First(p => p.Name == "HostedSavedModels");
+        Assert.Equal(2, saved.GetVisualDescendants().OfType<Button>().Count(b => b.Name == "HostedSavedModel"));
+        var modelBox = w.GetVisualDescendants().OfType<TextBox>().First(tb => tb.Watermark == "qwen2.5-coder:14b");
+        modelBox.Text = "gemma3:12b";
+        ClickButton(w, saved.GetVisualDescendants().OfType<Button>().First(b => b.Name == "HostedKeepModelBtn"));
+        Pump(50);
+        Assert.Equal(3, saved.GetVisualDescendants().OfType<Button>().Count(b => b.Name == "HostedSavedModel"));
+        var save = w.GetVisualDescendants().OfType<Button>().First(b => b.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == Loc.T("Save")));
+        ClickButton(w, save);
+        Pump(200);
+        Assert.Equal("gemma3:12b", rt.Config.Model);
+        Assert.Equal(new[] { "gemma3:12b", "llama3.3", "qwen2.5-coder:14b" }, rt.Config.Models.OrderBy(x => x, StringComparer.Ordinal));
+        w.Close();
+    }
 }

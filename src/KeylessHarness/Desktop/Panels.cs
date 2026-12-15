@@ -618,6 +618,35 @@ public static class Panels
         var modelIn = Input("", "qwen2.5-coder:14b", false, true);
         var testOut = T("", 11.5, Text3, wrap: true);
         var discoveredWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        // P-50: the models kept on this provider and key; one of them is active, switching needs no new agent
+        var savedModels = new List<string>();
+        var savedWrap = new WrapPanel { Name = "HostedSavedModels", Orientation = Orientation.Horizontal };
+        void RebuildSaved()
+        {
+            savedWrap.Children.Clear();
+            var active = (modelIn.Text ?? "").Trim();
+            foreach (var m in savedModels.ToList())
+            {
+                var modelId = m;
+                var on = modelId == active;
+                var pick = new Button { Name = "HostedSavedModel", Content = Raw((on ? "● " : "") + modelId, 11, on ? AccentInk : Text2), Padding = new Thickness(8, 2), Tag = modelId };
+                pick.Classes.Add(on ? "primary" : "flat");
+                ToolTip.SetTip(pick, Loc.T("Make this the active model"));
+                pick.Click += (_, _) => { modelIn.Text = modelId; RebuildSaved(); };
+                var rm = new Button { Name = "HostedSavedModelRemove", Content = Raw("×", 11, Text3), Padding = new Thickness(5, 2), IsVisible = !on, Tag = modelId };
+                rm.Classes.Add("flat");
+                ToolTip.SetTip(rm, Loc.T("Remove from the list"));
+                rm.Click += (_, _) => { savedModels.Remove(modelId); RebuildSaved(); };
+                var row = Row(pick, rm);
+                ((StackPanel)row).Spacing = 2;
+                ((Control)row).Margin = new Thickness(0, 4, 6, 0);
+                savedWrap.Children.Add(row);
+            }
+            var keep = Btn("+ Keep this model", () => { var m = (modelIn.Text ?? "").Trim(); if (m.Length > 0 && !savedModels.Contains(m)) savedModels.Add(m); RebuildSaved(); }, "link");
+            keep.Name = "HostedKeepModelBtn";
+            keep.Margin = new Thickness(0, 4, 0, 0);
+            savedWrap.Children.Add(keep);
+        }
         var fetchedModels = new List<string>();
         var modelDropList = new StackPanel { Name = "ModelDropdownList", Spacing = 2 };
         var modelFilter = Input("", Loc.T("Filter models…"), false, true);
@@ -810,6 +839,28 @@ public static class Panels
                     card.Children.Add(Card(er, RedBg, RedLine, 8, 6));
                 }
 
+                // P-50: switch the active model right from the list (same provider and key, no restart)
+                var hModels = (h["models"] as JsonArray ?? new JsonArray()).Select(x => Js.Str(x)).Where(x => x.Length > 0).ToList();
+                if (hModels.Count > 1)
+                {
+                    var sw = new WrapPanel { Name = "HostedModelSwitch", Orientation = Orientation.Horizontal };
+                    foreach (var m in hModels)
+                    {
+                        var modelId = m;
+                        var on = modelId == hMod;
+                        var b = new Button { Content = Raw((on ? "● " : "") + modelId, 11, on ? AccentInk : Text2), Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 6, 4), Tag = modelId, IsEnabled = !on };
+                        b.Classes.Add(on ? "primary" : "flat");
+                        b.Click += (_, _) => SafeAsync(async () =>
+                        {
+                            var (ok, err, _) = await Core.Get(() => app.SwitchHostedModel(hName, modelId));
+                            if (!ok) host.Toast(err);
+                            RenderList(await Core.Get(() => app.HostedSnapshot()));
+                        });
+                        sw.Children.Add(b);
+                    }
+                    card.Children.Add(sw);
+                }
+
                 var snapItem = (JsonObject)h.DeepClone();
                 var acts = Row(
                     Btn(running ? "Stop" : "Start", () => SafeAsync(async () =>
@@ -848,6 +899,9 @@ public static class Panels
             keyIn.Watermark = Loc.T(hasKey ? "Saved key (leave blank to keep)" : "Optional for local models");
             clearKeyBtn.IsVisible = hasKey;
             modelIn.Text = h != null ? Js.Str(h["model"]) : "";
+            savedModels.Clear();
+            if (h?["models"] is JsonArray ms) savedModels.AddRange(ms.Select(x => Js.Str(x).Trim()).Where(x => x.Length > 0).Distinct());
+            RebuildSaved();
             testOut.Text = "";
             discoveredWrap.Children.Clear();
             fetchedModels.Clear();
@@ -883,6 +937,9 @@ public static class Panels
                 SelTag(effCmb, ""), ctxIn.Text, maxOutIn.Text, maxStepsIn.Text,
                 enabledChk.IsChecked == true, keyIn.Text, clearKeyFlag);
             if (vErr != null) { host.Toast(vErr); return; }
+            var activeModel = (modelIn.Text ?? "").Trim();
+            if (activeModel.Length > 0 && !savedModels.Contains(activeModel)) savedModels.Insert(0, activeModel);
+            payload["models"] = Js.Arr(savedModels.Select(m => (JsonNode)m));
             var (ok, err, _) = await Core.Get(() => app.SaveHostedAgent(payload));
             if (!ok) { host.Toast(err); return; }
             host.Toast(Loc.T("API agent saved"));
@@ -959,6 +1016,7 @@ public static class Panels
         formBox.Children.Add(HGrid(Field("Provider", provCmb), Field("Base URL", baseUrlIn)));
         formBox.Children.Add(Field("API key", keyRow, "Protected with Windows DPAPI on this PC; never sent to LAN/remote views."));
         formBox.Children.Add(Field("Model", modelRow));
+        formBox.Children.Add(Field("Models on this key", savedWrap, "Keep several models of this provider here and switch the active one without creating another agent."));
         formBox.Children.Add(testOut);
         formBox.Children.Add(discoveredWrap);
         formBox.Children.Add(HGrid(Field("Reasoning effort", effCmb), Field("Context window (tokens)", ctxIn)));
