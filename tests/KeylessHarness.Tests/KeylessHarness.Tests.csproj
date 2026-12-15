@@ -16,4 +16,10 @@
     <ProjectReference Include="..\..\src\KeylessHarness\KeylessHarness.csproj" />
     <ProjectReference Include="..\..\src\KeylessHarness.Core\KeylessHarness.Core.csproj" />
   </ItemGroup>
+  <!-- We only use Microsoft.Web.WebView2.Core with Avalonia NativeControlHost; drop unused WPF/WinForms wrappers -->
+  <Target Name="RemoveUnusedWebView2UiWrappers" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
 </Project>
