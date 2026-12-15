@@ -499,4 +499,51 @@ public class HostedAgentTests
         Assert.Empty((JsonArray)resDel["agents"]!);
         Assert.DoesNotContain(app.agents, a => a.Name == "ollama-coder");
     }
+
+    [Fact]
+    public async Task Hosted_agent_isolates_llm_conversation_between_chats()
+    {
+        using var app = new TestApp();
+        app.HostedWaitTimeoutSec = 5;
+
+        var fake = new FakeProvider();
+        fake.Enqueue(new LlmReply { Text = "secret answer for A", Usage = new LlmUsage { InputTokens = 50, OutputTokens = 10 }, StopReason = "stop" });
+        fake.Enqueue(new LlmReply { Text = "clean answer for B", Usage = new LlmUsage { InputTokens = 40, OutputTokens = 10 }, StopReason = "stop" });
+        app.HostedProviderFactory = (_, _) => fake;
+
+        var (ok, err, rt) = app.SaveHostedAgent(new JsonObject
+        {
+            ["name"] = "local-qwen",
+            ["provider"] = "openai",
+            ["baseUrl"] = "http://localhost:11434/v1",
+            ["model"] = "qwen2.5-coder:14b",
+            ["enabled"] = true,
+        }, autoStart: true);
+        Assert.True(ok, err);
+
+        try
+        {
+            var chatAId = app.curChat;
+            await WaitUntil(() => rt.Slot.Waiter != null);
+            await app.SendUserMessage("@local-qwen question in A", "desktop");
+            await WaitUntil(() => app.Emitted.Any(e => e.type == "agent" && Js.Str(e.data["text"]).Contains("secret answer for A")));
+
+            app.NewChat("Chat B");
+            var chatBId = app.curChat;
+            Assert.NotEqual(chatAId, chatBId);
+            await WaitUntil(() => rt.Slot.Waiter != null);
+            await app.SendUserMessage("@local-qwen question in B", "desktop");
+            await WaitUntil(() => app.Emitted.Any(e => e.type == "agent" && Js.Str(e.data["text"]).Contains("clean answer for B")));
+
+            Assert.Equal(2, fake.Requests.Count);
+            Assert.DoesNotContain(fake.Requests[1].Messages, m => m.Text.Contains("question in A") || m.Text.Contains("secret answer for A"));
+            Assert.Contains(fake.Requests[1].Messages, m => m.Text.Contains("question in B"));
+            Assert.Equal(2, rt.ConvFor(chatAId).Messages.Count);
+            Assert.Equal(2, rt.ConvFor(chatBId).Messages.Count);
+        }
+        finally
+        {
+            app.StopAllHostedAgents();
+        }
+    }
 }

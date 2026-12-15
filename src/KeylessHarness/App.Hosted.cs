@@ -42,12 +42,28 @@ public partial class App
         public long Requests;
     }
 
+    public sealed class HostedChatState
+    {
+        public readonly List<LlmMsg> Messages = new();
+        public readonly List<int> TurnStarts = new();
+        public long LastInputTokens;
+    }
+
     public sealed class HostedRuntime
     {
         public HostedAgentConfig Config = new();
         public AgentSlot Slot;
         public readonly HostedUsage Usage = new();
-        public long LastInputTokens;
+        public string ActiveChatId = "";
+        public readonly Dictionary<string, HostedChatState> Chats = new();
+        public HostedChatState ConvFor(string chatId)
+        {
+            var key = chatId ?? "";
+            if (!Chats.TryGetValue(key, out var st)) { st = new HostedChatState(); Chats[key] = st; }
+            return st;
+        }
+        public HostedChatState ActiveConv => ConvFor(ActiveChatId);
+        public long LastInputTokens { get => ActiveConv.LastInputTokens; set => ActiveConv.LastInputTokens = value; }
         public string State = "stopped";        // stopped | starting | listening | thinking | working | error
         public string Phase = "stopped";        // P-25: stopped | idle | thinking | streaming | tool | error
         public string CurrentTool;
@@ -55,8 +71,8 @@ public partial class App
         public double LastTokensPerSec;
         public int Compactions;
         public string LastError;
-        public readonly List<LlmMsg> Messages = new();
-        public readonly List<int> TurnStarts = new();
+        public List<LlmMsg> Messages => ActiveConv.Messages;
+        public List<int> TurnStarts => ActiveConv.TurnStarts;
         public CancellationTokenSource Cts;
         public Task LoopTask;
         public long LastUsageSavedAt;
@@ -593,7 +609,7 @@ public partial class App
                 if (TryExtractWaitJson(waitText, out var waitObj))
                 {
                     if (HasResetEvent(waitObj["events"] as JsonArray))
-                        ResetHostedConversation(rt);
+                        ResetHostedConversation(rt, rt.Slot?.ActiveChatId);
                     if (Js.Str(waitObj["status"]) == "events")
                         continue;
                 }
@@ -667,11 +683,25 @@ public partial class App
         return false;
     }
 
-    static void ResetHostedConversation(HostedRuntime rt)
+    static void ResetHostedConversation(HostedRuntime rt, string chatId = null)
     {
-        rt.Messages.Clear();
-        rt.TurnStarts.Clear();
-        rt.LastInputTokens = 0;
+        if (string.IsNullOrEmpty(chatId))
+        {
+            rt.Chats.Clear();
+            return;
+        }
+        if (rt.Chats.TryGetValue(chatId, out var conv))
+        {
+            conv.Messages.Clear();
+            conv.TurnStarts.Clear();
+            conv.LastInputTokens = 0;
+        }
+    }
+
+    void ClearHostedChatState(string chatId)
+    {
+        if (string.IsNullOrEmpty(chatId)) return;
+        foreach (var rt in hostedAgents) rt.Chats.Remove(chatId);
     }
 
     /// <summary>
@@ -681,6 +711,8 @@ public partial class App
     async Task<HostedTurnOutcome> RunHostedTurn(HostedRuntime rt, string userText, List<LlmImage> userImages, CancellationToken ct)
     {
         SetCurrentAgent(rt.Slot);
+        var turnChatId = !string.IsNullOrEmpty(rt.Slot?.ActiveChatId) ? rt.Slot.ActiveChatId : (curChat ?? "");
+        rt.ActiveChatId = turnChatId;
         var systemPrompt = Instructions();
         var tools = HostedTools();
 
@@ -762,7 +794,7 @@ public partial class App
                 {
                     var phaseChanged = rt.Phase != snapPhase || rt.CurrentTool != snapTool;
                     if (!done) { rt.Phase = snapPhase; rt.CurrentTool = snapTool; }
-                    Emit("agent_stream", new JsonObject
+                    EmitToChat(turnChatId, "agent_stream", new JsonObject
                     {
                         ["id"] = streamId,
                         ["agent"] = rt.Config.Name,

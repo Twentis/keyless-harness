@@ -161,4 +161,28 @@ public class ChatRoutingTests
         Assert.Contains(app.history, e => Js.Str(e["type"]) == "agent" && Js.Str(e["text"]) == "hello in B");
         Assert.NotEqual(chatAId, chatBId);
     }
+
+    [Fact]
+    public void Viewing_another_chat_does_not_switch_active_agent_chat_or_wake_listener()
+    {
+        using var app = new RealApp();
+        var chatAId = app.curChat;
+        T.Run(async () => app.NewChat("Chat B"));
+        var chatBId = app.curChat;
+        T.Run(async () => app.SwitchChat(chatAId));
+
+        T.Run(async () => app.PushUserMessage("secret task in A"));
+        Assert.Contains("secret task in A", Text(Call(app, app.Lead, "wait_for_user_message", new JsonObject())));
+        Assert.Equal(chatAId, app.Lead.ActiveChatId);
+
+        // Switching to Chat B just to read it must NOT bind Lead to B, queue switched_chat, or emit a divider into B
+        T.Run(async () => app.SwitchChat(chatBId));
+        Assert.Equal(chatAId, app.Lead.ActiveChatId);
+        Assert.Empty(app.Lead.Inbox);
+        Assert.DoesNotContain(app.history, e => Js.Str(e["type"]) == "divider" && Js.Str(e["text"]).Contains("received the latest messages"));
+
+        // get_instructions called by Lead while user views Chat B must still see Chat A's context
+        var instr = Text(Call(app, app.Lead, "get_instructions", new JsonObject()));
+        Assert.Contains("secret task in A", instr);
+    }
 }

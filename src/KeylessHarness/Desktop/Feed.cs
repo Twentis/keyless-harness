@@ -161,7 +161,7 @@ public static class Feed
     {
         var r = BuildCore(ev, cb);
         if (cb.Quote != null && r.ctrl != null && Js.Str(ev["type"]) is "user" or "agent" or "team" or "question") AddQuoteMenu(r.ctrl, cb.Quote);
-        if (cb.Quote != null && r.ctrl != null && Js.Str(ev["type"]) is "agent" or "team" or "question") AddQuoteButton(r.ctrl, cb.Quote);
+        if (cb.Quote != null && r.ctrl != null && Js.Str(ev["type"]) is "user" or "agent" or "team" or "question") AddQuoteButton(r.ctrl, cb.Quote);
         return r;
     }
 
@@ -199,6 +199,7 @@ public static class Feed
     // ── B26-i: the floating "Quote" button over a selection (Web `#quoteBtn`) ──
 
     static Button _quoteBtn;
+    static Border _quoteHost;
     static TopLevel _quoteTop;
     static SelectableTextBlock _quoteBlock;
     static Action<string> _quoteRun;
@@ -268,6 +269,7 @@ public static class Feed
     {
         UnhookQuoteBlock();
         if (_quoteBtn != null) _quoteBtn.IsVisible = false;
+        if (_quoteHost != null) _quoteHost.IsVisible = false;
         _quoteBlock = null;
         _quoteRun = null;
     }
@@ -280,10 +282,11 @@ public static class Feed
         if (!ReferenceEquals(_quoteTop, top))
         {
             _quoteBtn = null;
+            _quoteHost = null;
             _quoteTop = top;
             _quoteDismissHooked = false;
         }
-        if (_quoteBtn == null || _quoteBtn.Parent == null)
+        if (_quoteHost == null || _quoteHost.Parent == null)
         {
             var btn = new Button
             {
@@ -297,7 +300,6 @@ public static class Feed
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
                 Cursor = new Cursor(StandardCursorType.Hand),
-                IsVisible = false,
             };
             btn.Click += (_, _) =>
             {
@@ -308,8 +310,20 @@ public static class Feed
                 if (block != null) { block.SelectionStart = 0; block.SelectionEnd = 0; } // the highlight goes with it, as in the web UI
                 if (picked.Length > 0) run?.Invoke(picked);
             };
-            layer.Children.Add(btn);
+            // Web `#quoteBtn` floats over the text with `box-shadow:0 2px 8px rgba(0,0,0,.25)`; the shadow is what
+            // keeps it readable where it overlaps the line above, so the button gets the same elevation here.
+            var host = new Border
+            {
+                Name = "QuoteHost",
+                Child = btn,
+                IsVisible = false,
+                BoxShadow = BoxShadows.Parse("0 2 8 0 #40000000"),
+                CornerRadius = new CornerRadius(8),
+                IsHitTestVisible = true,
+            };
+            layer.Children.Add(host);
             _quoteBtn = btn;
+            _quoteHost = host;
         }
         if (!_quoteDismissHooked && top != null)
         {
@@ -317,9 +331,9 @@ public static class Feed
             // a press anywhere but on the button drops it, exactly like a click outside the web button
             top.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
             {
-                if (_quoteBtn == null || !_quoteBtn.IsVisible) return;
+                if (_quoteHost == null || !_quoteHost.IsVisible) return;
                 var src = e.Source as Visual;
-                if (src != null && src.GetSelfAndVisualAncestors().Contains(_quoteBtn)) return;
+                if (src != null && src.GetSelfAndVisualAncestors().Contains(_quoteHost)) return;
                 HideQuote();
             }, handledEventsToo: true);
         }
@@ -332,34 +346,50 @@ public static class Feed
             _quoteBlock.LayoutUpdated += OnQuoteLayoutUpdated;
         }
         _quoteRun = quote;
-        _quoteBtn.IsVisible = PlaceQuote(block, layer, _quoteBtn);
+        _quoteHost.IsVisible = PlaceQuote(block, layer, _quoteHost);
+        _quoteBtn.IsVisible = _quoteHost.IsVisible;
+        // a fresh window reports no size until its first layout pass: place the button again once it is measured
+        if (_quoteHost.IsVisible)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ReferenceEquals(_quoteBlock, block) && _quoteHost is { IsVisible: true }) PlaceQuote(block, layer, _quoteHost);
+            }, DispatcherPriority.Loaded);
     }
 
-    static bool PlaceQuote(SelectableTextBlock block, Canvas layer, Button btn)
+    static bool PlaceQuote(SelectableTextBlock block, Canvas layer, Control host)
     {
-        // SelectableTextBlock draws its text itself (it is a TextBlock, not a templated control), so the line
-        // of the selection comes straight from its TextLayout. During a layout rebuild the layout is null for a
+        // SelectableTextBlock draws its text itself (it is a TextBlock, not a templated control), so the lines
+        // of the selection come straight from its TextLayout. During a layout rebuild the layout is null for a
         // moment: then the button keeps its last spot and the LayoutUpdated hook calls us again.
         var layout = block.TextLayout;
         var origin = block.TranslatePoint(new Point(0, 0), layer);
         if (layout == null || origin == null) return false;
-        btn.Measure(Size.Infinity);
-        var w = Math.Max(56, btn.DesiredSize.Width);
-        var h = Math.Max(20, btn.DesiredSize.Height);
-        var start = Math.Max(0, Math.Min(block.SelectionStart, block.SelectionEnd));
-        var hit = layout.HitTestTextPosition(start);
-        var pt = block.TranslatePoint(new Point(block.Padding.Left + hit.Left, block.Padding.Top + hit.Top), layer);
+        host.Measure(Size.Infinity);
+        var w = Math.Max(56, host.DesiredSize.Width);
+        var h = Math.Max(20, host.DesiredSize.Height);
+        var a = Math.Max(0, Math.Min(block.SelectionStart, block.SelectionEnd));
+        var b = Math.Max(block.SelectionStart, block.SelectionEnd);
+        var rects = b > a ? layout.HitTestTextRange(a, b - a).ToList() : new List<Rect>();
+        if (rects.Count == 0) rects.Add(layout.HitTestTextPosition(a));
+        var r = rects[0];
+        foreach (var q in rects) r = r.Union(q); // the bounding box of the whole selection, as DOM Range.getBoundingClientRect
+        var pt = block.TranslatePoint(new Point(block.Padding.Left + r.Left, block.Padding.Top + r.Top), layer);
         if (pt == null) return false;
-        var right = block.TranslatePoint(new Point(block.Bounds.Width, 0), layer);
-        var y = pt.Value.Y - h - 6;                                  // above the line, like the web button
-        if (y < 8) y = pt.Value.Y + Math.Max(hit.Height, 14) + 6;    // first line of the message: under it
-        var maxX = Math.Max(8, layer.Bounds.Width - w - 8);
-        var maxY = Math.Max(8, layer.Bounds.Height - h - 8);
-        // the right edge of the message, not the middle of the text: a floating button there never sits on
-        // the words of the line above it (the web button covers text, this one stays clear of it)
-        var x = (right?.X ?? pt.Value.X + 240) - w - 6;
-        Canvas.SetLeft(btn, Math.Clamp(x, 8, maxX));
-        Canvas.SetTop(btn, Math.Clamp(y, 8, maxY));
+        // Web `#quoteBtn`: top = rect.top > 44 ? rect.top - 36 : rect.bottom + 8, left = rect centre - half the button.
+        // The button floats over the text, centred over the selection; over the first line it drops under it instead.
+        var y = pt.Value.Y > 44 ? pt.Value.Y - h - 6 : pt.Value.Y + r.Height + 8;
+        var x = pt.Value.X + r.Width / 2 - w / 2;
+        // the overlay layer has no size until it is laid out for the first time: fall back to the window then
+        var area = layer.Bounds;
+        if (area.Width <= 0 || area.Height <= 0)
+        {
+            var client = TopLevel.GetTopLevel(block)?.ClientSize ?? default;
+            area = client.Width > 0 && client.Height > 0 ? new Rect(client) : new Rect(0, 0, 1024, 768);
+        }
+        var maxX = Math.Max(8, area.Width - w - 8);
+        var maxY = Math.Max(8, area.Height - h - 8);
+        Canvas.SetLeft(host, Math.Clamp(x, 8, maxX));
+        Canvas.SetTop(host, Math.Clamp(y, 8, maxY));
         return true;
     }
 
@@ -1119,3 +1149,4 @@ public static class Feed
         return g;
     }
 }
+
