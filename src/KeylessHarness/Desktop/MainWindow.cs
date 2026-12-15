@@ -10,6 +10,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
 using static KeylessHarness.Desktop.RawText;
@@ -47,7 +48,7 @@ public sealed class MainWindow : Window, IPanelHost
     readonly TextBox _input;
     readonly TextBlock _queue;
     readonly TextBlock _folder, _mode;
-    readonly TextBlock _projName, _cmLabel, _wProj, _wRoot, _wCm;
+    readonly TextBlock _projName, _cmLabel, _wProj, _wRoot, _wCm, _wInstr, _wWf;
     readonly Button _chatProjBtn, _chatAllBtn, _cmBtn;
     readonly Border _acBox;
     readonly StackPanel _acList;
@@ -77,8 +78,10 @@ public sealed class MainWindow : Window, IPanelHost
     string _dismissedUpdateVer = "";
     readonly Button _stUpdate;
     readonly TextBlock _stUpdateText;
-    readonly Button _stCtx;
-    readonly TextBlock _stCtxText;
+    readonly Border _topCtxPill;
+    readonly TextBlock _topCtxText;
+    readonly Ellipse _topCtxDot;
+    int _pulseStep;
     long _workStarted;
     readonly List<JsonObject> _thoughts = new(), _log = new();
     readonly List<(Control ctrl, string text, bool thought)> _items = new();
@@ -123,15 +126,19 @@ public sealed class MainWindow : Window, IPanelHost
     readonly ColumnDefinition _liveCol;
     readonly GridSplitter _splitter;
     LiveWindow _liveWin;
-    bool _liveOn = true, _liveAuto = true;
+    bool _liveOn = false, _liveAuto = false;
     double _liveWidth = 460;
+    readonly PreviewPane _previewPane;
+    readonly ColumnDefinition _previewCol;
+    readonly GridSplitter _previewSplitter;
+    double _previewWidth = 460;
+    public PreviewPane PreviewPane => _previewPane;
     readonly List<JsonObject> _liveRecent = new();
     string _liveAction = "";
     int _spin;
     static readonly string[] Spinner = { "○", "◔", "◑", "◕", "●" };
     readonly TextBlock _liveSpin;
-    readonly Border _stChip;
-    readonly TextBlock _stChipText, _stQueue;
+    // B26-m: bottom status bar removed (status in topbar/sidebar, folder & mode in ComposerFoot, update badge in sidebar).
 
     // team: several agents in this chat
     readonly Dictionary<string, IBrush> _agentColors = new();
@@ -143,7 +150,7 @@ public sealed class MainWindow : Window, IPanelHost
 
     public TopLevel Top => this;
 
-    public MainWindow(KeylessHarness.App app)
+    public MainWindow(KeylessHarness.App app, Func<int, string, IPreviewHost> previewHostFactory = null)
     {
         _app = app;
         Title = Loc.T("Keyless Harness");
@@ -159,6 +166,8 @@ public sealed class MainWindow : Window, IPanelHost
             Quote = q => Safe(() => SetQuote(q)),
             Answer = a => Send(a, false),
             OpenShared = (fid, folder) => SafeAsync(() => OpenShared(fid, folder)),
+            ResolveShared = fid => _app.SharedFilePath(fid),
+            OpenPreview = p => Safe(() => OpenPreviewPath(p)),
             OpenFile = p => OpenPanel(Panels.Files(_app, this, p)),
             FontSize = () => _fontSize,
             AgentColor = AgentBrush,
@@ -181,20 +190,31 @@ public sealed class MainWindow : Window, IPanelHost
         brand.Children.Add(Row(AppIcon(26), brandName));
 
         var newChat = Btn("New chat", () => CoreDo(() => _app.NewChat(null)), null, Ic.Plus);
+        newChat.Name = "NewChatBtn";
+        newChat.Height = 32;
+        newChat.Background = AccentBg;
+        newChat.BorderBrush = AccentLine;
+        newChat.BorderThickness = new Thickness(1);
+        newChat.CornerRadius = new CornerRadius(RadiusButton);
+        newChat.Foreground = Text;
+        newChat.FontWeight = FontWeight.Medium;
         newChat.HorizontalAlignment = HorizontalAlignment.Stretch;
         newChat.HorizontalContentAlignment = HorizontalAlignment.Left;
-        newChat.Margin = new Thickness(10, 0, 10, 8);
-        newChat.Padding = new Thickness(10, 7);
+        newChat.Margin = new Thickness(8, 0, 8, 4);
+        newChat.Padding = new Thickness(10, 0);
 
         var nav = new StackPanel { Spacing = 1, Margin = new Thickness(6, 0) };
         nav.Children.Add(NavBtn(Ic.Folder, "Files", () => OpenPanel(Panels.Files(_app, this, null))));
         nav.Children.Add(NavBtn(Ic.Book, "Skills", () => OpenPanel(Panels.Skills(_app, this))));
         nav.Children.Add(NavBtn(Ic.FileText, "Instructions", () => OpenPanel(Panels.Instructions(_app, this))));
         nav.Children.Add(NavBtn(Ic.Brain, "Memory", () => OpenPanel(Panels.Memory(_app, this))));
+        nav.Children.Add(NavBtn(Ic.Gear, "Settings", ShowSettings));
+        var teamNav = NavBtn(Ic.Layers, "Team", ShowTeam);
+        teamNav.Name = "TeamNavBtn";
+        nav.Children.Add(teamNav);
         nav.Children.Add(NavBtn(Ic.Agent, "API agents", ShowHostedAgents));
         nav.Children.Add(NavBtn(Ic.Link, "Connect an agent", ShowConnect));
         nav.Children.Add(NavBtn(Ic.Code, "API", () => OpenPanel(Panels.Api(_app, this))));
-        nav.Children.Add(NavBtn(Ic.Gear, "Settings", ShowSettings));
 
         _projName = T("No Project", 12.5, Text, FontWeight.Medium);
         var projPickBtn = new Button
@@ -215,8 +235,20 @@ public sealed class MainWindow : Window, IPanelHost
         _chatProjBtn = Btn("Project", () => Safe(() => SetChatFilter(false)), "link");
         _chatAllBtn = Btn("All", () => Safe(() => SetChatFilter(true)), "link");
         _chatProjBtn.FontSize = 11; _chatAllBtn.FontSize = 11;
-        var chatFilter = Row(_chatProjBtn, _chatAllBtn);
-        ((StackPanel)chatFilter).Spacing = 2;
+        _chatProjBtn.Padding = new Thickness(7, 1); _chatAllBtn.Padding = new Thickness(7, 1);
+        _chatProjBtn.CornerRadius = new CornerRadius(5); _chatAllBtn.CornerRadius = new CornerRadius(5);
+        var chatFilterRow = Row(_chatProjBtn, _chatAllBtn);
+        ((StackPanel)chatFilterRow).Spacing = 1;
+        var chatFilter = new Border
+        {
+            Name = "ChatFilterSeg",
+            Background = Surface,
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(RadiusPill),
+            Padding = new Thickness(1),
+            Child = chatFilterRow,
+        };
         var chatsHead = new DockPanel { Margin = new Thickness(14, 10, 10, 6) };
         DockPanel.SetDock(chatFilter, Dock.Right);
         chatsHead.Children.Add(chatFilter);
@@ -242,11 +274,29 @@ public sealed class MainWindow : Window, IPanelHost
         ToolTip.SetTip(agentBtn, "Activity, thoughts, background jobs, session");
         agentBtn.Click += (_, _) => Safe(ShowAgent);
 
+        _stUpdateText = T("", 12, Accent, FontWeight.Medium);
+        _stUpdate = new Button
+        {
+            Name = "SidebarUpdateBadge",
+            Content = _stUpdateText,
+            Background = AccentBg,
+            BorderBrush = AccentLine,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(RadiusButton),
+            Foreground = Accent,
+            Padding = new Thickness(9, 5),
+            Margin = new Thickness(8, 0, 8, 6),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            IsVisible = false,
+        };
+        _stUpdate.Click += (_, _) => Safe(ShowSettings);
+
         var sideDock = new DockPanel();
-        foreach (var (c, d) in new (Control, Dock)[] { (brand, Dock.Top), (newChat, Dock.Top), (nav, Dock.Top), (projRow, Dock.Top), (chatsHead, Dock.Top), (agentBtn, Dock.Bottom) })
+        foreach (var (c, d) in new (Control, Dock)[] { (brand, Dock.Top), (newChat, Dock.Top), (nav, Dock.Top), (projRow, Dock.Top), (chatsHead, Dock.Top), (agentBtn, Dock.Bottom), (_stUpdate, Dock.Bottom) })
         { DockPanel.SetDock(c, d); sideDock.Children.Add(c); }
         sideDock.Children.Add(new ScrollViewer { Content = _chatList });
-        _sidebar = new Border { Width = 256, Background = Side, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 1, 0), Child = sideDock };
+        _sidebar = new Border { Name = "Sidebar", Width = 248, Background = Side, BorderThickness = new Thickness(0), Child = sideDock };
 
         // ── top bar ──
         _showSide = IconBtn(Ic.Sidebar, "Show sidebar", () => SetSidebar(true));
@@ -268,6 +318,7 @@ public sealed class MainWindow : Window, IPanelHost
         more.Flyout = MoreMenu();
 
         var liveBtn = IconBtn(Ic.PanelRight, "Agent · live pane (Ctrl+J)", () => SetLive(!_liveOn));
+        liveBtn.Name = "LiveToggleBtn";
         // P-16: where the reader is among the user's own messages ("2/5"), Prev / Next, and a list to jump to any of them
         _cpPrev = IconBtn(Ic.Up, "Previous checkpoint (Alt+Up)", () => StepCheckpoint(-1), 14);
         _cpNext = IconBtn(Ic.Down, "Next checkpoint (Alt+Down)", () => StepCheckpoint(1), 14);
@@ -289,18 +340,37 @@ public sealed class MainWindow : Window, IPanelHost
         _hudPill = new Border { IsVisible = false, Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 3), Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = _hudLabel };
         ToolTip.SetTip(_hudPill, Loc.T("Telemetry & Turn Inspector"));
         _hudPill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(_hudPill).Properties.IsLeftButtonPressed) Safe(ShowTelemetry); };
-        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hudPill, _hostedPills, statusPill);
-        var top = new DockPanel { Height = 52, Margin = new Thickness(14, 0, 16, 0) };
+        _topCtxDot = new Ellipse { Width = 7, Height = 7, Fill = Accent };
+        _topCtxText = Raw("~0 tok · 0%", 11.5, Text2, FontWeight.Medium);
+        _topCtxText.FontFamily = Mono;
+        _topCtxPill = new Border
+        {
+            Name = "TopCtxPill",
+            IsVisible = false,
+            Background = Surface2,
+            BorderBrush = Edge2,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(RadiusPill),
+            Padding = new Thickness(8, 3),
+            Cursor = new Cursor(StandardCursorType.Hand),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = Row(_topCtxDot, _topCtxText),
+        };
+        _topCtxPill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(_topCtxPill).Properties.IsLeftButtonPressed) Safe(ShowAgentContext); };
+
+        var topRight = Row(_cpNav, _searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hostedPills, _topCtxPill, _hudPill, statusPill);
+        var top = new DockPanel { Name = "TopBarInner", Height = 46, Margin = new Thickness(14, 0, 14, 0) };
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
         var titleTab = new Border
         {
-            BorderBrush = Accent, BorderThickness = new Thickness(0, 0, 0, 2), Padding = new Thickness(2, 0, 4, 0), Height = 52,
+            Name = "TitleTab",
+            BorderThickness = new Thickness(0), Padding = new Thickness(2, 0, 4, 0), Height = 46,
             Margin = new Thickness(0, 0, 10, 0),
             Child = FlexRow(_title, Icon(Ic.Code, 14, Accent), _title),
         };
         top.Children.Add(FlexRow(titleTab, _showSide, titleTab));
-        var topBar = new Border { BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), Child = top };
+        var topBar = new Border { Name = "TopBar", BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), Child = top };
 
         // ── banner, feed, welcome ──
         _banner = new ContentControl { Margin = new Thickness(24, 12, 24, 0), MaxWidth = 860, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -308,6 +378,8 @@ public sealed class MainWindow : Window, IPanelHost
         _wProj = T("No Project", 11.5, Text, FontWeight.Medium);
         _wRoot = T("—", 11.5, Text3); _wRoot.FontFamily = Mono;
         _wCm = T("off", 11.5, Text, FontWeight.Medium);
+        _wInstr = T("default", 11.5, Text, FontWeight.Medium);
+        _wWf = T("0", 11.5, Text, FontWeight.Medium);
         _feedScroll = new ScrollViewer { Content = _feed, IsVisible = false };
         _feedScroll.ScrollChanged += (_, _) => QueueCheckpointSync(); // P-16: which user message the view is at
         _welcome = BuildWelcome();
@@ -378,13 +450,23 @@ public sealed class MainWindow : Window, IPanelHost
 
         _folder = T("", 11.5, Text3);
         _mode = T("", 11.5, Text3);
-        var folderBtn = new Button { Content = FlexRow(_folder, Icon(Ic.Folder, 13, Text3), _folder), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        var folderBtn = new Button { Name = "ComposerFolderBtn", Content = FlexRow(_folder, Icon(Ic.Folder, 13, Text3), _folder), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left, Padding = new Thickness(4, 2) };
         folderBtn.Classes.Add("link");
         folderBtn.Click += (_, _) => Safe(() => KeylessHarness.App.OpenInSystemShell(_app.ROOT));
         ToolTip.SetTip(folderBtn, "Open the working folder");
-        var modeBtn = new Button { Content = Row(Icon(Ic.Shield, 13, Text3), _mode) };
+        var modeBtn = new Button { Name = "ComposerModeBtn", Content = Row(Icon(Ic.Shield, 13, Text3), _mode), Padding = new Thickness(4, 2) };
         modeBtn.Classes.Add("link");
         modeBtn.Click += (_, _) => Safe(ShowSettings);
+        ToolTip.SetTip(modeBtn, "Confirmation settings");
+        var cfootRow = FlexRow(8, folderBtn, folderBtn, modeBtn);
+        var cfoot = new Border
+        {
+            Name = "ComposerFoot",
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(0, 1, 0, 0),
+            Padding = new Thickness(10, 4, 10, 4),
+            Child = cfootRow,
+        };
 
         _acList = new StackPanel { Spacing = 1 };
         _acBox = new Border
@@ -396,77 +478,73 @@ public sealed class MainWindow : Window, IPanelHost
         var box = new Border
         {
             Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(16),
-            Child = new StackPanel { Children = { _quoteHost, _chips, _skillChips, inputRow, tools } },
+            Child = new StackPanel { Children = { _quoteHost, _chips, _skillChips, inputRow, tools, cfoot } },
         };
         var composer = new StackPanel { Margin = new Thickness(24, 0, 24, 14), MaxWidth = 860, Spacing = 6 };
         composer.Children.Add(_acBox);
         composer.Children.Add(box);
 
         var bottom = new StackPanel { Children = { _live, _questions, _approvals, composer } };
-        var main = new DockPanel { Background = Bg };
+        var main = new DockPanel { Background = Brushes.Transparent };
         DockPanel.SetDock(topBar, Dock.Top); DockPanel.SetDock(_banner, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
         main.Children.Add(topBar); main.Children.Add(_banner); main.Children.Add(bottom); main.Children.Add(feedArea);
+        var mainCard = new Border
+        {
+            Name = "MainCard",
+            Background = Surface,
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(RadiusSheet),
+            ClipToBounds = true,
+            Margin = new Thickness(0, 4, 4, 4),
+            Child = main,
+        };
 
-        // ── live pane on the right, resizable ──
+        // ── live pane on the right, resizable (B26-n: hidden by default until user opens it) ──
         _livePane = NewPane(false);
-        _liveCol = new ColumnDefinition(new GridLength(_liveWidth)) { MinWidth = 0 };
-        var work = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star) { MinWidth = DesktopLayout.MainMinWidth }, new ColumnDefinition(GridLength.Auto), _liveCol } };
+        _livePane.Root.Name = "LivePaneRoot";
+        _livePane.Root.IsVisible = false;
+        _liveCol = new ColumnDefinition(new GridLength(0)) { MinWidth = 0 };
+        // ── P-pv: HTML preview pane on the right (WebView2 on Windows, EdgeAppHost fallback) ──
+        _previewPane = new PreviewPane(hostFactory: previewHostFactory);
+        _previewPane.Root.Margin = new Thickness(0, 4, 4, 4);
+        _previewCol = new ColumnDefinition(new GridLength(0)) { MinWidth = 0 };
+        _previewSplitter = new GridSplitter { Width = DesktopLayout.SplitterWidth, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns, IsVisible = false };
+        _previewSplitter.DragCompleted += (_, _) => Safe(() =>
+        {
+            if (_previewCol.Width.Value > 0)
+            {
+                _previewWidth = Math.Clamp(_previewCol.Width.Value, 300, 1200);
+                CoreDo(() => _app.WriteConfig(new JsonObject { ["desktopPreviewWidth"] = (int)Math.Round(_previewWidth) }));
+            }
+        });
+        _previewPane.Closed += () => { _previewCol.Width = new GridLength(0); _previewSplitter.IsVisible = false; };
+
+        var work = new Grid
+        {
+            Background = Bg,
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Star) { MinWidth = DesktopLayout.MainMinWidth },
+                new ColumnDefinition(GridLength.Auto),
+                _liveCol,
+                new ColumnDefinition(GridLength.Auto),
+                _previewCol,
+            },
+        };
         _splitter = new GridSplitter { Width = DesktopLayout.SplitterWidth, Background = Brushes.Transparent, ResizeDirection = GridResizeDirection.Columns };
         _splitter.DragCompleted += (_, _) => Safe(() => { if (_liveCol.Width.Value > 0) _liveWidth = _liveCol.Width.Value; });
         Grid.SetColumn(_splitter, 1);
         Grid.SetColumn(_livePane.Root, 2);
-        work.Children.Add(main);
+        Grid.SetColumn(_previewSplitter, 3);
+        Grid.SetColumn(_previewPane.Root, 4);
+        work.Children.Add(mainCard);
         work.Children.Add(_splitter);
         work.Children.Add(_livePane.Root);
+        work.Children.Add(_previewSplitter);
+        work.Children.Add(_previewPane.Root);
 
-        // ── status bar ──
-        _stChipText = T("Offline", 11, AccentInk, FontWeight.SemiBold);
-        _stChipText.FontFamily = Sans;
-        _stChip = new Border { Background = Text3, Padding = new Thickness(10, 0), Child = _stChipText };
-        _stQueue = T("", 11, Text3);
-        _stQueue.FontFamily = Mono;
-        foreach (var b in new[] { folderBtn, modeBtn }) { b.Padding = new Thickness(8, 0); b.VerticalAlignment = VerticalAlignment.Stretch; }
-        var liveSt = new Button { Content = Row(Icon(Ic.Activity, 12, Text3), T("live", 11, Text3)), Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Stretch };
-        liveSt.Classes.Add("link");
-        liveSt.Click += (_, _) => Safe(() => SetLive(!_liveOn));
-        ToolTip.SetTip(liveSt, "Agent · live pane (Ctrl+J)");
-        _stUpdateText = T("", 11, Accent, FontWeight.Medium);
-        _stUpdateText.FontFamily = Mono;
-        _stUpdate = new Button { Content = _stUpdateText, Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false };
-        _stUpdate.Classes.Add("link");
-        _stUpdate.Click += (_, _) => Safe(ShowSettings);
-        var verText = new TextBlock { Text = "Keyless Harness " + KeylessHarness.App.Version, FontSize = 11, Foreground = Text3, FontFamily = Mono, VerticalAlignment = VerticalAlignment.Center };
-        var ver = new Button { Content = verText, Padding = new Thickness(8, 0, 12, 0), VerticalAlignment = VerticalAlignment.Stretch };
-        ver.Classes.Add("link");
-        ver.Click += (_, _) => Safe(ShowSettings);
-        ToolTip.SetTip(ver, Loc.T("Settings & updates"));
-        _stCtxText = T("", 11, Text3);
-        _stCtxText.FontFamily = Mono;
-        _stCtx = new Button { Content = _stCtxText, Padding = new Thickness(8, 0), VerticalAlignment = VerticalAlignment.Stretch, IsVisible = false };
-        _stCtx.Classes.Add("link");
-        var ctxFly = new MenuFlyout();
-        var ctxCompact = new MenuItem { Header = Loc.T("Compact context") };
-        ctxCompact.Click += (_, _) => CoreDo(() => _app.ResetContext(true));
-        var ctxClear = new MenuItem { Header = Loc.T("Clear context") };
-        ctxClear.Click += (_, _) => CoreDo(() => _app.ResetContext(false));
-        ctxFly.Items.Add(ctxCompact);
-        ctxFly.Items.Add(ctxClear);
-        _stCtx.Flyout = ctxFly;
-        var stRight = Row(_stQueue, _stCtx, _stUpdate, liveSt, ver);
-        ((StackPanel)stRight).Spacing = 2;
-        var stLeft = FlexRow(2, folderBtn, _stChip, folderBtn, modeBtn);
-        stLeft.VerticalAlignment = VerticalAlignment.Stretch;
-        _stChip.VerticalAlignment = VerticalAlignment.Stretch;
-        _stChipText.VerticalAlignment = VerticalAlignment.Center;
-        var stDock = new DockPanel { Height = 24 };
-        DockPanel.SetDock(stRight, Dock.Right);
-        stDock.Children.Add(stRight);
-        stDock.Children.Add(stLeft);
-        var statusBar = new Border { Background = Side, BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Child = stDock };
-
-        var layout = new DockPanel();
-        DockPanel.SetDock(statusBar, Dock.Bottom);
-        layout.Children.Add(statusBar);
+        var layout = new DockPanel { Background = Bg };
         DockPanel.SetDock(_sidebar, Dock.Left);
         layout.Children.Add(_sidebar);
         layout.Children.Add(work);
@@ -486,7 +564,7 @@ public sealed class MainWindow : Window, IPanelHost
         sheetDock.Children.Add(new ScrollViewer { Content = _sheetBody });
         _sheet = new Border
         {
-            Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14),
+            Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(RadiusSheet),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24),
             Child = sheetDock,
             Focusable = true, IsTabStop = false, FocusAdorner = null, // a sheet that opens takes the keyboard itself (OpenPanel), but is not a Tab stop
@@ -527,7 +605,15 @@ public sealed class MainWindow : Window, IPanelHost
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
         _tick.Tick += (_, _) => Safe(() =>
         {
-            if (!_live.IsVisible) return;
+            if (!_live.IsVisible)
+            {
+                if (_dot.Opacity < 1.0) { _dot.Opacity = 1.0; _sideDot.Opacity = 1.0; }
+                return;
+            }
+            _pulseStep++;
+            var pulse = 0.35 + 0.65 * (0.5 + 0.5 * Math.Sin(_pulseStep * 0.45));
+            _dot.Opacity = pulse;
+            _sideDot.Opacity = pulse;
             _liveSpin.Text = Spinner[_spin = (_spin + 1) % Spinner.Length];
             var secs = Math.Max(0, (Js.Now() - _workStarted) / 1000);
             _liveText.Text = (_liveAction.Length > 0 ? _liveAction : Loc.T("working")) + UiText.Elapsed(secs);
@@ -562,6 +648,7 @@ public sealed class MainWindow : Window, IPanelHost
             foreach (var c in _commands.Values) c.Stop();
             foreach (var p in _panes.ToList()) p.Stop();
             try { _liveWin?.Close(); } catch { }
+            try { _previewPane.Dispose(); } catch { }
             _app.OnUiEvent -= OnEvent; _app.OnUiHistory -= OnHistory; _app.OnUiState -= OnState; _app.OnFocusWindow -= OnFocus;
         };
 
@@ -570,9 +657,10 @@ public sealed class MainWindow : Window, IPanelHost
             var (snap, hist, fs, cfg) = await Core.Get(() => (_app.Snapshot(), _app.history.Select(e => (JsonObject)e.DeepClone()).ToList(), Js.NumOr(_app.ReadConfig()["desktopFontSize"], 14), _app.ReadConfig()));
             _fontSize = fs;
             if (cfg["desktopLiveWidth"] is not null) _liveWidth = Math.Clamp(Js.NumOr(cfg["desktopLiveWidth"], 460), 300, 1200);
-            _liveAuto = cfg["desktopLiveAuto"] is null || Js.Truthy(cfg["desktopLiveAuto"]);
+            if (cfg["desktopPreviewWidth"] is not null) _previewWidth = Math.Clamp(Js.NumOr(cfg["desktopPreviewWidth"], 460), 300, 1200);
+            _liveAuto = cfg["desktopLiveAuto"] is not null && Js.Truthy(cfg["desktopLiveAuto"]);
             foreach (var p in _panes) p.SetAutoOpen(_liveAuto);
-            SetLive(cfg["desktopLivePane"] is null || Js.Truthy(cfg["desktopLivePane"]), false);
+            SetLive(cfg["desktopLivePane"] is not null && Js.Truthy(cfg["desktopLivePane"]), false);
             ApplyState(snap);
             Replay(hist);
             FocusInput();
@@ -600,7 +688,7 @@ public sealed class MainWindow : Window, IPanelHost
         ScrollToEnd(true);
     }
 
-    void Append(JsonObject ev, bool live, bool replay = false)
+    internal void Append(JsonObject ev, bool live, bool replay = false)
     {
         var type = Js.Str(ev["type"]);
         if (!replay)
@@ -631,6 +719,7 @@ public sealed class MainWindow : Window, IPanelHost
         NotificationSounds.TryPlay(NotificationSounds.CueForEvent(type, live, replay, _soundEnabled));
         if (type == "agent") ClearStreamBubble();
         if (type == "approval" || type == "connect") return;
+        if (type == "preview" && !replay) Safe(() => OpenPreviewPath(Js.Str(ev["path"])));
 
         Control ctrl; CommandCard cmd;
         try { (ctrl, cmd) = Feed.Build(ev, _cb); }
@@ -771,7 +860,8 @@ public sealed class MainWindow : Window, IPanelHost
     void FlashCheckpoint(Control target)
     {
         EndCheckpointFlash();
-        if (target is not Border box) return;
+        var box = target as Border ?? target.GetVisualDescendants().OfType<Border>().FirstOrDefault(b => b.Name == "UserBubble");
+        if (box == null) return;
         _cpFlash = box; _cpFlashBrush = box.Background;
         box.Background = AccentBg;
         _cpFlashTimer.Start();
@@ -876,8 +966,7 @@ public sealed class MainWindow : Window, IPanelHost
         };
         _dot.Fill = color; _sideDot.Fill = color;
         _status.Text = Loc.T(label); _sideStatus.Text = Loc.T(label);
-        _stChip.Background = color;
-        _stChipText.Text = st switch { "listening" => Loc.T("Listening"), "working" => Loc.T("Working"), "approval" => Loc.T("Confirm"), _ => Loc.T("Offline") };
+        // Status shown in topbar statusPill and sidebar agent block
         ApplyTeam(s["team"] as JsonObject);
         foreach (var p in _panes) { p.SetAgentState(label, color); p.SetApprovals(approvals); p.SetTeam(s["team"] as JsonObject); }
 
@@ -889,6 +978,15 @@ public sealed class MainWindow : Window, IPanelHost
         _wProj.Text = pName;
         _wRoot.Text = Js.Str(s["root"], "—");
         _wCm.Text = UiText.CodeModeValue(cmVal);
+        var instrObj = s["instructions"] as JsonObject;
+        var hasG = Js.Truthy(instrObj?["hasGlobal"]);
+        var hasP = Js.Truthy(instrObj?["hasProject"]);
+        var rulesN = (int)Js.NumOr(instrObj?["rulesCount"], 0);
+        _wInstr.Text = (hasG || hasP || rulesN > 0)
+            ? string.Join(" + ", new[] { hasG ? Loc.T("global") : null, hasP ? Loc.T("project") : null, rulesN > 0 ? Loc.F("{0} rules", rulesN) : null }.Where(x => x != null))
+            : Loc.T("default");
+        var wfArr = s["workflows"] as JsonArray;
+        _wWf.Text = (wfArr?.Count ?? 0).ToString();
         SetChatFilter(_chatAll, false);
 
         var chats = s["chats"] as JsonArray;
@@ -911,7 +1009,6 @@ public sealed class MainWindow : Window, IPanelHost
 
         var q = (int)Js.NumOr(s["queue"], 0);
         _queue.Text = q > 0 ? Loc.F("{0} waiting", q) : "";
-        _stQueue.Text = q > 0 ? Loc.F("queue {0}", q) : "";
         var root = Js.Str(s["root"]);
         _folder.Text = activeProj != null ? Js.Str(activeProj["name"]) : Loc.T("No Project");
         ToolTip.SetTip(_folder, root);
@@ -931,15 +1028,14 @@ public sealed class MainWindow : Window, IPanelHost
         RenderBanner();
         Title = uiApprovals.Count > 0 ? Loc.T("Confirmation needed — Keyless Harness") : Loc.T("Keyless Harness");
 
-        if (!_welcomeAsked && Js.Str(s["bearer"]).Length > 0)
+        if (!_welcomeAsked && st == "offline" && Js.Str(s["bearer"]).Length > 0)
         {
             _welcomeAsked = true;
             SafeAsync(async () =>
             {
                 var shown = await Core.Get(() => Js.Truthy(_app.ReadConfig()["desktopWelcomeShown"]));
                 if (shown) return;
-                await Core.Do(() => _app.WriteConfig(new JsonObject { ["desktopWelcomeShown"] = true }));
-                if (_panel == null) ShowConnect();
+                if (_panel == null) ShowWelcomeModal();
             });
         }
     }
@@ -1025,7 +1121,7 @@ public sealed class MainWindow : Window, IPanelHost
 
     void SyncContextStatus(JsonObject c)
     {
-        if (c == null) { _stCtx.IsVisible = false; return; }
+        if (c == null) { _topCtxPill.IsVisible = false; return; }
         var tok = (int)Js.NumOr(c["approxTokens"], 0);
         var pct = (int)Js.NumOr(c["pct"], 0);
         var msgs = (int)Js.NumOr(c["messages"], 0);
@@ -1036,15 +1132,16 @@ public sealed class MainWindow : Window, IPanelHost
         var memChars = (int)Js.NumOr(c["memoryChars"], 0);
         var memOn = Js.Truthy(c["memoryEnabled"]);
         var tokStr = tok >= 1000 ? $"{tok / 1000.0:0.0}k" : tok.ToString();
-        _stCtxText.Text = $"~{tokStr} tok \u00b7 {pct}%";
-        _stCtxText.Foreground = pct >= 90 ? Red : pct >= 70 ? Amber : Text3;
         var tip = Loc.F("Context: ~{0} tokens ({1}%)", tokStr, pct)
             + "\n" + Loc.F("Messages: {0}/{1} ({2} chars)", msgs, maxMsgs, msgChars)
             + "\n" + (memOn ? Loc.F("Memory: {0}/{1} ({2} chars)", mem, maxMem, memChars) : Loc.T("Memory disabled"));
         if (c["breakdown"] is JsonObject bd)
             tip += "\n" + Loc.F("Prompt & tools ({0}): ~{1} + ~{2} tok (total ~{3})", (int)Js.NumOr(bd["toolsCount"], 0), (int)Js.NumOr(bd["promptTokens"], 0), (int)Js.NumOr(bd["toolsTokens"], 0), (int)Js.NumOr(c["totalTokens"], tok));
-        ToolTip.SetTip(_stCtx, tip);
-        _stCtx.IsVisible = true;
+        _topCtxText.Text = $"~{tokStr} tok \u00b7 {pct}%";
+        _topCtxText.Foreground = pct >= 90 ? Red : pct >= 70 ? Amber : Text2;
+        _topCtxDot.Fill = pct >= 90 ? Red : pct >= 70 ? Amber : Accent;
+        ToolTip.SetTip(_topCtxPill, tip);
+        _topCtxPill.IsVisible = true;
     }
 
     void SyncUpdateStatus(JsonObject u)
@@ -1170,55 +1267,52 @@ public sealed class MainWindow : Window, IPanelHost
 
     Control BuildWelcome()
     {
-        var sp = new StackPanel { Spacing = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 540, Margin = new Thickness(24) };
-        var wsCard = new StackPanel { Spacing = 8 };
+        var sp = new StackPanel { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 580, Margin = new Thickness(24) };
+        var wsCard = new StackPanel { Spacing = 10 };
         var wsTop = new DockPanel();
         _wProj.MaxWidth = 180;
-        var wsBadges = Row(
-            new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = _wProj },
-            new Border { Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Child = Row(T("Code Mode:", 11.5, Text3), _wCm) });
-        wsBadges.Margin = new Thickness(8, 0, 0, 0);
-        DockPanel.SetDock(wsBadges, Dock.Right);
-        wsTop.Children.Add(wsBadges);
-        var brandTitle = T("Keyless Harness", 18, Text, FontWeight.SemiBold);
+        var projBadge = new Border { Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(8, 3), Child = _wProj, Margin = new Thickness(8, 0, 0, 0) };
+        DockPanel.SetDock(projBadge, Dock.Right);
+        wsTop.Children.Add(projBadge);
+        var brandTitle = new TextBlock { FontSize = 20, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        brandTitle.Inlines!.Add(new Avalonia.Controls.Documents.Run("Keyless ") { Foreground = Text });
+        brandTitle.Inlines!.Add(new Avalonia.Controls.Documents.Run("Harness") { Foreground = Accent });
         wsTop.Children.Add(FlexRow(brandTitle, AppIcon(28), brandTitle));
         wsCard.Children.Add(wsTop);
         wsCard.Children.Add(_wRoot);
-        wsCard.Children.Add(T("Give your AI agent hands on this PC: files, terminal, the web. Free, over MCP.", 13, Text2, wrap: true));
-        var steps = new StackPanel { Spacing = 6, Margin = new Thickness(0, 6, 0, 0) };
-        string[] lines =
+
+        static Border MetaTag(string label, TextBlock val) => new()
         {
-            "Configure a tunnel (ngrok token, Cloudflare, Tailscale or Auto) in Settings.",
-            "In your AI agent's settings add a custom MCP server with the details from “Connect an agent”.",
-            "Paste the agent prompt into its instructions and say “Connect to keyless and listen to me” (or pick the /listen prompt). Then write here.",
+            Background = Surface,
+            BorderBrush = Edge2,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(RadiusPill),
+            Padding = new Thickness(8, 3),
+            Margin = new Thickness(0, 0, 6, 4),
+            Child = Row(T(label, 11.5, Text3), val),
         };
-        for (int i = 0; i < lines.Length; i++)
-        {
-            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("26,*") };
-            var n = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(6), Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), Child = T((i + 1).ToString(), 11, Text2, FontWeight.SemiBold) };
-            ((TextBlock)n.Child).HorizontalAlignment = HorizontalAlignment.Center;
-            n.VerticalAlignment = VerticalAlignment.Top;
-            g.Children.Add(n);
-            var tx = T(lines[i], 12.5, Text2, wrap: true);
-            Grid.SetColumn(tx, 1);
-            g.Children.Add(tx);
-            steps.Children.Add(g);
-        }
-        wsCard.Children.Add(steps);
-        sp.Children.Add(Card(wsCard, Surface, Edge, 16, 12));
+        var metaWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        metaWrap.Children.Add(MetaTag("Code Mode:", _wCm));
+        metaWrap.Children.Add(MetaTag("Instructions:", _wInstr));
+        metaWrap.Children.Add(MetaTag("Workflows:", _wWf));
+        wsCard.Children.Add(metaWrap);
+
         var btns = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         foreach (var b in new[]
         {
-            Btn("Connect an agent", ShowConnect, "primary", Ic.Link),
             Btn("Projects", () => OpenPanel(Panels.Projects(_app, this)), null, Ic.Folder),
             Btn("Instructions", () => OpenPanel(Panels.Instructions(_app, this)), null, Ic.FileText),
-            Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy),
+            Btn("Settings", ShowSettings, null, Ic.Gear),
+            Btn("Connect an agent", ShowConnect, "primary", Ic.Link),
         })
         {
-            b.Margin = new Thickness(4);
+            b.Margin = new Thickness(0, 2, 8, 4);
             btns.Children.Add(b);
         }
-        sp.Children.Add(btns);
+        wsCard.Children.Add(btns);
+        var fresh = Card(wsCard, Code, Edge, 16, RadiusCard);
+        fresh.Name = "FreshCard";
+        sp.Children.Add(fresh);
         return new ScrollViewer
         {
             Content = sp,
@@ -1231,8 +1325,10 @@ public sealed class MainWindow : Window, IPanelHost
     void SetChatFilter(bool all, bool rerender = true)
     {
         _chatAll = all;
-        _chatProjBtn.Foreground = !all ? Accent : Text3;
-        _chatAllBtn.Foreground = all ? Accent : Text3;
+        _chatProjBtn.Background = !all ? Surface2 : Brushes.Transparent;
+        _chatProjBtn.Foreground = !all ? Text : Text3;
+        _chatAllBtn.Background = all ? Surface2 : Brushes.Transparent;
+        _chatAllBtn.Foreground = all ? Text : Text3;
         if (rerender) RenderChats(_state["chats"] as JsonArray, Js.Str(_state["chat"]));
     }
 
@@ -1292,7 +1388,8 @@ public sealed class MainWindow : Window, IPanelHost
                 IconBtn(Ic.Trash, "Delete", () => OpenPanel(Panels.Confirm(this, "Delete chat", Loc.F("Delete \u201c{0}\u201d? This can't be undone.", title), "Delete", () => CoreDo(() => _app.DeleteChat(id)))), 13));
             ((StackPanel)acts).Spacing = 0;
             foreach (var b in ((StackPanel)acts).Children.OfType<Button>()) { b.Width = 26; b.Height = 26; }
-            acts.IsVisible = on;
+            acts.Name = "ChatRowActs";
+            acts.Opacity = 0;
             DockPanel.SetDock(acts, Dock.Right);
             d.Children.Add(acts);
             Border unreadPill = null;
@@ -1307,8 +1404,8 @@ public sealed class MainWindow : Window, IPanelHost
             var btn = new Button { Content = d, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 5, 4, 5), MinHeight = 32 };
             btn.Classes.Add("nav");
             if (on) btn.Classes.Add("active");
-            btn.PointerEntered += (_, _) => acts.IsVisible = true;
-            btn.PointerExited += (_, _) => acts.IsVisible = on;
+            btn.PointerEntered += (_, _) => acts.Opacity = 1;
+            btn.PointerExited += (_, _) => acts.Opacity = 0;
             btn.Click += (_, _) => { if (!on) CoreDo(() => _app.SwitchChat(id)); };
             _chatList.Children.Add(btn);
         }
@@ -1940,15 +2037,113 @@ public sealed class MainWindow : Window, IPanelHost
         else if (!modal && ctrl && e.Key == Key.N) { CoreDo(() => _app.NewChat(null)); e.Handled = true; }
         else if (!modal && ctrl && e.Key == Key.OemComma) { ShowSettings(); e.Handled = true; }
         else if (!modal && ctrl && e.Key == Key.J) { SetLive(!_liveOn); e.Handled = true; }
+        else if (!modal && ctrl && e.Key == Key.L) { ClearFeedView(); e.Handled = true; }
         else if (ctrl && (e.Key == Key.OemPlus || e.Key == Key.Add)) { SetScale(_uiScale + 0.1, true); e.Handled = true; }
         else if (ctrl && (e.Key == Key.OemMinus || e.Key == Key.Subtract)) { SetScale(_uiScale - 0.1, true); e.Handled = true; }
         else if (ctrl && (e.Key == Key.D0 || e.Key == Key.NumPad0)) { SetScale(1.0, true); e.Handled = true; }
     }
 
+    void ClearFeedView()
+    {
+        foreach (var c in _commands.Values) c.Stop();
+        _feed.Children.Clear();
+        _items.Clear();
+        _commands.Clear();
+        _checkpoints.Clear();
+        EndCheckpointFlash();
+        ClearStreamBubble();
+        UpdateWelcome();
+        UpdateCheckpointNav();
+    }
+
     // ───────────── panels ─────────────
+    void ShowTeam() => OpenPanel(Panels.Team(_app, this));
     void ShowHostedAgents() => OpenPanel(Panels.HostedAgents(_app, this));
     void ShowConnect() => OpenPanel(Panels.Connect(_app, this, ShowSettings));
     void ShowTelemetry() => OpenPanel(Panels.Telemetry(_app, this));
+    void ShowAgentContext() => OpenPanel(Panels.Agent(_app, this, _thoughts.ToList(), _log.ToList(), initialTab: "Context"));
+
+    void ShowWelcomeModal() => OpenPanel(BuildWelcomeModal());
+
+    PanelSpec BuildWelcomeModal()
+    {
+        var snap = _state ?? new JsonObject();
+        var body = new StackPanel { Name = "WelcomeModal", Spacing = 10 };
+        body.Children.Add(T("For OAuth-capable MCP clients, use the server URL only; sign in in the browser and confirm the request in Keyless Harness. Other clients can use the URL + Bearer token or the single link.", 13, Text2, wrap: true));
+
+        var steps = new StackPanel { Name = "WelcomeSteps", Spacing = 6, Margin = new Thickness(0, 2, 0, 4) };
+        string[] stepLines =
+        {
+            "Configure a tunnel (ngrok token, Cloudflare, Tailscale or Auto) in Settings.",
+            "In your AI agent's settings add a custom MCP server with the details from “Connect an agent”.",
+            "Paste the agent prompt into its instructions and say “Connect to keyless and listen to me” (or pick the /listen prompt). Then write here.",
+        };
+        for (int i = 0; i < stepLines.Length; i++)
+        {
+            var g = new Grid { ColumnDefinitions = new ColumnDefinitions("26,*") };
+            var n = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(RadiusPill), Background = Surface2, BorderBrush = Edge, BorderThickness = new Thickness(1), Child = T((i + 1).ToString(), 11, Text2, FontWeight.SemiBold) };
+            ((TextBlock)n.Child).HorizontalAlignment = HorizontalAlignment.Center;
+            n.VerticalAlignment = VerticalAlignment.Top;
+            g.Children.Add(n);
+            var tx = T(stepLines[i], 12.5, Text2, wrap: true);
+            Grid.SetColumn(tx, 1);
+            g.Children.Add(tx);
+            steps.Children.Add(g);
+        }
+        body.Children.Add(Card(steps, Code, Edge, 12, RadiusCard));
+
+        Border CopyRow(string label, string shownVal, Func<string> getFull)
+        {
+            var valText = Raw(string.IsNullOrEmpty(shownVal) ? "—" : shownVal, 12, Text);
+            valText.FontFamily = Mono;
+            var copyBtn = Btn("Copy", () => SafeAsync(() => UiKit.Copy(this, getFull())), null, Ic.Copy);
+            var row = FlexRow(valText, T(label, 12, Text3), valText, copyBtn);
+            return Card(row, Code, Edge, 8, RadiusButton);
+        }
+
+        var baseUrl = Js.Str(snap["mcpBase"]);
+        var bearer = Js.Str(snap["bearer"]);
+        var maskedBearer = bearer.Length > 8 ? bearer[..4] + "••••••••" + bearer[^4..] : bearer;
+        var singleUrl = Js.Str(snap["mcpUrl"]);
+        var maskedSingle = baseUrl.Length > 0 && bearer.Length > 0 ? baseUrl.TrimEnd('/') + "/••••••••" : singleUrl;
+
+        body.Children.Add(CopyRow("Server URL", baseUrl, () => Js.Str(_state["mcpBase"])));
+        body.Children.Add(CopyRow("Bearer token", maskedBearer, () => Js.Str(_state["bearer"])));
+        body.Children.Add(CopyRow("Single link", maskedSingle, () => Js.Str(_state["mcpUrl"])));
+
+        var dontShow = new CheckBox
+        {
+            Name = "WelcomeDontShowAgain",
+            Content = Loc.T("Don't show again"),
+            IsChecked = true,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        body.Children.Add(dontShow);
+
+        bool saved = false;
+        void PersistChoice()
+        {
+            if (saved) return;
+            saved = true;
+            if (dontShow.IsChecked == true)
+                CoreDo(() => _app.WriteConfig(new JsonObject { ["desktopWelcomeShown"] = true }));
+        }
+
+        var footer = Row(
+            Btn("Settings", () => { PersistChoice(); ClosePanel(); ShowSettings(); }, null, Ic.Gear),
+            Btn("Copy agent prompt", () => SafeAsync(() => UiKit.Copy(this, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy),
+            Btn("Done", () => { PersistChoice(); ClosePanel(); }, "primary"));
+        ((StackPanel)footer).HorizontalAlignment = HorizontalAlignment.Right;
+
+        return new PanelSpec
+        {
+            Title = "Connect an agent to Keyless Harness",
+            Width = 580,
+            Body = body,
+            Footer = footer,
+            OnClosed = PersistChoice,
+        };
+    }
     void ShowSettings() => OpenPanel(Panels.Settings(_app, this, _state, _fontSize, fs =>
     {
         _fontSize = fs;
@@ -2047,6 +2242,29 @@ public sealed class MainWindow : Window, IPanelHost
         p.SetAgentState(_status?.Text ?? "not connected", _dot?.Fill ?? Text3);
         _panes.Add(p);
         return p;
+    }
+
+    internal void OpenPreviewPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        JsonObject r;
+        try { r = _app.PreviewUrl(path); }
+        catch (Exception ex) { Toast(ex.Message); return; }
+        var rel = Js.Str(r["url"]);
+        var name = Js.Str(r["name"]);
+        var tok = PreviewNavPolicy.ExtractToken(rel);
+        var port = _app.args.Port;
+        var fullUrl = $"http://127.0.0.1:{port}{rel}";
+        _previewPane.Open(fullUrl, name, port, tok);
+        _previewCol.Width = new GridLength(Math.Clamp(_previewWidth, 300, Math.Max(300, Bounds.Width > 0 ? Bounds.Width - DesktopLayout.MainMinWidth - 260 : 1200)));
+        _previewSplitter.IsVisible = true;
+    }
+
+    internal void PersistPreviewWidth(double width)
+    {
+        _previewWidth = Math.Clamp(width, 300, 1200);
+        if (_previewPane.IsOpen) _previewCol.Width = new GridLength(_previewWidth);
+        _app.WriteConfig(new JsonObject { ["desktopPreviewWidth"] = (int)Math.Round(_previewWidth) });
     }
 
     void SetLive(bool on, bool save = true)

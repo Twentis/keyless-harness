@@ -60,6 +60,16 @@ public static class UiKit
     public static readonly FontFamily Sans = new("fonts:Inter#Inter, Segoe UI, Arial");
     public static readonly FontFamily Mono = new("JetBrains Mono, Cascadia Code, Cascadia Mono, Consolas, SF Mono, Menlo, DejaVu Sans Mono, Courier New, monospace");
 
+    // B26: shared visual scale tokens aligned with Web/ui.html
+    public const double RadiusSheet = 16;
+    public const double RadiusCard = 12;
+    public const double RadiusButton = 8;
+    public const double RadiusPill = 6;
+    public const double BaseFontSize = 14.0;
+    public const double AgentFontSize = 14.5;
+    public const double AgentLineHeightRatio = 1.65;
+    public const double IconBtnSize = 28.0;
+
     public static SolidColorBrush B(string hex) => new(Color.Parse(hex));
 
     // ── Icons (Lucide-style strokes on a 24×24 grid) ──
@@ -164,7 +174,7 @@ public static class UiKit
     }
 
     // ── Text ──
-    public static TextBlock T(string text, double size = 13, IBrush fg = null, FontWeight weight = FontWeight.Normal, bool wrap = false) => new()
+    public static TextBlock T(string text, double size = BaseFontSize, IBrush fg = null, FontWeight weight = FontWeight.Normal, bool wrap = false) => new()
     {
         Text = Loc.T(text) ?? "",
         FontSize = size,
@@ -176,7 +186,7 @@ public static class UiKit
         VerticalAlignment = VerticalAlignment.Center,
     };
 
-    public static SelectableTextBlock Sel(string text, double size = 13, IBrush fg = null, bool mono = false) => new()
+    public static SelectableTextBlock Sel(string text, double size = BaseFontSize, IBrush fg = null, bool mono = false) => new()
     {
         Text = text ?? "",
         FontSize = size,
@@ -202,16 +212,16 @@ public static class UiKit
         return b;
     }
 
-    public static Button IconBtn(string icon, string tip, Action onClick, double size = 16)
+    public static Button IconBtn(string icon, string tip, Action onClick, double size = 15)
     {
-        var b = new Button { Content = Icon(icon, size, Text2), Width = 32, Height = 32, Padding = new Thickness(0) };
+        var b = new Button { Content = Icon(icon, size, Text2), Width = IconBtnSize, Height = IconBtnSize, Padding = new Thickness(0), CornerRadius = new CornerRadius(RadiusButton) };
         b.Classes.Add("icon");
         ToolTip.SetTip(b, Loc.T(tip));
         if (onClick != null) b.Click += (_, _) => Safe(onClick);
         return b;
     }
 
-    public static Border Card(Control child, IBrush bg = null, IBrush line = null, double pad = 12, double radius = 10) => new()
+    public static Border Card(Control child, IBrush bg = null, IBrush line = null, double pad = 12, double radius = RadiusCard) => new()
     {
         Background = bg ?? Surface,
         BorderBrush = line ?? Edge,
@@ -224,7 +234,7 @@ public static class UiKit
     public static Border Pill(string text, IBrush fg = null, IBrush bg = null) => new()
     {
         Background = bg ?? Surface2,
-        CornerRadius = new CornerRadius(6),
+        CornerRadius = new CornerRadius(RadiusPill),
         Padding = new Thickness(7, 2),
         VerticalAlignment = VerticalAlignment.Center,
         Child = T(text, 11, fg ?? Text2, FontWeight.Medium),
@@ -301,7 +311,7 @@ public static class UiKit
             Background = bg ?? Surface,
             BorderBrush = line ?? Edge,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
+            CornerRadius = new CornerRadius(RadiusCard),
             Child = stack,
         };
     }
@@ -512,8 +522,9 @@ public static class UiKit
         Add(x => x.OfType<Button>().Class("tab").Class("active"), (TemplatedControl.BorderBrushProperty, Accent), (TemplatedControl.ForegroundProperty, Text));
         Add(x => x.OfType<Button>().Class("tab").Class("active").Class(":pointerover").Template().OfType<ContentPresenter>(), (ContentPresenter.BorderBrushProperty, Accent));
         Add(x => x.OfType<Button>().Class("tab").Class("active").Class(":pressed").Template().OfType<ContentPresenter>(), (ContentPresenter.BorderBrushProperty, Accent));
-        Add(x => x.OfType<Button>().Class("link"), (TemplatedControl.PaddingProperty, new Thickness(4, 2)), (TemplatedControl.FontSizeProperty, 12.0));
-        Add(x => x.OfType<Button>().Class("flat"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)));
+        Add(x => x.OfType<Button>().Class("link"), (TemplatedControl.PaddingProperty, new Thickness(4, 2)), (TemplatedControl.FontSizeProperty, 12.0), (TemplatedControl.CornerRadiusProperty, new CornerRadius(RadiusPill)));
+        Add(x => x.OfType<Button>().Class("flat"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(RadiusButton)));
+        Add(x => x.OfType<Button>().Class("icon"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(RadiusButton)));
 
         // B25: render CheckBox controls as 36x20 switches while preserving native IsChecked / IsCheckedChanged
         // and keyboard semantics. The track colour, its border and the thumb offset come from these styles only,

@@ -91,7 +91,13 @@ public class ThemePaletteTests
     public void The_settings_panel_uses_the_helpers_when_a_preset_is_picked_and_the_palette_is_written()
     {
         var src = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/Panels.cs"));
-        Assert.Contains("theme.SelectionChanged += (_, _) => { customCss.Text = ThemeCss.ForPickedPreset(customCss.Text); palDirty = false; RefreshPalBoxes(CurVars()); };", src);
+        var m = Regex.Match(src, @"theme\.SelectionChanged\s*\+=\s*\(_, _\)\s*=>\s*\{([\s\S]*?)\};");
+        Assert.True(m.Success, "theme.SelectionChanged handler not found in Panels.cs");
+        var body = m.Groups[1].Value;
+        Assert.Contains("ThemeCss.ForPickedPreset(customCss.Text)", body);
+        Assert.Contains("palDirty = false;", body);
+        Assert.Contains("RefreshPalBoxes(CurVars());", body);
+        Assert.Contains("PreviewTheme();", body);
         Assert.Contains("customCss.Text = ThemeCss.WithPalette(raw, lines);", src);
         Assert.Contains("static string StripPalBlock(string css) => ThemeCss.StripPalette(css);", src);
         Assert.DoesNotContain("theme.SelectionChanged += (_, _) => RefreshPalBoxes(CurVars());", src);

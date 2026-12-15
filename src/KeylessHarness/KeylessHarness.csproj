@@ -16,7 +16,18 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.2.3" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.2.3" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="11.2.3" />
+    <!-- P-pv: embedded HTML preview via WebView2 on Windows only (excluded from Linux/macOS builds) -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.2903.40" Condition="('$(RuntimeIdentifier)' != '' And $(RuntimeIdentifier.StartsWith('win'))) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))" />
   </ItemGroup>
+  <PropertyGroup Condition="('$(RuntimeIdentifier)' != '' And $(RuntimeIdentifier.StartsWith('win'))) Or ('$(RuntimeIdentifier)' == '' And $([MSBuild]::IsOSPlatform('Windows')))">
+    <DefineConstants>$(DefineConstants);KEYLESS_WEBVIEW2</DefineConstants>
+  </PropertyGroup>
+  <!-- We only use Microsoft.Web.WebView2.Core with Avalonia NativeControlHost; drop unused WPF/WinForms wrappers -->
+  <Target Name="RemoveUnusedWebView2UiWrappers" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf' Or '%(Filename)' == 'Microsoft.Web.WebView2.WinForms'" />
+    </ItemGroup>
+  </Target>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\KeylessHarness.Core\KeylessHarness.Core.csproj" />

@@ -110,7 +110,7 @@ public class DesktopLayoutTests
         var mw = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/MainWindow.cs"));
         Assert.Contains("Child = FlexRow(_title, Icon(Ic.Code, 14, Accent), _title),", mw);
         Assert.Contains("top.Children.Add(FlexRow(titleTab, _showSide, titleTab));", mw);
-        Assert.Contains("var stLeft = FlexRow(2, folderBtn, _stChip, folderBtn, modeBtn);", mw);
+        Assert.Contains("var cfootRow = FlexRow(8, folderBtn, folderBtn, modeBtn);", mw);
 
         var lp = File.ReadAllText(T.RepoFile("src/KeylessHarness/Desktop/LivePane.cs"));
         Assert.Contains("head.Children.Add(FlexRow(_stateText,", lp);

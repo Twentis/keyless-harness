@@ -80,7 +80,41 @@ public static class Panels
         return sp;
     }
 
+    const string EyeOffIcon = "M10.7 5.1A10.7 10.7 0 0 1 22 12a10.7 10.7 0 0 1-1.5 2.5 M14.1 14.1a3 3 0 0 1-4.2-4.2 M17.5 17.5A10.7 10.7 0 0 1 2 12a10.7 10.7 0 0 1 4.5-5.1 M2 2l20 20";
+
     // ───────────── Connect an agent ─────────────
+    internal static void RenderOAuthClients(KeylessHarness.App app, IPanelHost host, Control header, StackPanel list, JsonArray clients, Action reopenConnect)
+    {
+        list.Children.Clear();
+        var items = clients?.OfType<JsonObject>().ToList() ?? new List<JsonObject>();
+        header.IsVisible = items.Count > 0;
+        list.IsVisible = items.Count > 0;
+        foreach (var c in items)
+        {
+            var cid = Js.Str(c["clientId"]);
+            var cname = Js.Str(c["name"], cid);
+            var auth = Js.Truthy(c["authorized"]);
+            var agent = Js.Str(c["agent"], "agent");
+            var info = new StackPanel { Spacing = 2 };
+            info.Children.Add(Raw(cname, 13, Text, FontWeight.SemiBold));
+            info.Children.Add(auth
+                ? Raw($"{Loc.T("Agent:")} {agent}", 12, Text2)
+                : T("Not authorized yet", 12, Text3));
+            var revoke = Btn("Revoke", () => host.OpenPanel(Confirm(host, "OAuth clients", "Revoke this MCP client? Its OAuth tokens will stop working.", "Revoke", () => SafeAsync(async () =>
+            {
+                var ok = await Core.Get(() => app.RevokeOAuthClient(cid, "desktop"));
+                if (!ok) host.Toast("Error");
+                reopenConnect?.Invoke();
+            }))), "danger");
+            var row = new DockPanel();
+            revoke.Margin = new Thickness(10, 0, 0, 0);
+            DockPanel.SetDock(revoke, Dock.Right);
+            row.Children.Add(revoke);
+            row.Children.Add(info);
+            list.Children.Add(Card(row, Code, Edge, 10, 8));
+        }
+    }
+
     public static PanelSpec Connect(KeylessHarness.App app, IPanelHost host, Action openSettings)
     {
         bool show = false;
@@ -91,7 +125,11 @@ public static class Panels
         var baseV = Sel("—", 12.5, Text, mono: true);
         var tokV = Sel("—", 12.5, Text, mono: true);
         var urlV = Sel("—", 12.5, Text, mono: true);
-        var eye = Btn("Show", null);
+        var eye = IconBtn(Ic.Eye, "Show", null, 15);
+        var oauthHead = Section("OAuth clients");
+        var oauthList = new StackPanel { Name = "OAuthClientsList", Spacing = 6 };
+        oauthHead.IsVisible = false;
+        oauthList.IsVisible = false;
 
         void Render()
         {
@@ -102,14 +140,16 @@ public static class Panels
             var bearer = Js.Str(snap["bearer"]);
             var url = Js.Str(snap["mcpUrl"]);
             baseV.Text = Js.Str(snap["mcpBase"], "—");
-            tokV.Text = show ? bearer : Mask(bearer);
+            tokV.Text = show ? (string.IsNullOrEmpty(bearer) ? "—" : bearer) : Mask(bearer);
             urlV.Text = show ? url : Regex.Replace(url, @"/mcp/.+$", "/mcp/••••••••");
-            eye.Content = Loc.T(show ? "Hide" : "Show");
+            eye.Content = Icon(show ? EyeOffIcon : Ic.Eye, 15, Text2);
+            ToolTip.SetTip(eye, Loc.T(show ? "Hide" : "Show"));
             (banner.Background, banner.BorderBrush, bannerText.Foreground, bannerText.Text) = tunnel
                 ? (GreenBg, GreenLine, Green, Loc.T("The tunnel is up. Your agent can reach this PC with the details below."))
                 : (prov == "ngrok" && !hasTok)
                     ? (AmberBg, AmberLine, Amber, Loc.T("Your agent can't reach this PC yet. Add a free ngrok authtoken in Settings (dashboard.ngrok.com → Your Authtoken)."))
                     : (AmberBg, AmberLine, Amber, Loc.T(prov == "ngrok" ? "Starting the ngrok tunnel… the address below changes to a public one in a few seconds." : "Starting the tunnel… the address below changes to a public one in a few seconds."));
+            RenderOAuthClients(app, host, oauthHead, oauthList, snap["oauthClients"] as JsonArray, () => host.OpenPanel(Connect(app, host, openSettings)));
         }
         eye.Click += (_, _) => Safe(() => { show = !show; Render(); });
 
@@ -136,17 +176,91 @@ public static class Panels
         body.Children.Add(CopyRow("Bearer token", tokV, () => Js.Str(snap?["bearer"]), eye));
         body.Children.Add(CopyRow("Single link (token inside)", urlV, () => Js.Str(snap?["mcpUrl"])));
         body.Children.Add(T("Then paste the agent prompt into the agent's instructions and tell it: “Connect to keyless and listen to me”, or pick the /listen prompt in its client. Anyone with the token controls this PC — keep it private.", 11.5, Text3, wrap: true));
+        body.Children.Add(oauthHead);
+        body.Children.Add(oauthList);
 
-        // ── team: several agents in one chat, each with its own link ──
-        body.Children.Add(Section("Team — several agents in one chat"));
+        Action<JsonObject> onState = s => UiKit.Ui(() => { snap = s; Render(); });
+        app.OnUiState += onState;
+        SafeAsync(async () => { snap = await Core.Get(() => app.Snapshot()); Render(); });
+
+        return new PanelSpec
+        {
+            Title = "Connect an agent",
+            Width = 640,
+            Body = body,
+            Footer = Footer(
+                Btn("Settings", () => { host.ClosePanel(); openSettings(); }),
+                Btn("Copy agent prompt", () => SafeAsync(() => Copy(host.Top, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy),
+                Btn("Done", host.ClosePanel, "primary")),
+            OnClosed = () => app.OnUiState -= onState,
+        };
+    }
+
+    // ───────────── Team: agents, board, claimed files ─────────────
+    internal static void RenderTeamBoardAndClaims(StackPanel boardBox, StackPanel claimsBox, JsonObject team)
+    {
+        boardBox.Children.Clear();
+        var board = (team?["board"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
+        string[] order = { "doing", "review", "blocked", "todo", "done" };
+        foreach (var t in board.OrderBy(t => Array.IndexOf(order, Js.Str(t["status"])) is int idx && idx >= 0 ? idx : 99).ThenBy(t => Js.NumOr(t["id"], 0)))
+        {
+            var id = (int)Js.NumOr(t["id"], 0);
+            var st = Js.Str(t["status"], "todo");
+            var title = Js.Str(t["title"]);
+            var who = Js.Str(t["assignee"]);
+            var note = Js.Str(t["note"]);
+            var (stFg, stBg) = st switch
+            {
+                "doing" => (Accent, AccentBg),
+                "review" => (Amber, AmberBg),
+                "blocked" => (Red, RedBg),
+                "done" => (Green, GreenBg),
+                _ => (Text2, Surface2),
+            };
+            var titleTb = Raw(title, 12.5, Text, FontWeight.Medium, wrap: true);
+            var idTb = Raw($"#{id}", 11.5, Text3); idTb.FontFamily = Mono;
+            var row = FlexRow(titleTb,
+                idTb,
+                RawPill(st, stFg, stBg),
+                titleTb,
+                who.Length > 0 ? RawPill(who, Text2) : null);
+            var cardInner = new StackPanel { Spacing = 4 };
+            cardInner.Children.Add(row);
+            if (note.Length > 0) cardInner.Children.Add(Raw(note, 11.5, Text3, wrap: true));
+            boardBox.Children.Add(Card(cardInner, Code, Edge, 8, 8));
+        }
+        if (board.Count == 0) boardBox.Children.Add(T("No tasks yet. The lead puts them here (team_board).", 12, Text3, wrap: true));
+
+        claimsBox.Children.Clear();
+        var claims = (team?["claims"] as JsonArray ?? new JsonArray()).OfType<JsonObject>().ToList();
+        foreach (var c in claims)
+        {
+            var path = Js.Str(c["path"]);
+            var who = Js.Str(c["agent"]);
+            var auto = Js.Truthy(c["auto"]);
+            var p = Raw(path, 12, Text2); p.FontFamily = Mono;
+            var owner = Raw(who + (auto ? " (" + Loc.T("recent write") + ")" : ""), 11.5, Accent); owner.FontFamily = Mono;
+            claimsBox.Children.Add(Card(FlexRow(p, Icon(Ic.Shield, 12, Amber), p, owner), Code, Edge, 8, 8));
+        }
+        if (claims.Count == 0) claimsBox.Children.Add(T("None.", 12, Text3));
+    }
+
+    public static PanelSpec Team(KeylessHarness.App app, IPanelHost host)
+    {
+        bool show = false;
+        JsonObject snap = null;
+        var body = new StackPanel { Spacing = 14 };
         body.Children.Add(T("Set up several AI agents and give each its own link below. They work in this chat at the same time and agree among themselves: " +
             "a shared task board, messages between agents, and claimed files so two agents never edit the same file. Your messages go to the lead (the first one); " +
             "@name writes to one agent, @all to everyone. An agent that connects with a new name joins by itself.", 11.5, Text2, wrap: true));
         var rows = new StackPanel { Spacing = 6 };
         var links = new StackPanel { Spacing = 8 };
+        var boardBox = new StackPanel { Name = "TeamBoardList", Spacing = 6 };
+        var claimsBox = new StackPanel { Name = "TeamClaimsList", Spacing = 6 };
         var draft = new List<(string orig, TextBox name, TextBox role)>();
         bool draftInit = false;
         string teamKey = null;
+        var eye = IconBtn(Ic.Eye, "Show", null, 15);
 
         void RenderRows()
         {
@@ -229,6 +343,7 @@ public static class Panels
                 var link = akey.Length > 0 ? Js.Str(Js.Get(o, "url")) : lead ? url : url + "/" + n;
                 var blink = akey.Length > 0 ? bas : lead ? bas : bas + "/" + n;
                 var st = Js.Str(Js.Get(ag, "state"), "offline");
+                var taskStr = Js.Str(Js.Get(ag, "task"));
                 var shown = show ? link : Regex.Replace(link, @"/mcp/[^/]+", "/mcp/\u2022\u2022\u2022\u2022\u2022\u2022\u2022\u2022");
 
                 var cardBody = new StackPanel { Spacing = 8 };
@@ -256,6 +371,7 @@ public static class Panels
                     hCtx != null ? RawPill(hCtx.Value.Text, hCtxFg) : null,
                     T(st, 11, Text3)));
                 cardBody.Children.Add(head);
+                if (taskStr.Length > 0) cardBody.Children.Add(Raw("\u25b8 " + taskStr, 11.5, Text2, wrap: true));
 
                 // Full-width URL box (avoids horizontal squeezing by action buttons)
                 cardBody.Children.Add(new Border
@@ -404,7 +520,13 @@ public static class Panels
             }
         }
 
-        eye.Click += (_, _) => Safe(() => RenderLinks(false));
+        eye.Click += (_, _) => Safe(() =>
+        {
+            show = !show;
+            eye.Content = Icon(show ? EyeOffIcon : Ic.Eye, 15, Text2);
+            ToolTip.SetTip(eye, Loc.T(show ? "Hide" : "Show"));
+            RenderLinks(false);
+        });
         var addBtn = Btn("Add agent", () => { AddRow(null, $"agent{draft.Count + 1}", ""); RenderRows(); }, null, Ic.Plus);
         var saveTeam = Btn("Save team", () => SafeAsync(async () =>
         {
@@ -417,27 +539,34 @@ public static class Panels
             }
             var (ok, err) = await Core.Get(() => app.SaveTeam(list));
             host.Toast(ok ? "Team saved \u2014 copy each agent its link" : err);
-            if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(true); }
+            if (ok) { teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(true); RenderTeamBoardAndClaims(boardBox, claimsBox, snap["team"] as JsonObject); }
         }), "primary");
         body.Children.Add(rows);
         var hostedBtn = Btn("API & local agents", () => host.OpenPanel(HostedAgents(app, host)), null, Ic.Code);
-        body.Children.Add(Row(addBtn, saveTeam, hostedBtn));
+        body.Children.Add(Row(addBtn, saveTeam, hostedBtn, eye));
         body.Children.Add(T("Each agent has its own link and its own Bearer key. Paste the link (or the Bearer URL plus that agent's key) into that agent's custom MCP server settings, and the same agent prompt into its instructions. Never give one link to two agents: they would take each other's messages. New key makes the old link stop working.", 11.5, Text3, wrap: true));
         body.Children.Add(links);
+        body.Children.Add(Section("BOARD"));
+        body.Children.Add(boardBox);
+        body.Children.Add(Section("CLAIMED FILES"));
+        body.Children.Add(claimsBox);
 
-        Action<JsonObject> onState = s => UiKit.Ui(() => { snap = s; Render(); RenderLinks(false); });
+        void RenderAll()
+        {
+            RenderLinks(false);
+            RenderTeamBoardAndClaims(boardBox, claimsBox, snap?["team"] as JsonObject);
+        }
+
+        Action<JsonObject> onState = s => UiKit.Ui(() => { snap = s; RenderAll(); });
         app.OnUiState += onState;
-        SafeAsync(async () => { snap = await Core.Get(() => app.Snapshot()); Render(); RenderLinks(false); });
+        SafeAsync(async () => { snap = await Core.Get(() => app.Snapshot()); RenderAll(); });
 
         return new PanelSpec
         {
-            Title = "Connect an agent",
-            Width = 700,
+            Title = "Team management",
+            Width = 720,
             Body = body,
-            Footer = Footer(
-                Btn("Settings", () => { host.ClosePanel(); openSettings(); }),
-                Btn("Copy agent prompt", () => SafeAsync(() => Copy(host.Top, KeylessHarness.App.AGENT_PROMPT)), null, Ic.Copy),
-                Btn("Done", host.ClosePanel, "primary")),
+            Footer = Footer(Btn("Done", host.ClosePanel, "primary")),
             OnClosed = () => app.OnUiState -= onState,
         };
     }
@@ -489,6 +618,60 @@ public static class Panels
         var modelIn = Input("", "qwen2.5-coder:14b", false, true);
         var testOut = T("", 11.5, Text3, wrap: true);
         var discoveredWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+        var fetchedModels = new List<string>();
+        var modelDropList = new StackPanel { Name = "ModelDropdownList", Spacing = 2 };
+        var modelFilter = Input("", Loc.T("Filter models…"), false, true);
+        Flyout modelFlyout = null;
+        void RebuildModelDropdown()
+        {
+            modelDropList.Children.Clear();
+            var q = (modelFilter.Text ?? "").Trim();
+            var cur = (modelIn.Text ?? "").Trim();
+            foreach (var m in fetchedModels)
+            {
+                if (q.Length > 0 && !m.Contains(q, StringComparison.OrdinalIgnoreCase)) continue;
+                var modelId = m;
+                var isSel = string.Equals(cur, modelId, StringComparison.OrdinalIgnoreCase);
+                var row = new DockPanel();
+                if (isSel)
+                {
+                    var ck = Icon(Ic.Check, 13, Accent);
+                    ck.Margin = new Thickness(6, 0, 0, 0);
+                    DockPanel.SetDock(ck, Dock.Right);
+                    row.Children.Add(ck);
+                }
+                var lbl = Raw(modelId, 12, isSel ? Accent : Text);
+                lbl.FontFamily = Mono;
+                row.Children.Add(lbl);
+                var itemBtn = new Button
+                {
+                    Content = row,
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                    Padding = new Thickness(8, 5),
+                };
+                itemBtn.Classes.Add("nav");
+                itemBtn.Click += (_, _) =>
+                {
+                    modelIn.Text = modelId;
+                    modelFlyout?.Hide();
+                };
+                modelDropList.Children.Add(itemBtn);
+            }
+            if (modelDropList.Children.Count == 0)
+                modelDropList.Children.Add(T("No matching models.", 11.5, Text3));
+        }
+        modelFilter.TextChanged += (_, _) => RebuildModelDropdown();
+        var modelDropBox = new StackPanel { Spacing = 6, Width = 320, Margin = new Thickness(4) };
+        modelDropBox.Children.Add(modelFilter);
+        modelDropBox.Children.Add(new ScrollViewer { MaxHeight = 240, Content = modelDropList });
+        modelFlyout = new Flyout { Content = modelDropBox, Placement = PlacementMode.BottomEdgeAlignedRight };
+        modelFlyout.Opening += (_, _) => { modelFilter.Text = ""; RebuildModelDropdown(); };
+        var modelPickBtn = IconBtn(Ic.ChevronDown, "Select model", null, 14);
+        modelPickBtn.Name = "ModelPickerBtn";
+        modelPickBtn.IsVisible = false;
+        modelPickBtn.Flyout = modelFlyout;
+
         Button testBtn = null;
         string SelTag(ComboBox c, string fallback) => (c.SelectedItem as ComboBoxItem)?.Tag as string ?? fallback;
         void SelectTag(ComboBox c, string tag)
@@ -503,6 +686,8 @@ public static class Panels
             testBtn.IsEnabled = false;
             testOut.Text = Loc.T("Testing connection…");
             discoveredWrap.Children.Clear();
+            fetchedModels.Clear();
+            modelPickBtn.IsVisible = false;
             var req = new JsonObject
             {
                 ["provider"] = SelTag(provCmb, "openai"),
@@ -518,6 +703,9 @@ public static class Panels
             if (!ok) { testOut.Text = Loc.F("Connection failed: {0}", err ?? ""); testOut.Foreground = Red; return; }
             testOut.Foreground = Green;
             testOut.Text = Loc.F("Connected: {0} models found", models.Count);
+            fetchedModels.AddRange(models);
+            modelPickBtn.IsVisible = fetchedModels.Count > 0;
+            RebuildModelDropdown();
             if (string.IsNullOrWhiteSpace(modelIn.Text) && models.Count > 0) modelIn.Text = models[0];
             foreach (var m in models.Take(16))
             {
@@ -529,8 +717,10 @@ public static class Panels
             }
         }));
         var modelRow = new DockPanel();
-        ((Control)testBtn).Margin = new Thickness(6, 0, 0, 0);
-        DockPanel.SetDock(testBtn, Dock.Right); modelRow.Children.Add(testBtn);
+        var modelActs = Row(modelPickBtn, testBtn);
+        ((StackPanel)modelActs).Spacing = 6;
+        ((Control)modelActs).Margin = new Thickness(6, 0, 0, 0);
+        DockPanel.SetDock(modelActs, Dock.Right); modelRow.Children.Add(modelActs);
         modelRow.Children.Add(modelIn);
 
         var effCmb = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -660,6 +850,8 @@ public static class Panels
             modelIn.Text = h != null ? Js.Str(h["model"]) : "";
             testOut.Text = "";
             discoveredWrap.Children.Clear();
+            fetchedModels.Clear();
+            modelPickBtn.IsVisible = false;
             SelectTag(effCmb, h != null ? Js.Str(h["effort"]) : "");
             ctxIn.Text = (h != null ? (int)Js.NumOr(h["contextWindow"], 32768) : 32768).ToString();
             maxOutIn.Text = (h != null ? (int)Js.NumOr(h["maxOutputTokens"], 4096) : 4096).ToString();
@@ -698,21 +890,89 @@ public static class Panels
             RenderList(await Core.Get(() => app.HostedSnapshot()));
         }), "primary");
 
+        var hgrids = new List<(Grid grid, Control left, Control right)>();
+        Control HGrid(Control left, Control right)
+        {
+            var g = new Grid { Name = "HostedPairGrid" };
+            hgrids.Add((g, left, right));
+            g.Children.Add(left);
+            g.Children.Add(right);
+            return g;
+        }
+        bool? wasTwoCol = null;
+        void UpdateHGridCols(double w)
+        {
+            if (w <= 0) return;
+            var twoCol = w >= 560;
+            if (wasTwoCol == twoCol) return;
+            wasTwoCol = twoCol;
+            foreach (var (g, left, right) in hgrids)
+            {
+                g.ColumnDefinitions.Clear();
+                g.RowDefinitions.Clear();
+                if (twoCol)
+                {
+                    g.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 0 });
+                    g.ColumnDefinitions.Add(new ColumnDefinition(10, GridUnitType.Pixel));
+                    g.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 0 });
+                    g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    Grid.SetColumn(left, 0); Grid.SetRow(left, 0);
+                    Grid.SetColumn(right, 2); Grid.SetRow(right, 0);
+                }
+                else
+                {
+                    g.ColumnDefinitions.Add(new ColumnDefinition(1, GridUnitType.Star) { MinWidth = 0 });
+                    g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    g.RowDefinitions.Add(new RowDefinition(10, GridUnitType.Pixel));
+                    g.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+                    Grid.SetColumn(left, 0); Grid.SetRow(left, 0);
+                    Grid.SetColumn(right, 0); Grid.SetRow(right, 2);
+                }
+            }
+        }
+        TopLevel watchedTop = null;
+        void SyncHostedGridWidth()
+        {
+            var w = watchedTop != null && watchedTop.Bounds.Width > 0 ? watchedTop.Bounds.Width : root.Bounds.Width;
+            if (w > 0) UpdateHGridCols(w);
+        }
+        EventHandler<SizeChangedEventArgs> onTopSizeChanged = (_, _) => SyncHostedGridWidth();
+        root.AttachedToVisualTree += (_, _) =>
+        {
+            var top = TopLevel.GetTopLevel(root);
+            if (!ReferenceEquals(watchedTop, top))
+            {
+                if (watchedTop != null) watchedTop.SizeChanged -= onTopSizeChanged;
+                watchedTop = top;
+                if (watchedTop != null) watchedTop.SizeChanged += onTopSizeChanged;
+            }
+            SyncHostedGridWidth();
+        };
+        root.DetachedFromVisualTree += (_, _) =>
+        {
+            if (watchedTop != null) { watchedTop.SizeChanged -= onTopSizeChanged; watchedTop = null; }
+        };
+        root.SizeChanged += (_, _) => SyncHostedGridWidth();
+
         formBox.Children.Add(Field("Preset", presetCmb));
-        formBox.Children.Add(Field("Name", nameIn));
-        formBox.Children.Add(Field("Role (optional)", roleIn));
-        formBox.Children.Add(Field("Provider", provCmb));
-        formBox.Children.Add(Field("Base URL", baseUrlIn));
+        formBox.Children.Add(HGrid(Field("Name", nameIn), Field("Role (optional)", roleIn)));
+        formBox.Children.Add(HGrid(Field("Provider", provCmb), Field("Base URL", baseUrlIn)));
         formBox.Children.Add(Field("API key", keyRow, "Protected with Windows DPAPI on this PC; never sent to LAN/remote views."));
         formBox.Children.Add(Field("Model", modelRow));
         formBox.Children.Add(testOut);
         formBox.Children.Add(discoveredWrap);
-        formBox.Children.Add(Field("Reasoning effort", effCmb));
-        formBox.Children.Add(Field("Context window (tokens)", ctxIn));
-        formBox.Children.Add(Field("Max output tokens", maxOutIn));
-        formBox.Children.Add(Field("Max tool steps per turn", maxStepsIn));
+        formBox.Children.Add(HGrid(Field("Reasoning effort", effCmb), Field("Context window (tokens)", ctxIn)));
+        formBox.Children.Add(HGrid(Field("Max output tokens", maxOutIn), Field("Max tool steps per turn", maxStepsIn)));
+        UpdateHGridCols(620);
         formBox.Children.Add(enabledChk);
-        formBox.Children.Add(Row(deleteFormBtn, Btn("Cancel", ShowList), saveFormBtn));
+        var formActs = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 4, 0, 0) };
+        DockPanel.SetDock(deleteFormBtn, Dock.Left);
+        var rightFormBtns = Row(Btn("Cancel", ShowList), saveFormBtn);
+        ((Control)rightFormBtns).HorizontalAlignment = HorizontalAlignment.Right;
+        DockPanel.SetDock(rightFormBtns, Dock.Right);
+        formActs.Children.Add(deleteFormBtn);
+        formActs.Children.Add(rightFormBtns);
+        formBox.Children.Add(formActs);
 
         Action<JsonObject> onState = s => UiKit.Ui(() =>
         {
@@ -728,7 +988,11 @@ public static class Panels
             Body = root,
             Footer = Footer(Btn("Done", host.ClosePanel, "primary")),
             OnBack = () => { if (!formBox.IsVisible) return false; ShowList(); return true; },
-            OnClosed = () => app.OnUiState -= onState,
+            OnClosed = () =>
+            {
+                app.OnUiState -= onState;
+                if (watchedTop != null) { watchedTop.SizeChanged -= onTopSizeChanged; watchedTop = null; }
+            },
         };
     }
 
@@ -769,19 +1033,61 @@ public static class Panels
             AcceptsReturn = true, Height = 80, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "One per line, text or regex. Example: git push",
             Text = string.Join("\n", ((s["denyPatterns"] as JsonArray) ?? new JsonArray()).Select(x => Js.Str(x))),
         };
+        static bool HexParse(string raw, out Color c) { c = default; return !string.IsNullOrWhiteSpace(raw) && raw.Trim().StartsWith('#') && Color.TryParse(raw.Trim(), out c); }
         var font = new ComboBox { ItemsSource = new[] { "Small", "Normal", "Large" }.Select(Loc.T).ToArray(), SelectedIndex = fontSize <= 13 ? 0 : fontSize >= 16 ? 2 : 1, MinWidth = 150, MaxWidth = 240 };
         var themeIds = ThemePresetList.Select(t => t.id).ToArray();
         var theme = new ComboBox { ItemsSource = ThemePresetList.Select(t => Loc.T(t.label)).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeIds, Js.Str(s["themePreset"], "keyless"))), MinWidth = 220, MaxWidth = 300 };
         var sysAccHex = Js.Str(snap["systemAccent"], "");
+        var hasSysAcc = HexParse(sysAccHex, out var sysAccColor);
+        var sysAccDot = new Border
+        {
+            Name = "SysAccentDot",
+            Width = 10,
+            Height = 10,
+            CornerRadius = new CornerRadius(5),
+            BorderBrush = Edge2,
+            BorderThickness = new Thickness(1),
+            Background = hasSysAcc ? new SolidColorBrush(sysAccColor) : Surface2,
+            VerticalAlignment = VerticalAlignment.Center,
+            IsVisible = hasSysAcc,
+        };
+        if (hasSysAcc) ToolTip.SetTip(sysAccDot, sysAccHex);
+        var sysAccRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, VerticalAlignment = VerticalAlignment.Center };
+        sysAccRow.Children.Add(T("Use Windows system accent", 13, Text));
+        sysAccRow.Children.Add(sysAccDot);
         var useSysAccent = new CheckBox
         {
-            Content = string.IsNullOrEmpty(sysAccHex) ? Loc.T("Use Windows system accent") : $"{Loc.T("Use Windows system accent")} ({sysAccHex})",
+            Content = sysAccRow,
             IsChecked = On("useSystemAccent", false),
         };
-        var scaleVal = Math.Round(Math.Clamp(Js.NumOr(s["uiScale"], 1.0), 0.75, 1.50), 2);
-        var scaleSteps = new[] { 0.80, 0.90, 1.00, 1.10, 1.25, 1.40 };
-        var scaleIdx = Array.IndexOf(scaleSteps, scaleSteps.OrderBy(v => Math.Abs(v - scaleVal)).First());
-        var uiScale = new ComboBox { ItemsSource = scaleSteps.Select(v => $"{(int)Math.Round(v * 100)}%").ToArray(), SelectedIndex = Math.Max(0, scaleIdx), MinWidth = 110, MaxWidth = 180 };
+        var curScale = Math.Round(Math.Clamp(Js.NumOr(s["uiScale"], 1.0), 0.75, 1.50), 2);
+        var scaleValText = new TextBlock
+        {
+            Name = "ScaleValueText",
+            Text = $"{(int)Math.Round(curScale * 100)}%",
+            FontSize = 12.5,
+            FontFamily = Mono,
+            Foreground = Text,
+            MinWidth = 44,
+            TextAlignment = TextAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        void SetScaleVal(double next)
+        {
+            curScale = Math.Round(Math.Clamp(next, 0.75, 1.50), 2);
+            scaleValText.Text = $"{(int)Math.Round(curScale * 100)}%";
+        }
+        Button ScaleBtn(string label, Action onClick)
+        {
+            var b = Btn(label, onClick);
+            b.Padding = new Thickness(9, 4);
+            b.MinWidth = 30;
+            return b;
+        }
+        var scaleDn = ScaleBtn("−", () => SetScaleVal(curScale - 0.1));
+        var scaleUp = ScaleBtn("+", () => SetScaleVal(curScale + 0.1));
+        var scaleRst = ScaleBtn("100%", () => SetScaleVal(1.0));
+        var uiScale = Row(scaleDn, scaleValText, scaleUp, scaleRst);
         var customCss = new TextBox
         {
             AcceptsReturn = true, Height = 100, TextWrapping = TextWrapping.Wrap, FontFamily = Mono,
@@ -789,27 +1095,93 @@ public static class Panels
             Text = Js.Str(snap["customCss"], ""),
         };
         static string StripPalBlock(string css) => ThemeCss.StripPalette(css);
-        static bool HexParse(string raw, out Color c) { c = default; return !string.IsNullOrWhiteSpace(raw) && raw.Trim().StartsWith('#') && Color.TryParse(raw.Trim(), out c); }
         static Color MixC(Color a, Color b, double t) => Color.FromRgb((byte)Math.Clamp((int)Math.Round(a.R + (b.R - a.R) * t), 0, 255), (byte)Math.Clamp((int)Math.Round(a.G + (b.G - a.G) * t), 0, 255), (byte)Math.Clamp((int)Math.Round(a.B + (b.B - a.B) * t), 0, 255));
         static string HexStr(Color c) => $"#{c.R:X2}{c.G:X2}{c.B:X2}";
         static double LumC(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0;
+        static (double h, double s, double v) RgbToHsv(Color c)
+        {
+            double r = c.R / 255.0, g = c.G / 255.0, b = c.B / 255.0;
+            double max = Math.Max(r, Math.Max(g, b)), min = Math.Min(r, Math.Min(g, b));
+            double d = max - min;
+            double h = 0;
+            if (d > 1e-6)
+            {
+                if (max == r) h = 60 * (((g - b) / d) % 6);
+                else if (max == g) h = 60 * ((b - r) / d + 2);
+                else h = 60 * ((r - g) / d + 4);
+                if (h < 0) h += 360;
+            }
+            double s = max <= 1e-6 ? 0 : d / max;
+            return (h, s, max);
+        }
+        static Color HsvToRgb(double h, double s, double v)
+        {
+            h = ((h % 360) + 360) % 360;
+            s = Math.Clamp(s, 0, 1);
+            v = Math.Clamp(v, 0, 1);
+            double c = v * s, x = c * (1 - Math.Abs((h / 60.0) % 2 - 1)), m = v - c;
+            var (r1, g1, b1) = h < 60 ? (c, x, 0.0)
+                : h < 120 ? (x, c, 0.0)
+                : h < 180 ? (0.0, c, x)
+                : h < 240 ? (0.0, x, c)
+                : h < 300 ? (x, 0.0, c)
+                : (c, 0.0, x);
+            return Color.FromRgb(
+                (byte)Math.Clamp((int)Math.Round((r1 + m) * 255), 0, 255),
+                (byte)Math.Clamp((int)Math.Round((g1 + m) * 255), 0, 255),
+                (byte)Math.Clamp((int)Math.Round((b1 + m) * 255), 0, 255));
+        }
+
+        var origPreset = Js.Str(s["themePreset"], "keyless");
+        var origUseSysAcc = On("useSystemAccent", false);
+        var origCss = Js.Str(snap["customCss"], "");
+        var saved = false;
         var suppressPalSync = false;
+        var suppressCssSync = false;
         var palDirty = false;
+        void PreviewTheme()
+        {
+            var tp = themeIds[Math.Clamp(theme.SelectedIndex, 0, themeIds.Length - 1)];
+            UiKit.ApplyTheme(tp, customCss.Text ?? "", useSysAccent.IsChecked == true, sysAccHex);
+        }
         Dictionary<string, string> CurVars(bool includeCss = true) => ResolveThemeVars(
             themeIds[Math.Clamp(theme.SelectedIndex, 0, themeIds.Length - 1)],
             includeCss ? customCss.Text : "",
             useSysAccent.IsChecked == true,
             sysAccHex);
-        (Border sw, TextBox box) PalItem() => (
-            new Border { Width = 18, Height = 18, CornerRadius = new CornerRadius(4), BorderBrush = Edge2, BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center },
-            new TextBox { Width = 86, FontFamily = Mono, FontSize = 12 }
+        (Button sw, TextBox box) PalItem(string key) => (
+            new Button
+            {
+                Name = $"PalSwatch_{key}",
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(6),
+                BorderBrush = Edge2,
+                BorderThickness = new Thickness(1),
+                Padding = new Thickness(0),
+                VerticalAlignment = VerticalAlignment.Center,
+            },
+            new TextBox
+            {
+                Name = $"PalHex_{key}",
+                FontFamily = Mono,
+                FontSize = 11.5,
+                Padding = new Thickness(6, 3),
+                MinHeight = 24,
+            }
         );
-        var (swBg, palBg) = PalItem(); var (swSide, palSide) = PalItem(); var (swPanel, palPanel) = PalItem();
-        var (swText, palText) = PalItem(); var (swAcc, palAcc) = PalItem(); var (swEdge, palEdge) = PalItem();
+        var (swBg, palBg) = PalItem("bg"); var (swSide, palSide) = PalItem("side"); var (swPanel, palPanel) = PalItem("panel");
+        var (swText, palText) = PalItem("text"); var (swAcc, palAcc) = PalItem("accent"); var (swEdge, palEdge) = PalItem("edge");
+        var palLast = new Dictionary<TextBox, string>();
         void RefreshPalBoxes(Dictionary<string, string> dv)
         {
             suppressPalSync = true;
-            void SetOne(Border sw, TextBox bx, string val) { bx.Text = val; sw.Background = HexParse(val, out var c) ? new SolidColorBrush(c) : Surface2; }
+            void SetOne(Button sw, TextBox bx, string val)
+            {
+                palLast[bx] = val;
+                bx.Text = val;
+                sw.Background = HexParse(val, out var c) ? new SolidColorBrush(c) : Surface2;
+            }
             SetOne(swBg, palBg, dv.GetValueOrDefault("bg", "#060608"));
             SetOne(swSide, palSide, dv.GetValueOrDefault("side", "#09090C"));
             SetOne(swPanel, palPanel, dv.GetValueOrDefault("panel", "#111115"));
@@ -843,33 +1215,289 @@ public static class Panels
                 AddVar("bg", bg); AddVar("side", side); AddVar("panel", panel); AddVar("text", tx); AddVar("accent", acc);
                 AddVar("edge2", ed); AddVar("line2", ed);
             }
-            if (lines.Count > 0)
-                customCss.Text = ThemeCss.WithPalette(raw, lines);
-            else
-                customCss.Text = raw.Trim();
+            suppressCssSync = true;
+            try
+            {
+                if (lines.Count > 0)
+                    customCss.Text = ThemeCss.WithPalette(raw, lines);
+                else
+                    customCss.Text = raw.Trim();
+            }
+            finally { suppressCssSync = false; }
         }
-        var palGrid = new WrapPanel { Orientation = Orientation.Horizontal };
-        foreach (var (lbl, sw, box) in new[] { ("Background", swBg, palBg), ("Sidebar", swSide, palSide), ("Surface", swPanel, palPanel), ("Text", swText, palText), ("Accent", swAcc, palAcc), ("Borders", swEdge, palEdge) })
+
+        Flyout BuildColorPickerFlyout(string lbl, TextBox hexBox)
         {
+            const double svW = 196, svH = 124, hueH = 14;
+            double hue = 225, sat = 0.2, val = 0.8;
+            bool pickerInternal = false;
+
+            var hueRect = new Border { CornerRadius = new CornerRadius(6) };
+            var valRect = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(0, 1, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(Color.FromArgb(0, 0, 0, 0), 0), new GradientStop(Color.FromArgb(255, 0, 0, 0), 1) },
+                },
+            };
+            var svThumb = new Border
+            {
+                Width = 12, Height = 12, CornerRadius = new CornerRadius(6),
+                BorderBrush = Brushes.White, BorderThickness = new Thickness(2),
+                Background = Brushes.Transparent, IsHitTestVisible = false,
+            };
+            var svCanvas = new Canvas { Name = "ColorSvCanvas", Width = svW, Height = svH, Background = Brushes.Transparent };
+            svCanvas.Children.Add(svThumb);
+            var svBox = new Border
+            {
+                Width = svW, Height = svH, CornerRadius = new CornerRadius(6),
+                BorderBrush = Edge2, BorderThickness = new Thickness(1), ClipToBounds = true,
+                Child = new Grid { Children = { hueRect, valRect, svCanvas } },
+            };
+
+            var hueThumb = new Border
+            {
+                Width = 5, Height = hueH, CornerRadius = new CornerRadius(2),
+                Background = Brushes.White, BorderBrush = Brushes.Black, BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+            };
+            var hueCanvas = new Canvas { Name = "ColorHueCanvas", Width = svW, Height = hueH, Background = Brushes.Transparent };
+            hueCanvas.Children.Add(hueThumb);
+            var hueBar = new Border
+            {
+                Width = svW, Height = hueH, CornerRadius = new CornerRadius(7),
+                BorderBrush = Edge2, BorderThickness = new Thickness(1), ClipToBounds = true,
+                Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                    GradientStops =
+                    {
+                        new GradientStop(Color.Parse("#FF0000"), 0.000),
+                        new GradientStop(Color.Parse("#FFFF00"), 0.167),
+                        new GradientStop(Color.Parse("#00FF00"), 0.333),
+                        new GradientStop(Color.Parse("#00FFFF"), 0.500),
+                        new GradientStop(Color.Parse("#0000FF"), 0.667),
+                        new GradientStop(Color.Parse("#FF00FF"), 0.833),
+                        new GradientStop(Color.Parse("#FF0000"), 1.000),
+                    },
+                },
+                Child = hueCanvas,
+            };
+
+            var previewSw = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(6), BorderBrush = Edge2, BorderThickness = new Thickness(1) };
+            var pickerHex = new TextBox { Name = "ColorPickerHex", Width = 92, FontFamily = Mono, FontSize = 12, Padding = new Thickness(6, 4), MinHeight = 26 };
+            Flyout fly = null;
+            var doneBtn = Btn("Done", () => fly?.Hide(), "primary");
+            doneBtn.Padding = new Thickness(10, 4);
+
+            void UpdateVisuals(Color c, bool writeHex)
+            {
+                hueRect.Background = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                    GradientStops = { new GradientStop(Colors.White, 0), new GradientStop(HsvToRgb(hue, 1, 1), 1) },
+                };
+                Canvas.SetLeft(svThumb, Math.Clamp(sat, 0, 1) * svW - 6);
+                Canvas.SetTop(svThumb, Math.Clamp(1 - val, 0, 1) * svH - 6);
+                Canvas.SetLeft(hueThumb, Math.Clamp(hue / 360.0, 0, 1) * (svW - 5));
+                previewSw.Background = new SolidColorBrush(c);
+                if (writeHex)
+                {
+                    pickerInternal = true;
+                    var hex = HexStr(c);
+                    pickerHex.Text = hex;
+                    hexBox.Text = hex;
+                    pickerInternal = false;
+                }
+            }
+
+            void PickSv(Point p)
+            {
+                sat = Math.Clamp(p.X / svW, 0, 1);
+                val = Math.Clamp(1 - p.Y / svH, 0, 1);
+                UpdateVisuals(HsvToRgb(hue, sat, val), writeHex: true);
+            }
+            void PickHue(Point p)
+            {
+                hue = Math.Clamp(p.X / svW, 0, 1) * 359.9;
+                UpdateVisuals(HsvToRgb(hue, sat, val), writeHex: true);
+            }
+
+            svCanvas.PointerPressed += (_, e) => { if (e.GetCurrentPoint(svCanvas).Properties.IsLeftButtonPressed) { e.Pointer.Capture(svCanvas); PickSv(e.GetPosition(svCanvas)); e.Handled = true; } };
+            svCanvas.PointerMoved += (_, e) => { if (e.GetCurrentPoint(svCanvas).Properties.IsLeftButtonPressed) { PickSv(e.GetPosition(svCanvas)); e.Handled = true; } };
+            svCanvas.PointerReleased += (_, e) => { e.Pointer.Capture(null); };
+
+            hueCanvas.PointerPressed += (_, e) => { if (e.GetCurrentPoint(hueCanvas).Properties.IsLeftButtonPressed) { e.Pointer.Capture(hueCanvas); PickHue(e.GetPosition(hueCanvas)); e.Handled = true; } };
+            hueCanvas.PointerMoved += (_, e) => { if (e.GetCurrentPoint(hueCanvas).Properties.IsLeftButtonPressed) { PickHue(e.GetPosition(hueCanvas)); e.Handled = true; } };
+            hueCanvas.PointerReleased += (_, e) => { e.Pointer.Capture(null); };
+
+            pickerHex.TextChanged += (_, _) =>
+            {
+                if (pickerInternal) return;
+                if (HexParse(pickerHex.Text ?? "", out var c))
+                {
+                    var (nh, ns, nv) = RgbToHsv(c);
+                    if (ns > 1e-4) hue = nh;
+                    sat = ns; val = nv;
+                    pickerInternal = true;
+                    hexBox.Text = HexStr(c);
+                    UpdateVisuals(c, writeHex: false);
+                    pickerInternal = false;
+                }
+            };
+
+            var quickRow = new WrapPanel { Orientation = Orientation.Horizontal };
+            foreach (var presetHex in new[] { "#060608", "#111115", "#1E1E2E", "#F6F6F8", "#F5F5F7", "#C3C6D7", "#7DD3FC", "#3FD68A" })
+            {
+                var pc = Color.Parse(presetHex);
+                var qb = new Button
+                {
+                    Width = 20, Height = 20, Margin = new Thickness(0, 0, 4, 0), Padding = new Thickness(0),
+                    CornerRadius = new CornerRadius(5), Background = new SolidColorBrush(pc),
+                    BorderBrush = Edge2, BorderThickness = new Thickness(1),
+                };
+                ToolTip.SetTip(qb, presetHex);
+                qb.Click += (_, _) =>
+                {
+                    var (nh, ns, nv) = RgbToHsv(pc);
+                    if (ns > 1e-4) hue = nh;
+                    sat = ns; val = nv;
+                    UpdateVisuals(pc, writeHex: true);
+                };
+                quickRow.Children.Add(qb);
+            }
+
+            var foot = new DockPanel();
+            DockPanel.SetDock(doneBtn, Dock.Right);
+            foot.Children.Add(doneBtn);
+            foot.Children.Add(Row(previewSw, pickerHex));
+
+            var panel = new StackPanel { Spacing = 8, Width = svW, Margin = new Thickness(4) };
+            panel.Children.Add(T(lbl, 11.5, Text2, FontWeight.SemiBold));
+            panel.Children.Add(svBox);
+            panel.Children.Add(hueBar);
+            panel.Children.Add(quickRow);
+            panel.Children.Add(foot);
+
+            fly = new Flyout { Content = panel, Placement = PlacementMode.BottomEdgeAlignedLeft };
+            fly.Opening += (_, _) =>
+            {
+                var c = HexParse(hexBox.Text ?? "", out var parsed) ? parsed : Colors.Black;
+                var (nh, ns, nv) = RgbToHsv(c);
+                if (ns > 1e-4) hue = nh;
+                sat = ns; val = nv;
+                pickerInternal = true;
+                pickerHex.Text = HexStr(c);
+                UpdateVisuals(c, writeHex: false);
+                pickerInternal = false;
+            };
+            return fly;
+        }
+
+        var palGrid = new Grid
+        {
+            Name = "PaletteGrid",
+            ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*"),
+            RowDefinitions = new RowDefinitions("Auto,8,Auto"),
+        };
+        var palDefs = new[]
+        {
+            ("Background", swBg, palBg),
+            ("Sidebar", swSide, palSide),
+            ("Surface", swPanel, palPanel),
+            ("Text", swText, palText),
+            ("Accent", swAcc, palAcc),
+            ("Borders", swEdge, palEdge),
+        };
+        for (int pi = 0; pi < palDefs.Length; pi++)
+        {
+            var (lbl, sw, box) = palDefs[pi];
+            ToolTip.SetTip(sw, Loc.T("Pick color"));
+            sw.Flyout = BuildColorPickerFlyout(lbl, box);
             box.TextChanged += (_, _) =>
             {
-                sw.Background = HexParse(box.Text ?? "", out var c) ? new SolidColorBrush(c) : Surface2;
-                if (!suppressPalSync) palDirty = true;
+                var cur = (box.Text ?? "").Trim();
+                var valid = HexParse(cur, out var c);
+                sw.Background = valid ? new SolidColorBrush(c) : Surface2;
+                if (suppressPalSync || (palLast.TryGetValue(box, out var prev) && string.Equals(prev, cur, StringComparison.OrdinalIgnoreCase)))
+                    return;
+                palLast[box] = cur;
+                palDirty = true;
+                if (valid)
+                {
+                    SyncPaletteToCss();
+                    PreviewTheme();
+                }
             };
-            box.LostFocus += (_, _) => { if (!suppressPalSync && palDirty) SyncPaletteToCss(); };
-            var cell = new StackPanel { Spacing = 3, Margin = new Thickness(0, 0, 10, 6) };
-            cell.Children.Add(T(lbl, 11, Text3));
-            cell.Children.Add(Row(sw, box));
-            palGrid.Children.Add(cell);
+            box.LostFocus += (_, _) =>
+            {
+                if (!suppressPalSync && palDirty)
+                {
+                    SyncPaletteToCss();
+                    PreviewTheme();
+                }
+            };
+            var meta = new StackPanel { Spacing = 2 };
+            meta.Children.Add(T(lbl, 11, Text3));
+            meta.Children.Add(box);
+            var cellDock = new DockPanel();
+            sw.Margin = new Thickness(0, 0, 8, 0);
+            DockPanel.SetDock(sw, Dock.Left);
+            cellDock.Children.Add(sw);
+            cellDock.Children.Add(meta);
+            var cellCard = Card(cellDock, Code, Edge, 7, 8);
+            Grid.SetColumn(cellCard, (pi % 3) * 2);
+            Grid.SetRow(cellCard, (pi / 3) * 2);
+            palGrid.Children.Add(cellCard);
         }
-        theme.SelectionChanged += (_, _) => { customCss.Text = ThemeCss.ForPickedPreset(customCss.Text); palDirty = false; RefreshPalBoxes(CurVars()); }; // a picked preset wins: the old @palette block would paint over it
-        useSysAccent.IsCheckedChanged += (_, _) => RefreshPalBoxes(CurVars());
-        var resetPal = Btn("Reset palette", () =>
+        theme.SelectionChanged += (_, _) =>
         {
-            customCss.Text = StripPalBlock(customCss.Text).Trim();
+            suppressCssSync = true;
+            customCss.Text = ThemeCss.ForPickedPreset(customCss.Text);
+            suppressCssSync = false;
             palDirty = false;
             RefreshPalBoxes(CurVars());
+            PreviewTheme();
+        }; // a picked preset wins: the old @palette block would paint over it
+        useSysAccent.IsCheckedChanged += (_, _) => { RefreshPalBoxes(CurVars()); PreviewTheme(); };
+        customCss.TextChanged += (_, _) =>
+        {
+            if (suppressCssSync) return;
+            palDirty = false;
+            RefreshPalBoxes(CurVars());
+            PreviewTheme();
+        };
+        var resetPal = Btn("Reset palette", () =>
+        {
+            suppressCssSync = true;
+            customCss.Text = StripPalBlock(customCss.Text).Trim();
+            suppressCssSync = false;
+            palDirty = false;
+            RefreshPalBoxes(CurVars());
+            PreviewTheme();
         });
+        var resetCss = Btn("Reset CSS", () =>
+        {
+            suppressCssSync = true;
+            customCss.Text = "";
+            suppressCssSync = false;
+            palDirty = false;
+            RefreshPalBoxes(CurVars(includeCss: false));
+            PreviewTheme();
+        });
+        var cssHintRow = new DockPanel();
+        resetCss.Margin = new Thickness(8, 0, 0, 0);
+        DockPanel.SetDock(resetCss, Dock.Right);
+        cssHintRow.Children.Add(resetCss);
+        cssHintRow.Children.Add(T("Supports :root CSS variables in Desktop & Web, plus full CSS rules in Web UI.", 11.5, Text3, wrap: true));
+        var cssBox = new StackPanel { Spacing = 6 };
+        cssBox.Children.Add(customCss);
+        cssBox.Children.Add(cssHintRow);
         var lan = new CheckBox { Content = "Phone over the same Wi-Fi", IsChecked = Js.Truthy(snap["lan"]) };
         var remote = new CheckBox { Content = "Phone over the internet (through the tunnel)", IsChecked = Js.Truthy(snap["remoteAccess"]) };
         var tunnelIds = KeylessHarness.App.TunnelProviders;
@@ -907,17 +1535,13 @@ public static class Panels
         defWsRow.Children.Add(browseDefWs);
         defWsRow.Children.Add(defWs);
 
+        var langIds = new[] { "en", "ru" };
+        var prevLang = Js.Str(s["lang"], Loc.Lang);
+        var langBox = new ComboBox { ItemsSource = new[] { "English", "Русский" }, SelectedIndex = prevLang == "ru" ? 1 : 0, MinWidth = 170, MaxWidth = 260 };
+
         var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(Section("Connection"));
-        body.Children.Add(LabeledRow("Tunnel for MCP", tunnel));
-        body.Children.Add(Field("ngrok authtoken", ngrok, "Free account at dashboard.ngrok.com → Your Authtoken. The tunnel restarts as soon as you save."));
-        body.Children.Add(Field("Cloudflare tunnel token", cfTok, "Optional. Empty: a quick tunnel without an account, at a new *.trycloudflare.com address on every start. A token of a named tunnel (Cloudflare dashboard → Networks → Tunnels) gives a fixed address: put it in Public address."));
-        body.Children.Add(Field("Public address", pubUrl, "Optional fixed https address: your ngrok domain, or the hostname of the named Cloudflare tunnel. Tailscale Funnel uses this PC's *.ts.net name by itself. Automatic: Tailscale if it is installed (installs and signs in by itself on Windows, opens the sign-in page), otherwise ngrok with a token, otherwise a Cloudflare quick tunnel."));
-        body.Children.Add(Field("Proxy for the internet", proxyBox, "http://host:port, https://host:port or socks5://host:port. Used by the web tools (fetch_url, http_request, download_file), the update check, the tool downloads and the tunnels (ngrok, cloudflared, tailscale). Empty: the system proxy of Windows, or a direct connection when it has none."));
-        body.Children.Add(Field("Working folder", rootRow, "Active workspace folder (applies immediately)."));
-        body.Children.Add(Field("Default workspace (\"No Project\" folder)", defWsRow, "Used when no project is selected (default: ~/.keyless/workspace)."));
         body.Children.Add(Section("Confirmations"));
-        body.Children.Add(auto); body.Children.Add(cc); body.Children.Add(cw); body.Children.Add(safe); body.Children.Add(full);
+        body.Children.Add(full); body.Children.Add(auto); body.Children.Add(cc); body.Children.Add(cw); body.Children.Add(safe);
         body.Children.Add(LabeledRow("Wait for a confirmation, seconds (10–90)", at));
         body.Children.Add(Section("Agent"));
         body.Children.Add(LabeledRow("Code Mode", codeMode));
@@ -925,22 +1549,7 @@ public static class Panels
         body.Children.Add(LabeledRow("Default command timeout, seconds (1–95)", ct));
         body.Children.Add(mem); body.Children.Add(any);
         body.Children.Add(Field("Forbidden commands", deny));
-        var langIds = new[] { "en", "ru" };
-        var prevLang = Js.Str(s["lang"], Loc.Lang);
-        var langBox = new ComboBox { ItemsSource = new[] { "English", "Русский" }, SelectedIndex = prevLang == "ru" ? 1 : 0, MinWidth = 170, MaxWidth = 260 };
         body.Children.Add(Row(Btn("API & local agents", () => host.OpenPanel(HostedAgents(app, host)), null, Ic.Code)));
-        body.Children.Add(Section("Interface"));
-        body.Children.Add(LabeledRow("Language", langBox));
-        body.Children.Add(thoughts);
-        body.Children.Add(sysInChat);
-        body.Children.Add(soundNotif);
-        body.Children.Add(LabeledRow("Text size", font));
-        body.Children.Add(LabeledRow("Theme", theme));
-        body.Children.Add(useSysAccent);
-        body.Children.Add(Field("Custom palette", palGrid));
-        body.Children.Add(Row(resetPal));
-        body.Children.Add(LabeledRow("Interface scale (Ctrl+- / Ctrl+=)", uiScale));
-        body.Children.Add(Field("Custom CSS (~/.keyless/theme.css)", customCss, "Supports :root CSS variables in Desktop & Web, plus full CSS rules in Web UI."));
         body.Children.Add(Section("Other devices"));
         body.Children.Add(lan); body.Children.Add(remote);
         body.Children.Add(Row(
@@ -961,6 +1570,26 @@ public static class Panels
             })),
             Btn("Sign out all devices", () => SafeAsync(async () => { await Core.Do(app.RevokeDevices); host.Toast("All devices signed out"); }))));
         body.Children.Add(pairOut);
+        body.Children.Add(Section("Connection"));
+        body.Children.Add(Field("ngrok authtoken", ngrok, "Free account at dashboard.ngrok.com → Your Authtoken. The tunnel restarts as soon as you save."));
+        body.Children.Add(LabeledRow("Tunnel for MCP", tunnel));
+        body.Children.Add(Field("Cloudflare tunnel token", cfTok, "Optional. Empty: a quick tunnel without an account, at a new *.trycloudflare.com address on every start. A token of a named tunnel (Cloudflare dashboard → Networks → Tunnels) gives a fixed address: put it in Public address."));
+        body.Children.Add(Field("Public address", pubUrl, "Optional fixed https address: your ngrok domain, or the hostname of the named Cloudflare tunnel. Tailscale Funnel uses this PC's *.ts.net name by itself. Automatic: Tailscale if it is installed (installs and signs in by itself on Windows, opens the sign-in page), otherwise ngrok with a token, otherwise a Cloudflare quick tunnel."));
+        body.Children.Add(Field("Proxy for the internet", proxyBox, "http://host:port, https://host:port or socks5://host:port. Used by the web tools (fetch_url, http_request, download_file), the update check, the tool downloads and the tunnels (ngrok, cloudflared, tailscale). Empty: the system proxy of Windows, or a direct connection when it has none."));
+        body.Children.Add(Field("Working folder", rootRow, "Active workspace folder (applies immediately)."));
+        body.Children.Add(Field("Default workspace (\"No Project\" folder)", defWsRow, "Used when no project is selected (default: ~/.keyless/workspace)."));
+        body.Children.Add(Section("Interface"));
+        body.Children.Add(thoughts);
+        body.Children.Add(sysInChat);
+        body.Children.Add(soundNotif);
+        body.Children.Add(LabeledRow("Text size", font));
+        body.Children.Add(LabeledRow("Language", langBox));
+        body.Children.Add(LabeledRow("Theme", theme));
+        body.Children.Add(useSysAccent);
+        body.Children.Add(Field("Custom palette", palGrid));
+        body.Children.Add(Row(resetPal));
+        body.Children.Add(LabeledRow("Interface scale (Ctrl+- / Ctrl+=)", uiScale));
+        body.Children.Add(Field("Custom CSS (~/.keyless/theme.css)", cssBox));
 
         // Updates section
         var autoUpd = new CheckBox { Content = Loc.T("Check for updates automatically"), IsChecked = On("autoCheckUpdates", true) };
@@ -1057,7 +1686,7 @@ public static class Panels
                 ["autoCheckUpdates"] = autoUpd.IsChecked == true,
                 ["themePreset"] = themeIds[Math.Clamp(theme.SelectedIndex, 0, themeIds.Length - 1)],
                 ["useSystemAccent"] = useSysAccent.IsChecked == true,
-                ["uiScale"] = scaleSteps[Math.Clamp(uiScale.SelectedIndex, 0, scaleSteps.Length - 1)],
+                ["uiScale"] = curScale,
                 ["customCss"] = customCss.Text ?? "",
                 ["denyPatterns"] = Js.StrArr((deny.Text ?? "").Split('\n')),
                 ["lan"] = lan.IsChecked == true,
@@ -1074,20 +1703,28 @@ public static class Panels
             };
             var (ok, err) = await Core.GetAsync(() => app.UpdateSettingsFromUi(patch, true));
             if (!ok) { host.Toast(err); return; }
+            saved = true;
             setFont(fs);
             var nextLang = Js.Str(patch["lang"], prevLang);
             host.Toast(nextLang != prevLang ? Loc.T("Language saved — restart app to apply everywhere") : Loc.T("Settings saved"));
             host.ClosePanel();
         }), "primary");
 
-        return new PanelSpec { Title = "Settings", Width = 620, Body = body, Footer = Footer(Btn("Cancel", host.ClosePanel), save) };
+        return new PanelSpec
+        {
+            Title = "Settings",
+            Width = 620,
+            Body = body,
+            Footer = Footer(Btn("Cancel", host.ClosePanel), save),
+            OnClosed = () => { if (!saved) UiKit.ApplyTheme(origPreset, origCss, origUseSysAcc, sysAccHex); },
+        };
     }
 
     // ───────────── P-40 & P-41: Telemetry HUD & Turn Inspector ─────────────
-    public static PanelSpec Telemetry(KeylessHarness.App app, IPanelHost host)
+    internal static Control BuildTelemetryContent(JsonObject tel)
     {
-        var body = new StackPanel { Spacing = 14 };
-        static Control SectionTitle(string title) => T(title, 13, Text, FontWeight.SemiBold);
+        var body = new StackPanel { Spacing = 12 };
+        static Control SectionTitle(string title) => T(title, 12.5, Text2, FontWeight.SemiBold);
         static Control KeyValueGrid((string k, string v)[] rows)
         {
             var sp = new StackPanel { Spacing = 4 };
@@ -1103,7 +1740,7 @@ public static class Panels
             }
             return Card(sp, Surface, Edge, 10, 8);
         }
-        var tel = app.TelemetrySnapshot();
+        tel ??= new JsonObject();
         var io = tel["io"] as JsonObject ?? new JsonObject();
         var timing = tel["timing"] as JsonObject ?? new JsonObject();
         var usage = tel["usage"] as JsonObject ?? new JsonObject();
@@ -1179,8 +1816,14 @@ public static class Panels
             }
             body.Children.Add(Card(tList, Surface, Edge, 10, 8));
         }
+        return body;
+    }
 
-        return new PanelSpec { Title = "Telemetry & Turn Inspector", Width = 680, Body = body, Footer = Footer(Btn("Close", host.ClosePanel, "primary")) };
+    public static PanelSpec Telemetry(KeylessHarness.App app, IPanelHost host)
+    {
+        var spec = Agent(app, host, null, null, initialTab: "Telemetry");
+        spec.Title = "Telemetry & Turn Inspector";
+        return spec;
     }
 
     // ───────────── Files ─────────────
@@ -1445,20 +2088,86 @@ public static class Panels
         return new PanelSpec { Title = "Agent memory", Width = 600, Body = list, Footer = foot };
     }
 
-    // ───────────── Agent: thoughts, jobs, session, activity log ─────────────
-    public static PanelSpec Agent(KeylessHarness.App app, IPanelHost host, List<JsonObject> thoughts, List<JsonObject> log)
+    // ───────────── Agent: thoughts, jobs, context, session, activity log ─────────────
+    internal static Control BuildContextContent(KeylessHarness.App app, IPanelHost host, JsonObject c)
     {
-        var content = new ContentControl();
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 0, 12) };
-        var tabBtns = new List<Button>();
+        var sp = new StackPanel { Spacing = 10 };
+        var tok = (int)Js.NumOr(c?["approxTokens"], 0);
+        var pct = Math.Clamp((int)Js.NumOr(c?["pct"], 0), 0, 100);
+        var msgs = (int)Js.NumOr(c?["messages"], 0);
+        var maxMsgs = (int)Js.NumOr(c?["maxMessages"], 40);
+        var msgChars = (int)Js.NumOr(c?["messageChars"], 0);
+        var mem = (int)Js.NumOr(c?["memoryEntries"], 0);
+        var maxMem = (int)Js.NumOr(c?["maxMemoryEntries"], 60);
+        var memChars = (int)Js.NumOr(c?["memoryChars"], 0);
+        var memOn = c?["memoryEnabled"] is null || Js.Truthy(c["memoryEnabled"]);
+        var fillBrush = pct >= 90 ? Red : pct >= 70 ? Amber : Accent;
 
-        void Select(int i, Func<Task<Control>> build)
+        sp.Children.Add(Raw(Loc.F("Context: ~{0} tokens ({1}%)", tok, pct), 13, Text, FontWeight.SemiBold));
+
+        var barGrid = new Grid
         {
-            for (int k = 0; k < tabBtns.Count; k++) { tabBtns[k].Classes.Remove("active"); if (k == i) tabBtns[k].Classes.Add("active"); }
-            SafeAsync(async () => content.Content = await build());
-        }
+            ColumnDefinitions = new ColumnDefinitions
+            {
+                new ColumnDefinition(pct, GridUnitType.Star),
+                new ColumnDefinition(Math.Max(0, 100 - pct), GridUnitType.Star),
+            },
+        };
+        var fill = new Border
+        {
+            Name = "CtxBarFill",
+            Background = fillBrush,
+            CornerRadius = new CornerRadius(3),
+            IsVisible = pct > 0,
+        };
+        Grid.SetColumn(fill, 0);
+        barGrid.Children.Add(fill);
+        var barWrap = new Border
+        {
+            Name = "CtxBarWrap",
+            Height = 8,
+            CornerRadius = new CornerRadius(4),
+            Background = Surface2,
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(1),
+            ClipToBounds = true,
+            Child = barGrid,
+        };
+        sp.Children.Add(barWrap);
 
-        Task<Control> Thoughts()
+        var kv = new StackPanel { Spacing = 4 };
+        kv.Children.Add(Raw(Loc.F("Messages: {0}/{1} ({2} chars)", msgs, maxMsgs, msgChars), 12.5, Text2));
+        kv.Children.Add(Raw(memOn ? Loc.F("Memory: {0}/{1} ({2} chars)", mem, maxMem, memChars) : Loc.T("Memory disabled"), 12.5, Text2));
+        if (c?["breakdown"] is JsonObject bd)
+            kv.Children.Add(Raw(Loc.F("Prompt & tools ({0}): ~{1} + ~{2} tok (total ~{3})", (int)Js.NumOr(bd["toolsCount"], 0), (int)Js.NumOr(bd["promptTokens"], 0), (int)Js.NumOr(bd["toolsTokens"], 0), (int)Js.NumOr(c["totalTokens"], tok)), 12.5, Text2));
+        sp.Children.Add(kv);
+
+        var compactBtn = Btn("Compact context", () => SafeAsync(async () =>
+        {
+            await Core.Do(() => app.ResetContext(true));
+            host.ClosePanel();
+        }));
+        var clearBtn = Btn("Clear context", () => host.OpenPanel(Confirm(host, "Clear context", "Clear agent context", "Clear context", () => SafeAsync(async () =>
+        {
+            await Core.Do(() => app.ResetContext(false));
+        }))), "danger");
+        sp.Children.Add(Row(compactBtn, clearBtn));
+        return sp;
+    }
+
+    public static PanelSpec Agent(KeylessHarness.App app, IPanelHost host, List<JsonObject> thoughts, List<JsonObject> log, string initialTab = null)
+    {
+        thoughts ??= new List<JsonObject>();
+        log ??= new List<JsonObject>();
+
+        var anchors = new WrapPanel { Name = "AgentAnchors", Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
+        var anchorBtns = new List<Button>();
+        var sectionsStack = new StackPanel { Name = "AgentSections", Spacing = 16 };
+        var body = new StackPanel();
+        body.Children.Add(anchors);
+        body.Children.Add(sectionsStack);
+
+        Control BuildThoughts()
         {
             var sp = new StackPanel { Spacing = 8 };
             foreach (var t in thoughts.AsEnumerable().Reverse().Take(60))
@@ -1469,10 +2178,11 @@ public static class Panels
                 sp.Children.Add(Card(c, Surface, Edge, 10));
             }
             if (thoughts.Count == 0) sp.Children.Add(T("The agent has not shared any thoughts yet.", 13, Text3));
-            return Task.FromResult<Control>(sp);
+            return sp;
         }
 
-        async Task<Control> Jobs()
+        var jobsHost = new ContentControl();
+        async Task<Control> BuildJobs()
         {
             var jobs = await Core.Get(() => app.jobs.Values.Select(j => (j.Id, j.Command, j.Running, j.ExitCode, Out: Js.Slice(j.Output, -20000))).ToList());
             var sp = new StackPanel { Spacing = 8 };
@@ -1483,7 +2193,7 @@ public static class Panels
             {
                 var d = new DockPanel();
                 var btns = Row(Btn("Output", () => { output.Text = j.Out.Length > 0 ? j.Out : Loc.T("(no output)"); outBox.IsVisible = true; }, "link"),
-                    j.Running ? Btn("Stop", () => SafeAsync(async () => { await Core.Do(() => app.KillJob(j.Id)); host.Toast(Loc.F("Job #{0} stopped", j.Id)); content.Content = await Jobs(); }), "danger") : null);
+                    j.Running ? Btn("Stop", () => SafeAsync(async () => { await Core.Do(() => app.KillJob(j.Id)); host.Toast(Loc.F("Job #{0} stopped", j.Id)); jobsHost.Content = await BuildJobs(); }), "danger") : null);
                 DockPanel.SetDock(btns, Dock.Right);
                 d.Children.Add(btns);
                 d.Children.Add(Row(Pill(j.Running ? "running" : Loc.F("exit {0}", j.ExitCode), j.Running ? Green : Text3), Raw($"#{j.Id}  {j.Command}", 12.5, Text)));
@@ -1494,10 +2204,39 @@ public static class Panels
             return sp;
         }
 
-        async Task<Control> Session()
+        var changesHost = new ContentControl();
+        Border changesCountPill = null;
+        async Task<Control> BuildChanges()
         {
-            var s = await Core.Get(() => app.Snapshot());
-            var ss = s["session"] as JsonObject ?? new JsonObject();
+            var list = await Core.Get(() => app.fileChanges.AsEnumerable().Reverse().Select(c => (c.Id, c.Action, Rel: app.Rel(c.Path), c.Time, c.ExistedBefore)).ToList());
+            if (changesCountPill != null && changesCountPill.Child is TextBlock ctb) ctb.Text = list.Count.ToString();
+            var sp = new StackPanel { Spacing = 8 };
+            foreach (var c in list)
+            {
+                var d = new DockPanel();
+                var undo = Btn("Undo", null, null, Ic.Undo);
+                undo.Click += (_, _) => SafeAsync(async () =>
+                {
+                    undo.IsEnabled = false;
+                    var (ok, msg) = await Core.GetAsync(() => app.UndoFileChange(c.Id, false));
+                    host.Toast(msg);
+                    if (ok) changesHost.Content = await BuildChanges(); else undo.IsEnabled = true;
+                });
+                DockPanel.SetDock(undo, Dock.Right);
+                d.Children.Add(undo);
+                var info = new StackPanel { Spacing = 2 };
+                info.Children.Add(Row(Pill(c.Action, Accent, AccentBg), Raw(c.Rel, 12.5, Text, FontWeight.Medium)));
+                info.Children.Add(T(KeylessHarness.App.Hhmm(c.Time) + " · " + Loc.T(c.ExistedBefore ? "snapshot saved" : "created file"), 11, Text3));
+                d.Children.Add(info);
+                sp.Children.Add(Card(d, Surface, Edge, 10));
+            }
+            if (list.Count == 0) sp.Children.Add(T("No recorded file changes yet.", 13, Text3));
+            return sp;
+        }
+
+        Control BuildSession(JsonObject s)
+        {
+            var ss = s?["session"] as JsonObject ?? new JsonObject();
             var sp = new StackPanel { Spacing = 8 };
             void Kv(string k, string v)
             {
@@ -1508,19 +2247,19 @@ public static class Panels
                 g.Children.Add(val);
                 sp.Children.Add(g);
             }
-            Kv("Agent client", Js.Str(s["client"], "—"));
-            Kv("Agent state", Loc.T(Js.Str(s["agentState"], "offline")));
+            Kv("Agent client", Js.Str(s?["client"], "—"));
+            Kv("Agent state", Loc.T(Js.Str(s?["agentState"], "offline")));
             Kv("Session", Loc.T(Js.Truthy(ss["active"]) ? "active" : Js.Truthy(ss["lost"]) ? "lost — waiting for the agent" : "none"));
             Kv("Disconnects", Js.Str(ss["disconnects"], "0"));
             Kv("Attempts to leave", Js.Str(ss["nudges"], "0"));
-            Kv("Working folder", Js.Str(s["root"]));
-            Kv("Tunnel", Js.Truthy(s["tunnel"]) ? Js.Str(s["mcpBase"]) : Loc.T("not running"));
-            Kv("Session log", s["logFile"] is null ? Loc.T("off") : Js.Str(s["logFile"], Loc.T("off")));
+            Kv("Working folder", Js.Str(s?["root"]));
+            Kv("Tunnel", Js.Truthy(s?["tunnel"]) ? Js.Str(s?["mcpBase"]) : Loc.T("not running"));
+            Kv("Session log", s?["logFile"] is null ? Loc.T("off") : Js.Str(s?["logFile"], Loc.T("off")));
             Kv("Crash log", CrashLog.PathOf);
             return sp;
         }
 
-        Task<Control> Log()
+        Control BuildLog()
         {
             var sp = new StackPanel { Spacing = 4 };
             foreach (var e in log.AsEnumerable().Reverse().Take(300))
@@ -1535,49 +2274,123 @@ public static class Panels
                 sp.Children.Add(g);
             }
             if (log.Count == 0) sp.Children.Add(T("Nothing here yet.", 13, Text3));
-            return Task.FromResult<Control>(sp);
-        }
-
-        async Task<Control> Changes()
-        {
-            var list = await Core.Get(() => app.fileChanges.AsEnumerable().Reverse().Select(c => (c.Id, c.Action, Rel: app.Rel(c.Path), c.Time, c.ExistedBefore)).ToList());
-            var sp = new StackPanel { Spacing = 8 };
-            foreach (var c in list)
-            {
-                var d = new DockPanel();
-                var undo = Btn("Undo", null, null, Ic.Undo);
-                undo.Click += (_, _) => SafeAsync(async () =>
-                {
-                    undo.IsEnabled = false;
-                    var (ok, msg) = await Core.GetAsync(() => app.UndoFileChange(c.Id, false));
-                    host.Toast(msg);
-                    if (ok) content.Content = await Changes(); else undo.IsEnabled = true;
-                });
-                DockPanel.SetDock(undo, Dock.Right);
-                d.Children.Add(undo);
-                var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(Row(Pill(c.Action, Accent, AccentBg), Raw(c.Rel, 12.5, Text, FontWeight.Medium)));
-                info.Children.Add(T(KeylessHarness.App.Hhmm(c.Time) + " · " + Loc.T(c.ExistedBefore ? "snapshot saved" : "created file"), 11, Text3));
-                d.Children.Add(info);
-                sp.Children.Add(Card(d, Surface, Edge, 10));
-            }
-            if (list.Count == 0) sp.Children.Add(T("No recorded file changes yet.", 13, Text3));
             return sp;
         }
 
-        var defs = new (string name, Func<Task<Control>> build)[] { ("Activity", Log), ("Thoughts", Thoughts), ("Background jobs", Jobs), ("Changes", Changes), ("Session", Session) };
+        var telemetryHost = new ContentControl();
+        var contextHost = new ContentControl();
+        var sessionHost = new ContentControl();
+
+        StackPanel MakeSection(string key, string heading, Control inner, Control badge = null, bool topRule = true)
+        {
+            var sec = new StackPanel { Name = $"InfoSection_{key}", Spacing = 8 };
+            var hd = T(heading, 12.5, Text2, FontWeight.SemiBold);
+            Control head = badge != null ? Row(hd, badge) : hd;
+            if (topRule)
+                head = new Border { BorderBrush = Edge, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Child = head };
+            sec.Children.Add(head);
+            sec.Children.Add(inner);
+            return sec;
+        }
+
+        changesCountPill = Pill("0", Text3);
+        var thoughtsSec = MakeSection("Thoughts", "Thoughts", BuildThoughts(), Pill(thoughts.Count.ToString(), Text3), topRule: false);
+        var jobsSec = MakeSection("Jobs", "Background jobs", jobsHost);
+        var changesSec = MakeSection("Changes", "Changes", changesHost, changesCountPill);
+        var telemetrySec = MakeSection("Telemetry", "Telemetry & Turn Inspector", telemetryHost);
+        var contextSec = MakeSection("Context", "Context", contextHost);
+        var sessionSec = MakeSection("Session", "Session", sessionHost);
+        var activitySec = MakeSection("Activity", "Activity", BuildLog());
+
+        sectionsStack.Children.Add(thoughtsSec);
+        sectionsStack.Children.Add(jobsSec);
+        sectionsStack.Children.Add(changesSec);
+        sectionsStack.Children.Add(telemetrySec);
+        sectionsStack.Children.Add(contextSec);
+        sectionsStack.Children.Add(sessionSec);
+        sectionsStack.Children.Add(activitySec);
+
+        var defs = new (string name, StackPanel target)[]
+        {
+            ("Thoughts", thoughtsSec),
+            ("Background jobs", jobsSec),
+            ("Changes", changesSec),
+            ("Telemetry", telemetrySec),
+            ("Context", contextSec),
+            ("Session", sessionSec),
+            ("Activity", activitySec),
+        };
+
+        void ScrollToSection(StackPanel sec, bool top = false)
+        {
+            var sv = Avalonia.VisualTree.VisualExtensions.FindAncestorOfType<ScrollViewer>(body);
+            if (sv == null || sec == null) return;
+            if (top) { sv.Offset = new Vector(0, 0); return; }
+            sv.UpdateLayout();
+            var pt = sec.TranslatePoint(new Point(0, 0), sv);
+            if (pt.HasValue)
+                sv.Offset = new Vector(0, Math.Max(0, sv.Offset.Y + pt.Value.Y));
+            else
+                sec.BringIntoView();
+        }
+
+        bool userPickedAnchor = false;
+        int startIdx = 0;
+        if (!string.IsNullOrEmpty(initialTab))
+        {
+            var found = Array.FindIndex(defs, d => string.Equals(d.name, initialTab, StringComparison.OrdinalIgnoreCase));
+            if (found >= 0) startIdx = found;
+        }
+
+        void SelectAnchor(int i, bool scroll)
+        {
+            for (int k = 0; k < anchorBtns.Count; k++)
+            {
+                anchorBtns[k].Classes.Remove("active");
+                if (k == i) anchorBtns[k].Classes.Add("active");
+            }
+            if (scroll) ScrollToSection(defs[i].target, top: i == 0);
+        }
+
         for (int i = 0; i < defs.Length; i++)
         {
             var idx = i;
-            var b = Btn(defs[i].name, () => Select(idx, defs[idx].build), "nav");
-            b.HorizontalAlignment = HorizontalAlignment.Left;
-            tabBtns.Add(b);
-            tabs.Children.Add(b);
+            var b = Btn(defs[i].name, () => { userPickedAnchor = true; SelectAnchor(idx, scroll: true); }, "nav");
+            b.Margin = new Thickness(0, 0, 4, 4);
+            anchorBtns.Add(b);
+            anchors.Children.Add(b);
         }
-        var body = new StackPanel();
-        body.Children.Add(tabs);
-        body.Children.Add(content);
-        Select(0, Log);
+        SelectAnchor(startIdx, scroll: false);
+
+        if (!string.IsNullOrEmpty(initialTab))
+        {
+            body.AttachedToVisualTree += (_, _) =>
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!userPickedAnchor) ScrollToSection(defs[startIdx].target);
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+
+        SafeAsync(async () =>
+        {
+            var jobsCtrl = await BuildJobs();
+            var changesCtrl = await BuildChanges();
+            var snap = await Core.Get(() => app.Snapshot());
+            var tel = await Core.Get(() => app.TelemetrySnapshot());
+            jobsHost.Content = jobsCtrl;
+            changesHost.Content = changesCtrl;
+            telemetryHost.Content = BuildTelemetryContent(tel);
+            contextHost.Content = BuildContextContent(app, host, snap["context"] as JsonObject);
+            sessionHost.Content = BuildSession(snap);
+            if (!string.IsNullOrEmpty(initialTab) && !userPickedAnchor)
+            {
+                Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (!userPickedAnchor) ScrollToSection(defs[startIdx].target);
+                }, Avalonia.Threading.DispatcherPriority.Loaded);
+            }
+        });
+
         return new PanelSpec { Title = "Agent", Width = 720, Body = body };
     }
 
@@ -1729,17 +2542,22 @@ public static class Panels
         var body = new StackPanel { Spacing = 10 };
         var metaRow = new WrapPanel();
         var readClaude = new CheckBox { Content = "Also read CLAUDE.md / AGENTS.md" };
-        var globalIn = new TextBox { AcceptsReturn = true, Height = 150, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "Global instructions applied across all projects (~/.keyless/KEYLESS.md)…" };
+        var globalIn = new TextBox { AcceptsReturn = true, Height = 220, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "Global instructions applied across all projects (~/.keyless/KEYLESS.md)…" };
         var projLbl = T("Project instructions", 12.5, Text2);
-        var projIn = new TextBox { AcceptsReturn = true, Height = 150, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "Instructions specific to the active project or workspace…" };
+        var projIn = new TextBox { AcceptsReturn = true, Height = 220, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "Instructions specific to the active project or workspace…" };
 
         body.Children.Add(metaRow);
         body.Children.Add(readClaude);
-        body.Children.Add(Field("Global instructions (~/.keyless/KEYLESS.md)", globalIn));
+        var insGrid = new Grid { Name = "InstructionsGrid", ColumnDefinitions = new ColumnDefinitions("*,12,*") };
+        var globalBlock = Field("Global instructions (~/.keyless/KEYLESS.md)", globalIn);
+        Grid.SetColumn(globalBlock, 0);
         var projBlock = new StackPanel { Spacing = 5 };
         projBlock.Children.Add(projLbl);
         projBlock.Children.Add(projIn);
-        body.Children.Add(projBlock);
+        Grid.SetColumn(projBlock, 2);
+        insGrid.Children.Add(globalBlock);
+        insGrid.Children.Add(projBlock);
+        body.Children.Add(insGrid);
 
         var loaded = false;
         var save = Btn("Save", () => SafeAsync(async () =>

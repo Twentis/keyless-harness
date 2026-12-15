@@ -4,12 +4,15 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Documents;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using KeylessHarness.Core;
 using static KeylessHarness.Desktop.UiKit;
 using static KeylessHarness.Desktop.RawText;
@@ -106,7 +109,10 @@ public sealed class FeedCallbacks
     public Action<string> Copy;
     public Action<string> Answer;
     public Action<string, bool> OpenShared;
+    /// <summary>B26-d: resolves a shared attachment fid to its copy in SHARE_DIR (&lt;fid&gt;/&lt;name&gt;); ev["src"] is fallback.</summary>
+    public Func<string, string> ResolveShared;
     public Action<string> OpenFile;
+    public Action<string> OpenPreview;
     public Action<string> UndoFile;
     /// <summary>P-4: puts a quoted fragment above the input (right-click "Quote" on chat text, or Ctrl+Shift+Q).</summary>
     public Action<string> Quote;
@@ -155,6 +161,7 @@ public static class Feed
     {
         var r = BuildCore(ev, cb);
         if (cb.Quote != null && r.ctrl != null && Js.Str(ev["type"]) is "user" or "agent" or "team" or "question") AddQuoteMenu(r.ctrl, cb.Quote);
+        if (cb.Quote != null && r.ctrl != null && Js.Str(ev["type"]) is "agent" or "team" or "question") AddQuoteButton(r.ctrl, cb.Quote);
         return r;
     }
 
@@ -187,6 +194,173 @@ public static class Feed
         var sel = tb.SelectedText ?? "";
         if (sel.Trim().Length > 0) return sel.Trim();
         return ((tb.Inlines is { Count: > 0 } ins ? ins.Text : tb.Text) ?? "").Trim();
+    }
+
+    // ── B26-i: the floating "Quote" button over a selection (Web `#quoteBtn`) ──
+
+    static Button _quoteBtn;
+    static TopLevel _quoteTop;
+    static SelectableTextBlock _quoteBlock;
+    static Action<string> _quoteRun;
+    static bool _quoteDismissHooked;
+    internal static int QuoteHookCalls;
+
+    static bool _quoteViewportPrimed;
+    static Rect _quoteLastViewport;
+
+    static void OnQuoteViewportChanged(object sender, EffectiveViewportChangedEventArgs e)
+    {
+        QuoteHookCalls++;
+        if (!ReferenceEquals(_quoteBlock, sender)) return;
+        // Avalonia raises an initial EffectiveViewportChanged right after subscribing; only hide when the viewport actually shifts.
+        if (!_quoteViewportPrimed) { _quoteViewportPrimed = true; _quoteLastViewport = e.EffectiveViewport; return; }
+        if (e.EffectiveViewport != _quoteLastViewport) HideQuote();
+    }
+
+    static void OnQuoteLayoutUpdated(object sender, EventArgs e)
+    {
+        QuoteHookCalls++;
+        if (sender is not SelectableTextBlock tb || !ReferenceEquals(_quoteBlock, tb) || _quoteBtn == null) return;
+        var l = TopLevel.GetTopLevel(tb) is { } t ? OverlayLayer.GetOverlayLayer(t) : null;
+        if (l != null && PlaceQuote(tb, l, _quoteBtn)) _quoteBtn.IsVisible = true;
+    }
+
+    static void UnhookQuoteBlock()
+    {
+        _quoteViewportPrimed = false;
+        if (_quoteBlock == null) return;
+        _quoteBlock.EffectiveViewportChanged -= OnQuoteViewportChanged;
+        _quoteBlock.LayoutUpdated -= OnQuoteLayoutUpdated;
+    }
+
+    /// <summary>
+    /// B26-i: a small "Quote" button floats above a non-empty selection in a message, as `#quoteBtn` does in the
+    /// web UI. A click hands the selection to <see cref="FeedCallbacks.Quote"/> and hides the button; an empty
+    /// selection, a press anywhere else or a scroll hides it as well. The button lives in the window's overlay
+    /// layer, so it does not move the message and stays above the cards.
+    /// </summary>
+    public static void AddQuoteButton(Control root, Action<string> quote)
+    {
+        if (root == null || quote == null) return;
+        var blocks = root.GetLogicalDescendants().OfType<SelectableTextBlock>().ToList();
+        if (root is SelectableTextBlock self) blocks.Insert(0, self);
+        foreach (var block in blocks)
+        {
+            var tb = block;
+            tb.PropertyChanged += (_, e) =>
+            {
+                if (e.Property != SelectableTextBlock.SelectionStartProperty && e.Property != SelectableTextBlock.SelectionEndProperty) return;
+                if ((tb.SelectedText ?? "").Trim().Length > 0) ShowQuote(tb, quote);
+                else if (ReferenceEquals(_quoteBlock, tb)) HideQuote();
+            };
+            // an empty click into the block drops the selection: the button goes with it
+            tb.AddHandler(InputElement.PointerReleasedEvent, (_, _) =>
+            {
+                if (ReferenceEquals(_quoteBlock, tb) && (tb.SelectedText ?? "").Trim().Length == 0) HideQuote();
+            }, handledEventsToo: true);
+            // the feed was cleared or the message removed: nothing left to quote
+            tb.DetachedFromVisualTree += (_, _) => { if (ReferenceEquals(_quoteBlock, tb)) HideQuote(); };
+        }
+    }
+
+    /// <summary>B26-i: hides the floating quote button (testing and window cleanup use it too).</summary>
+    public static void HideQuote()
+    {
+        UnhookQuoteBlock();
+        if (_quoteBtn != null) _quoteBtn.IsVisible = false;
+        _quoteBlock = null;
+        _quoteRun = null;
+    }
+
+    static void ShowQuote(SelectableTextBlock block, Action<string> quote)
+    {
+        var top = TopLevel.GetTopLevel(block);
+        var layer = top == null ? null : OverlayLayer.GetOverlayLayer(top);
+        if (layer == null) return;
+        if (!ReferenceEquals(_quoteTop, top))
+        {
+            _quoteBtn = null;
+            _quoteTop = top;
+            _quoteDismissHooked = false;
+        }
+        if (_quoteBtn == null || _quoteBtn.Parent == null)
+        {
+            var btn = new Button
+            {
+                Name = "QuoteBtn",
+                Content = Loc.T("Quote"),
+                FontSize = 12,
+                Padding = new Thickness(10, 4),
+                Background = Surface2,
+                Foreground = Text,
+                BorderBrush = Edge2,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Cursor = new Cursor(StandardCursorType.Hand),
+                IsVisible = false,
+            };
+            btn.Click += (_, _) =>
+            {
+                var block = _quoteBlock;
+                var picked = (block?.SelectedText ?? "").Trim();
+                var run = _quoteRun;
+                HideQuote();
+                if (block != null) { block.SelectionStart = 0; block.SelectionEnd = 0; } // the highlight goes with it, as in the web UI
+                if (picked.Length > 0) run?.Invoke(picked);
+            };
+            layer.Children.Add(btn);
+            _quoteBtn = btn;
+        }
+        if (!_quoteDismissHooked && top != null)
+        {
+            _quoteDismissHooked = true;
+            // a press anywhere but on the button drops it, exactly like a click outside the web button
+            top.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+            {
+                if (_quoteBtn == null || !_quoteBtn.IsVisible) return;
+                var src = e.Source as Visual;
+                if (src != null && src.GetSelfAndVisualAncestors().Contains(_quoteBtn)) return;
+                HideQuote();
+            }, handledEventsToo: true);
+        }
+        if (!ReferenceEquals(_quoteBlock, block))
+        {
+            UnhookQuoteBlock();
+            _quoteBlock = block;
+            // B26-i: subscribe LayoutUpdated & EffectiveViewportChanged only on the active quoted block (O(1) per frame)
+            _quoteBlock.EffectiveViewportChanged += OnQuoteViewportChanged;
+            _quoteBlock.LayoutUpdated += OnQuoteLayoutUpdated;
+        }
+        _quoteRun = quote;
+        _quoteBtn.IsVisible = PlaceQuote(block, layer, _quoteBtn);
+    }
+
+    static bool PlaceQuote(SelectableTextBlock block, Canvas layer, Button btn)
+    {
+        // SelectableTextBlock draws its text itself (it is a TextBlock, not a templated control), so the line
+        // of the selection comes straight from its TextLayout. During a layout rebuild the layout is null for a
+        // moment: then the button keeps its last spot and the LayoutUpdated hook calls us again.
+        var layout = block.TextLayout;
+        var origin = block.TranslatePoint(new Point(0, 0), layer);
+        if (layout == null || origin == null) return false;
+        btn.Measure(Size.Infinity);
+        var w = Math.Max(56, btn.DesiredSize.Width);
+        var h = Math.Max(20, btn.DesiredSize.Height);
+        var start = Math.Max(0, Math.Min(block.SelectionStart, block.SelectionEnd));
+        var hit = layout.HitTestTextPosition(start);
+        var pt = block.TranslatePoint(new Point(block.Padding.Left + hit.Left, block.Padding.Top + hit.Top), layer);
+        if (pt == null) return false;
+        var right = block.TranslatePoint(new Point(block.Bounds.Width, 0), layer);
+        var y = pt.Value.Y - h - 6;                                  // above the line, like the web button
+        if (y < 8) y = pt.Value.Y + Math.Max(hit.Height, 14) + 6;    // first line of the message: under it
+        var maxX = Math.Max(8, layer.Bounds.Width - w - 8);
+        var maxY = Math.Max(8, layer.Bounds.Height - h - 8);
+        // the right edge of the message, not the middle of the text: a floating button there never sits on
+        // the words of the line above it (the web button covers text, this one stays clear of it)
+        var x = (right?.X ?? pt.Value.X + 240) - w - 6;
+        Canvas.SetLeft(btn, Math.Clamp(x, 8, maxX));
+        Canvas.SetTop(btn, Math.Clamp(y, 8, maxY));
+        return true;
     }
 
     /// <summary>P-4: a quoted fragment: a muted block with a bar on the left (in a sent message and above the input).</summary>
@@ -235,7 +409,7 @@ public static class Feed
             case "memory": return (Mini(Ic.Brain, Js.Str(ev["action"]) == "add" ? "Remembered" : "Forgot", Js.Slice(Js.Str(ev["text"]), 0, 160)), null);
             case "question": return (Question(ev, cb), null);
             case "attachment": return (Attachment(ev, cb), null);
-            case "preview": return (Mini(Ic.File, "Page ready", Js.Str(ev["path"]), () => cb.OpenFile?.Invoke(Js.Str(ev["path"])), "Open"), null);
+            case "preview": return (Mini(Ic.File, "Page ready", Js.Str(ev["path"]), () => (cb.OpenPreview ?? cb.OpenFile)?.Invoke(Js.Str(ev["path"])), "Open"), null);
             case "approval_done":
                 {
                     if (Js.Truthy(ev["silent"])) return (null, null);
@@ -278,10 +452,11 @@ public static class Feed
 
     static Control User(JsonObject ev, string time, FeedCallbacks cb)
     {
+        // B26: a right-aligned bubble like Web .user .bubble (panel2, line2, 12px, 10/14 padding), the time and routing under it
         var inner = new StackPanel { Spacing = 6 };
         var to = ev["to"] is JsonArray toA && toA.Count > 0 ? " → " + string.Join(", ", toA.Select(x => Js.Str(x))) : "";
         var src = Js.Str(ev["source"]);
-        inner.Children.Add(Who("›", src.StartsWith("api:") ? "API · " + src[4..] : "You", Accent, time + to + (Js.Truthy(ev["queued"]) ? " · " + Loc.T("waiting for the agent") : "")));
+        var metaText = (src.StartsWith("api:") ? "API · " + src[4..] + " · " : "") + time + to + (Js.Truthy(ev["queued"]) ? " · " + Loc.T("waiting for the agent") : "");
         var quote = Js.Str(ev["quote"]);
         if (quote.Length > 0) inner.Children.Add(QuoteBox(quote, cb.FontSize() - 1)); // P-4
         var text = Js.Str(ev["text"]);
@@ -313,15 +488,27 @@ public static class Feed
             }
             inner.Children.Add(wp);
         }
-        return new Border
+        var bubble = new Border
         {
-            Background = VioletBg,
-            BorderBrush = Violet,
-            BorderThickness = new Thickness(2, 0, 0, 0),
-            CornerRadius = new CornerRadius(0, 10, 10, 0),
-            Padding = new Thickness(14, 9, 14, 11),
-            Margin = new Thickness(0, 8, 0, 0),
+            Name = "UserBubble",
+            Background = Surface2,
+            BorderBrush = Edge2,
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(RadiusCard),
+            Padding = new Thickness(14, 10, 14, 10),
+            HorizontalAlignment = HorizontalAlignment.Right,
             Child = inner,
+        };
+        var meta = T(metaText, 11, Text3);
+        meta.Name = "UserMeta";
+        meta.FontFamily = Mono;
+        meta.HorizontalAlignment = HorizontalAlignment.Right;
+        return new StackPanel
+        {
+            Spacing = 4,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(64, 8, 0, 0), // Web keeps the bubble within 85% of the column
+            Children = { bubble, meta },
         };
     }
 
@@ -352,13 +539,19 @@ public static class Feed
         var col = new StackPanel { Spacing = 8 };
         var name = Js.Str(ev["agent"]);
         var color = name.Length > 0 ? cb.AgentColor(name) ?? Accent : Accent;
-        col.Children.Add(Who("◆", name.Length > 0 ? name : "agent", color, time, Btn("Copy", () => cb.Copy?.Invoke(text), "link"), literalName: name.Length > 0));
+        col.Children.Add(Who("◆", name.Length > 0 ? name : "agent", color, time, literalName: name.Length > 0));
         col.Children.Add(Markdown(text, cb));
+        var copyBtn = Btn("Copy", () => cb.Copy?.Invoke(text), "link", Ic.Copy);
+        copyBtn.Name = "AgentCopyBtn";
+        copyBtn.Padding = new Thickness(7, 2);
+        var foot = new StackPanel { Name = "AgentFoot", Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 2, 0, 0) };
+        foot.Children.Add(copyBtn);
+        col.Children.Add(foot);
+        // B26: no side bar, as in Web .agent (the coloured name in the header still tells team agents apart)
         return new Border
         {
-            BorderBrush = color,
-            BorderThickness = new Thickness(2, 0, 0, 0),
-            Padding = new Thickness(14, 4, 4, 6),
+            Name = "AgentMsg",
+            Padding = new Thickness(0, 4, 4, 6),
             Margin = new Thickness(0, 6, 0, 0),
             Child = col,
         };
@@ -372,7 +565,7 @@ public static class Feed
     {
         md ??= "";
         var sp = new StackPanel { Spacing = 8 };
-        var fs = cb.FontSize();
+        var fs = cb.FontSize() + 0.5; // B26: 14px base -> 14.5px agent body (matches Web .agent .body)
         int pos = 0;
         foreach (Match m in Fence.Matches(md))
         {
@@ -432,7 +625,7 @@ public static class Feed
 
     static SelectableTextBlock Rich(string text, double fs, IBrush fg)
     {
-        var tb = new SelectableTextBlock { FontSize = fs, FontFamily = Sans, Foreground = fg, TextWrapping = TextWrapping.Wrap, LineHeight = Math.Round(fs * 1.55) };
+        var tb = new SelectableTextBlock { FontSize = fs, FontFamily = Sans, Foreground = fg, TextWrapping = TextWrapping.Wrap, LineHeight = Math.Round(fs * AgentLineHeightRatio, 2) };
         int pos = 0;
         foreach (Match m in InlineRe.Matches(text))
         {
@@ -533,12 +726,14 @@ public static class Feed
         if (!string.IsNullOrEmpty(label)) parts.Add(Pill(label, Accent, AccentBg));
         if (meta != null) parts.Add(meta);
         d.Children.Add(FlexRow(t, parts.ToArray()));
-        return new Border { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(9, 9, 0, 0), Child = d };
+        return new Border { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(0, 0, 0, 1), CornerRadius = new CornerRadius(RadiusCard - 1, RadiusCard - 1, 0, 0), Child = d };
     }
 
     static Control CodeBlock(string lang, string code, FeedCallbacks cb)
     {
-        var copy = Btn("Copy", () => cb.Copy?.Invoke(code), "link");
+        var copy = Btn("Copy", () => cb.Copy?.Invoke(code), "link", Ic.Copy);
+        copy.Name = "CodeCopyBtn";
+        copy.Padding = new Thickness(7, 2);
         var isDiff = Syntax.IsDiff(lang);
         var (g, label) = Syntax.LangOf(lang);
         var lines = code.Split('\n').Length;
@@ -554,7 +749,7 @@ public static class Feed
         var sp = new StackPanel();
         sp.Children.Add(CodeHead(lang.Length > 0 ? lang : "code", isDiff ? "Diff" : label, meta, copy));
         sp.Children.Add(body);
-        return new Border { Background = Code, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(10), Child = sp };
+        return new Border { Background = Code, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(RadiusCard), Child = sp };
     }
 
     static Control Thought(JsonObject ev, string time)
@@ -726,20 +921,145 @@ public static class Feed
         return Card(sp, AmberBg, AmberLine, 14, 12);
     }
 
+    /// <summary>B26-d: max thumbnail side (px) and file size cap (bytes) for inline image previews in Feed.Attachment.</summary>
+    public const int AttachmentPreviewMaxSide = 240;
+    public const long AttachmentPreviewMaxBytes = 20L * 1024 * 1024;
+
+    /// <summary>B26-d: prefers the immutable copy in SHARE_DIR (via ResolveShared(fid)) and falls back to ev["src"]/ev["path"].</summary>
+    internal static string ResolveAttachmentPath(JsonObject ev, FeedCallbacks cb)
+    {
+        var fid = Js.Str(ev?["fid"]);
+        if (fid.Length > 0 && cb?.ResolveShared != null)
+        {
+            try
+            {
+                var shared = cb.ResolveShared(fid);
+                if (!string.IsNullOrWhiteSpace(shared) && File.Exists(shared))
+                    return shared;
+            }
+            catch { }
+        }
+        var src = Js.Str(ev?["src"]);
+        return src.Length > 0 ? src : Js.Str(ev?["path"]);
+    }
+
+    internal static bool IsPreviewableImage(string name)
+    {
+        var ext = Path.GetExtension(name ?? "");
+        return ext.Equals(".png", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".jpg", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".jpeg", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".gif", StringComparison.OrdinalIgnoreCase)
+            || ext.Equals(".webp", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// B26-d: safely decodes an image file down to at most <paramref name="maxSide"/> px on its longer side.
+    /// Returns null for missing, oversized (> maxBytes), or corrupt files so callers fall back to the normal card.
+    /// </summary>
+    internal static Bitmap DecodeAttachmentPreview(string path, int maxSide = AttachmentPreviewMaxSide, long maxBytes = AttachmentPreviewMaxBytes)
+    {
+        if (string.IsNullOrWhiteSpace(path) || maxSide <= 0 || maxBytes <= 0) return null;
+        try
+        {
+            var fi = new FileInfo(path);
+            if (!fi.Exists || fi.Length <= 0 || fi.Length > maxBytes) return null;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var bmp = Bitmap.DecodeToWidth(fs, maxSide, BitmapInterpolationMode.MediumQuality);
+            if (bmp == null) return null;
+            if (bmp.PixelSize.Height > maxSide)
+            {
+                bmp.Dispose();
+                fs.Position = 0;
+                bmp = Bitmap.DecodeToHeight(fs, maxSide, BitmapInterpolationMode.MediumQuality);
+            }
+            return bmp;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     static Control Attachment(JsonObject ev, FeedCallbacks cb)
     {
         var fid = Js.Str(ev["fid"]);
+        var name = Js.Str(ev["name"]);
         var d = new DockPanel();
         var btns = Row(Btn("Open", () => cb.OpenShared?.Invoke(fid, false), "primary"), Btn("Show in folder", () => cb.OpenShared?.Invoke(fid, true)));
         btns.Margin = new Thickness(10, 0, 0, 0);
         DockPanel.SetDock(btns, Dock.Right);
         d.Children.Add(btns);
         var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        info.Children.Add(Raw(Js.Str(ev["name"]), 13.5, Text, FontWeight.SemiBold));
+        info.Children.Add(Raw(name, 13.5, Text, FontWeight.SemiBold));
         info.Children.Add(T(KeylessHarness.App.FmtSize(Js.NumOr(ev["size"], 0)), 11.5, Text3));
         var left = FlexRow(info, Icon(Ic.Download, 18, Text2), info);
         d.Children.Add(left);
-        return Card(d, Surface, Edge, 12);
+
+        var src = ResolveAttachmentPath(ev, cb);
+        if (!IsPreviewableImage(name) || string.IsNullOrWhiteSpace(src))
+            return Card(d, Surface, Edge, 12);
+
+        var previewBox = new Border
+        {
+            Name = "AttachmentPreviewBox",
+            IsVisible = false,
+            CornerRadius = new CornerRadius(RadiusButton),
+            ClipToBounds = true,
+            BorderBrush = Edge,
+            BorderThickness = new Thickness(1),
+            Background = Code,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            MaxWidth = AttachmentPreviewMaxSide,
+            MaxHeight = AttachmentPreviewMaxSide,
+            Cursor = new Cursor(StandardCursorType.Hand),
+        };
+        ToolTip.SetTip(previewBox, Loc.T("Open"));
+        previewBox.PointerPressed += (_, e) =>
+        {
+            if (e.GetCurrentPoint(previewBox).Properties.IsLeftButtonPressed)
+            {
+                e.Handled = true;
+                cb.OpenShared?.Invoke(fid, false);
+            }
+        };
+
+        Bitmap loaded = null;
+        bool detached = false;
+        previewBox.DetachedFromVisualTree += (_, _) =>
+        {
+            detached = true;
+            if (previewBox.Child is Image im) im.Source = null;
+            loaded?.Dispose();
+            loaded = null;
+        };
+
+        _ = Task.Run(() => DecodeAttachmentPreview(src)).ContinueWith(t =>
+        {
+            var bmp = t.IsCompletedSuccessfully ? t.Result : null;
+            if (bmp == null) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (detached) { bmp.Dispose(); return; }
+                loaded = bmp;
+                var img = new Image
+                {
+                    Name = "AttachmentPreviewImg",
+                    Source = bmp,
+                    MaxWidth = AttachmentPreviewMaxSide,
+                    MaxHeight = AttachmentPreviewMaxSide,
+                    Stretch = Stretch.Uniform,
+                };
+                RenderOptions.SetBitmapInterpolationMode(img, BitmapInterpolationMode.HighQuality);
+                previewBox.Child = img;
+                previewBox.IsVisible = true;
+            });
+        }, TaskScheduler.Default);
+
+        var col = new StackPanel { Spacing = 10 };
+        col.Children.Add(d);
+        col.Children.Add(previewBox);
+        return Card(col, Surface, Edge, 12);
     }
 
     static Control Notice(string level, string text)
@@ -760,7 +1080,7 @@ public static class Feed
         var tx = Sel(text, 12.5, level == "success" ? Text2 : fg);
         Grid.SetColumn(tx, 1);
         g.Children.Add(tx);
-        return new Border { Background = bg, BorderBrush = line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(9), Padding = new Thickness(level == "success" ? 2 : 12, level == "success" ? 0 : 8), Child = g };
+        return new Border { Background = bg, BorderBrush = line, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(RadiusButton), Padding = new Thickness(level == "success" ? 2 : 12, level == "success" ? 0 : 8), Child = g };
     }
 
     static Control Mini(string icon, string title, string detail, Action action = null, string actionText = null, IBrush iconColor = null)
