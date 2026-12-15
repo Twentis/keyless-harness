@@ -52,6 +52,7 @@ Section "Install"
   ; backslashes: on Windows, File does not find files given with forward slashes
   File /oname=keyless.exe "${EXE_FILE}"
   File "..\assets\keyless.ico"
+  File "..\THIRD-PARTY-NOTICES.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
   CreateShortcut "$SMPROGRAMS\${APP}.lnk" "$INSTDIR\keyless.exe" "" "$INSTDIR\keyless.ico"
@@ -72,6 +73,7 @@ Section "Uninstall"
   Sleep 400
   Delete "$INSTDIR\keyless.exe"
   Delete "$INSTDIR\keyless.ico"
+  Delete "$INSTDIR\THIRD-PARTY-NOTICES.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\${APP}.lnk"

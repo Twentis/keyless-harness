@@ -128,6 +128,8 @@ public static class Program
         var exe = Publish("win-x64", embeddedFile, true);
         var out_ = Path.Combine(DIST, "keyless.exe");
         File.Copy(exe, out_, true);
+        var notices = Path.Combine(APP, "THIRD-PARTY-NOTICES.txt");
+        if (File.Exists(notices)) File.Copy(notices, Path.Combine(DIST, "THIRD-PARTY-NOTICES.txt"), true);
         Console.WriteLine($"\nDone: {out_} ({Mb(out_)})");
         // The installer, when NSIS is installed (https://nsis.sourceforge.io, "makensis")
         var makensis = new[] { "makensis", @"C:\Program Files (x86)\NSIS\makensis.exe", @"C:\Program Files\NSIS\makensis.exe" }
