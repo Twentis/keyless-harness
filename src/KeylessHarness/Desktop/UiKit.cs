@@ -1,4 +1,6 @@
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Primitives;
@@ -341,8 +343,11 @@ public static class UiKit
     }
 
     /// <summary>
-    /// P-20: ControlTemplate turning a native <see cref="CheckBox"/> into a 36x20 toggle switch
-    /// with a sliding circular thumb and a wrapping label column (<c>Auto,*</c>).
+    /// B25: ControlTemplate turning a native <see cref="CheckBox"/> into a 36x20 toggle switch.
+    /// The label takes the free space on the left and the switch sits at the right edge of the row, the
+    /// same way the web UI lays it out (<c>*,Auto</c>). The thumb slides with a transition, and every
+    /// animated property (margin, brushes) is set by styles below, never as a local value here: a local
+    /// value outranks a style setter, which is exactly why the thumb used to stay frozen.
     /// </summary>
     internal static IControlTemplate SwitchTemplate() => new FuncControlTemplate<CheckBox>((cb, scope) =>
     {
@@ -352,11 +357,14 @@ public static class UiKit
             Width = 14,
             Height = 14,
             CornerRadius = new CornerRadius(7),
-            Background = Text,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(2, 0, 0, 0),
             IsHitTestVisible = false,
+            Transitions = new Transitions
+            {
+                new ThicknessTransition { Property = Layoutable.MarginProperty, Duration = TimeSpan.FromMilliseconds(160), Easing = new CubicEaseOut() },
+                new BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(160) },
+            },
         };
         var track = new Border
         {
@@ -364,10 +372,8 @@ public static class UiKit
             Width = 36,
             Height = 20,
             CornerRadius = new CornerRadius(10),
-            Background = Surface2,
-            BorderBrush = Edge2,
             BorderThickness = new Thickness(1),
-            HorizontalAlignment = HorizontalAlignment.Left,
+            HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
             Child = thumb,
         };
@@ -375,6 +381,7 @@ public static class UiKit
         {
             Name = "PART_ContentPresenter",
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
             RecognizesAccessKey = true,
             [!ContentPresenter.ContentProperty] = cb[!ContentControl.ContentProperty],
             [!ContentPresenter.ContentTemplateProperty] = cb[!ContentControl.ContentTemplateProperty],
@@ -384,11 +391,11 @@ public static class UiKit
         content.SetValue(TextBlock.TextWrappingProperty, TextWrapping.Wrap);
         var root = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnDefinitions = new ColumnDefinitions("*,Auto"),
             Background = Brushes.Transparent,
         };
-        Grid.SetColumn(track, 0);
-        Grid.SetColumn(content, 1);
+        Grid.SetColumn(content, 0);
+        Grid.SetColumn(track, 1);
         root.Children.Add(track);
         root.Children.Add(content);
         scope.Register("SwitchTrack", track);
@@ -508,14 +515,21 @@ public static class UiKit
         Add(x => x.OfType<Button>().Class("link"), (TemplatedControl.PaddingProperty, new Thickness(4, 2)), (TemplatedControl.FontSizeProperty, 12.0));
         Add(x => x.OfType<Button>().Class("flat"), (TemplatedControl.CornerRadiusProperty, new CornerRadius(10)));
 
-        // P-20: render CheckBox controls as 36x20 switches while preserving native IsChecked / IsCheckedChanged
-        // and keyboard semantics. Direct palette brush references repaint live on every theme preset switch.
+        // B25: render CheckBox controls as 36x20 switches while preserving native IsChecked / IsCheckedChanged
+        // and keyboard semantics. The track colour, its border and the thumb offset come from these styles only,
+        // so the :checked state can slide the thumb through the Transitions set in the template. The check box
+        // stretches across its row: the label stays left, the switch lands on the right edge like in the web UI.
         Add(x => x.OfType<CheckBox>(),
             (TemplatedControl.TemplateProperty, SwitchTemplate()),
             (TemplatedControl.ForegroundProperty, Text), (TemplatedControl.FontSizeProperty, 13.0),
-            (TemplatedControl.PaddingProperty, new Thickness(10, 0, 0, 0)),
+            (TemplatedControl.PaddingProperty, new Thickness(0, 0, 12, 0)),
             (TemplatedControl.MinHeightProperty, 30.0),
+            (Layoutable.HorizontalAlignmentProperty, HorizontalAlignment.Stretch),
             (InputElement.CursorProperty, new Cursor(StandardCursorType.Hand)));
+        Add(x => x.OfType<CheckBox>().Template().OfType<Border>().Name("SwitchTrack"),
+            (Border.BackgroundProperty, Surface2), (Border.BorderBrushProperty, Edge2));
+        Add(x => x.OfType<CheckBox>().Template().OfType<Border>().Name("SwitchThumb"),
+            (Layoutable.MarginProperty, new Thickness(2, 0, 0, 0)), (Border.BackgroundProperty, Text));
         Add(x => x.OfType<CheckBox>().Class(":pointerover").Template().OfType<Border>().Name("SwitchTrack"),
             (Border.BorderBrushProperty, Text3));
         Add(x => x.OfType<CheckBox>().Class(":pressed").Template().OfType<Border>().Name("SwitchTrack"),
@@ -526,6 +540,8 @@ public static class UiKit
             (Layoutable.MarginProperty, new Thickness(18, 0, 0, 0)), (Border.BackgroundProperty, AccentInk));
         Add(x => x.OfType<CheckBox>().Class(":checked").Class(":pointerover").Template().OfType<Border>().Name("SwitchTrack"),
             (Border.BackgroundProperty, AccentHi), (Border.BorderBrushProperty, AccentHi));
+        Add(x => x.OfType<CheckBox>().Class(":checked").Class(":pointerover").Template().OfType<Border>().Name("SwitchThumb"),
+            (Border.BackgroundProperty, AccentInk));
         Add(x => x.OfType<CheckBox>().Class(":checked").Class(":pressed").Template().OfType<Border>().Name("SwitchTrack"),
             (Border.BackgroundProperty, AccentBg), (Border.BorderBrushProperty, Accent));
         Add(x => x.OfType<CheckBox>().Class(":indeterminate").Template().OfType<Border>().Name("SwitchTrack"),
