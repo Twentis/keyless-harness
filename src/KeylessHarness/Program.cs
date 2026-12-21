@@ -29,6 +29,8 @@ public static class Program
         // "keyless bridge …" is the bridge of the "connect" skill (Blender, Roblox Studio)
         if (argv.Length > 0 && argv[0] == "bridge") return Bridge.Run(argv.Skip(1).ToArray());
 
+        // Keep the local SDK available to this process and every child started later.
+        ChildProc.ConfigureLocalDotnetPath();
         Terminal.Init();
         var a = Args.Parse(argv, out var exit);
         if (a == null) return exit ?? 0;

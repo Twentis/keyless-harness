@@ -20,8 +20,32 @@ public sealed class ChildProc
     public Task<int> Closed;     // exit + both output pipes at EOF
     public Exception StartError;
 
+    /// <summary>Prepends the bundled local .NET SDK directory to PATH when present, without duplicating it.</summary>
+    public static string AddLocalDotnetToPath(string path, string sdkDir)
+    {
+        if (string.IsNullOrWhiteSpace(sdkDir) || !Directory.Exists(sdkDir)) return path ?? "";
+        var entries = (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        if (entries.Any(entry => comparer.Equals(Path.TrimEndingDirectorySeparator(entry), Path.TrimEndingDirectorySeparator(sdkDir)))) return path ?? "";
+        return string.IsNullOrEmpty(path) ? sdkDir : sdkDir + Path.PathSeparator + path;
+    }
+
+    /// <summary>Enables the app's bundled SDK for this process and all subsequently started children.</summary>
+    public static void ConfigureLocalDotnetPath()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrEmpty(localAppData)) return;
+        var sdkDir = Path.Combine(localAppData, "Microsoft", "dotnet-keyless");
+        if (!Directory.Exists(sdkDir)) return;
+        var path = Environment.GetEnvironmentVariable("PATH") ?? "";
+        var updated = AddLocalDotnetToPath(path, sdkDir);
+        if (!string.Equals(path, updated, StringComparison.Ordinal)) Environment.SetEnvironmentVariable("PATH", updated);
+    }
+
     public static Dictionary<string, string> BaseEnv(IDictionary<string, string> extra = null)
     {
+        ConfigureLocalDotnetPath();
         var env = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
         foreach (System.Collections.DictionaryEntry e in Environment.GetEnvironmentVariables()) env[(string)e.Key] = (string)e.Value;
         if (extra != null) foreach (var kv in extra) env[kv.Key] = kv.Value;
