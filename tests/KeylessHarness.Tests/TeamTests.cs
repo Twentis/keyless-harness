@@ -37,18 +37,20 @@ public class TeamTests
     }
 
     [Fact]
-    public void User_messages_go_to_the_lead_unless_they_mention_an_agent()
+    public void User_messages_reach_every_agent_and_queue_counts_once()
     {
         using var app = Team();
         var lead = app.Lead; var backend = app.agents[1];
         Assert.True(app.TeamMode);
         Assert.Equal("lead", lead.Name);
         T.Run(async () => app.PushUserMessage("build the login page"));
-        Assert.Single(lead.Inbox); Assert.Empty(backend.Inbox);
-        T.Run(async () => app.PushUserMessage("@backend add /api/login"));
         Assert.Single(lead.Inbox); Assert.Single(backend.Inbox);
-        T.Run(async () => app.PushUserMessage("@all status?"));
+        Assert.Equal(1, app.QueueCount());
+        T.Run(async () => app.PushUserMessage("@backend add /api/login"));
         Assert.Equal(2, lead.Inbox.Count); Assert.Equal(2, backend.Inbox.Count);
+        T.Run(async () => app.PushUserMessage("@all status?"));
+        Assert.Equal(3, lead.Inbox.Count); Assert.Equal(3, backend.Inbox.Count);
+        Assert.Equal(3, app.QueueCount());
     }
 
     [Fact]
@@ -65,9 +67,11 @@ public class TeamTests
         Assert.False(wl.IsCompleted); Assert.False(wb.IsCompleted); // the second wait did not replace the first one
         T.Run(async () => app.PushUserMessage("@backend ping"));
         var got = await wb.WaitAsync(TimeSpan.FromSeconds(2));
+        var gotLead = await wl.WaitAsync(TimeSpan.FromSeconds(2));
         Assert.NotNull(got);
+        Assert.NotNull(gotLead);
         Assert.Equal("@backend ping", got.Single().Text);
-        Assert.False(wl.IsCompleted);
+        Assert.Equal("@backend ping", gotLead.Single().Text);
     }
 
     [Fact]

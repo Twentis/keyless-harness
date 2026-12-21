@@ -580,8 +580,13 @@ public partial class App
                 var waiting = slot.Inbox.Where(m => m.From == null && !MentionRe.Matches(m.Text ?? "").Any(x => x.Groups[1].Value.ToLowerInvariant().Split(':')[0] == prev.Name)).ToList();
                 if (waiting.Count == 0) continue;
                 foreach (var m in waiting) slot.Inbox.Remove(m);
-                ResolveGroupTarget(lead).Inbox.AddRange(waiting);
-                moved += waiting.Count;
+                var leadSlot = ResolveGroupTarget(lead);
+                foreach (var m in waiting)
+                {
+                    if (leadSlot.Inbox.Any(x => x.From == null && x.Text == m.Text && x.ChatId == m.ChatId)) continue;
+                    leadSlot.Inbox.Add(m);
+                    moved++;
+                }
             }
         }
         foreach (var a in agents) a.Session.TeamNews = true;

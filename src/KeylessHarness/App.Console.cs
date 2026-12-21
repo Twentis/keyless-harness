@@ -239,7 +239,7 @@ public partial class App
         CheckLeadChange(); // P-46: an agent going offline or coming back may move the lead's role
     }
 
-    public int QueueCount() => agents.Sum(a => a.Inbox.Count(m => m.Text != STOP && !m.Reset));
+    public int QueueCount() => agents.SelectMany(a => a.Inbox).Where(m => m.Text != STOP && !m.Reset).Distinct().Count();
 
     public virtual void UpdatePrompt()
     {

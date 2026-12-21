@@ -40,9 +40,11 @@ public partial class App
             var label = AgentChatTitle(t.Length > 0 ? t : "New chat", 40); cc.Title = label.Length > 0 ? label : "New chat"; ScheduleState();
         }
         var targets = text == STOP ? agents.ToList() : RouteUserMessage(text);
+        // B32 (owner): every agent of the team sees the owner's message; to/for_you in the message tell who it is for.
+        var deliver = text == STOP ? agents.ToList() : TeamMode ? agents.Where(a => !a.IsApi).ToList() : targets;
         if (text != STOP)
         {
-            var ev = new JsonObject { ["text"] = text, ["source"] = source, ["queued"] = targets.All(t => t.Waiter == null) };
+            var ev = new JsonObject { ["text"] = text, ["source"] = source, ["queued"] = deliver.All(t => t.Waiter == null) };
             if (files != null) ev["files"] = files.DeepClone();
             if (quote != null) ev["quote"] = quote;
             if (skill != null) ev["skill"] = skill;
@@ -50,9 +52,10 @@ public partial class App
             if (TeamMode) ev["to"] = Js.StrArr(targets.Select(t => t.Name));
             Emit("user", ev);
         }
-        foreach (var t in targets)
+        var msg = new InMsg { Text = text, At = Js.IsoNow(), ChatId = curChat, Files = files?.DeepClone() as JsonArray, Skill = skill, Skills = skills.Select(s => s.name).ToList(), AutoSkills = skills.Where(s => s.auto).Select(s => s.name).ToList(), Quote = quote };
+        foreach (var t in deliver)
         {
-            t.Inbox.Add(new InMsg { Text = text, At = Js.IsoNow(), ChatId = curChat, Files = files?.DeepClone() as JsonArray, Skill = skill, Skills = skills.Select(s => s.name).ToList(), AutoSkills = skills.Where(s => s.auto).Select(s => s.name).ToList(), Quote = quote });
+            t.Inbox.Add(msg); // one message object shared by the recipients: QueueCount counts it once
             Deliver(t);
         }
         UpdatePrompt();

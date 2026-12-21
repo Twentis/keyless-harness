@@ -139,8 +139,8 @@ public class DesktopLayoutTests
         var mw = T.DesktopSrc("MainWindow");
         Assert.Contains("DesktopLayout.SheetSize(Bounds.Width, Bounds.Height, _uiScale, _panel.Width)", mw);
         Assert.Contains("DesktopLayout.LivePaneWidth(Bounds.Width, _uiScale, _sidebar.IsVisible, _sidebar.Width, _liveWidth)", mw);
-        Assert.Contains("SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });", mw);
-        Assert.Contains("void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; FitLivePane(); }", mw);
+        Assert.Contains("SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); FitPreviewPane(); });", mw);
+        Assert.Contains("void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; FitLivePane(); FitPreviewPane(); }", mw);
         Assert.Contains("_splitter.DragCompleted +=", mw);
     }
 

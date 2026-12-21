@@ -54,21 +54,26 @@ public class TeamMessageContextTests
         var neon = Online(app, "neon");
 
         T.Run(async () => app.PushUserMessage("please fix the parser"));
+        Assert.Equal(1, app.QueueCount()); // one message broadcast to two agents counts once
         var leadMsg = Json(Text(Call(app, opus, "wait_for_user_message", new JsonObject())))["messages"]![0]!;
         Assert.Equal("user", Js.Str(leadMsg["from"]));
         Assert.Equal("lead", Js.Str(leadMsg["to"]));
         Assert.True(Js.Truthy(leadMsg["for_you"]));
-
-        T.Run(async () => app.PushUserMessage("@neon rewrite the docs"));
-        var neonMsg = Json(Text(Call(app, neon, "wait_for_user_message", new JsonObject())))["messages"]![0]!;
-        Assert.Equal("neon", Js.Str(neonMsg["to"]));
-        Assert.True(Js.Truthy(neonMsg["for_you"]));
-
-        // A message addressed to the lead that reaches a teammate is marked as not theirs.
-        neon.Inbox.Add(new App.InMsg { Text = "only the lead should answer this", At = Js.IsoNow(), ChatId = app.curChat });
+        // The teammate gets the same owner message through wait_for_user_message, marked as not addressed to it.
         var foreign = Json(Text(Call(app, neon, "wait_for_user_message", new JsonObject())))["messages"]![0]!;
         Assert.Equal("lead", Js.Str(foreign["to"]));
         Assert.False(Js.Truthy(foreign["for_you"]));
+        Assert.Equal(0, app.QueueCount());
+
+        T.Run(async () => app.PushUserMessage("@neon rewrite the docs"));
+        Assert.Equal(1, app.QueueCount());
+        var neonMsg = Json(Text(Call(app, neon, "wait_for_user_message", new JsonObject())))["messages"]![0]!;
+        Assert.Equal("neon", Js.Str(neonMsg["to"]));
+        Assert.True(Js.Truthy(neonMsg["for_you"]));
+        var leadOther = Json(Text(Call(app, opus, "wait_for_user_message", new JsonObject())))["messages"]![0]!;
+        Assert.Equal("neon", Js.Str(leadOther["to"]));
+        Assert.False(Js.Truthy(leadOther["for_you"]));
+        Assert.Equal(0, app.QueueCount());
     }
 
     [Fact]
