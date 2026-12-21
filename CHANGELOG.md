@@ -4,6 +4,8 @@ All notable changes to Keyless Harness are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-16
+
 ### Added
 - **Desktop ↔ Web UI parity (B26):** card `#main` 16px over `--bg`, sidebar 248px without right border, topbar 46px with neutral 1px line, `#ctxPill` in topbar, Team button, `Project | All` segment, New chat like Web, chat row actions on hover, Ctrl+L, pulsing dot, welcome like `.fresh-card`.
 - **Show HTML preview via WebView2 (P-pv):** embedded HTML preview in a right-side panel (`PreviewPane` + `WebView2Host`), fallback to Edge window when WebView2 unavailable. Security: local page with token only, outbound links on user click only to public addresses, subframes checked, `file://` blocked. `THIRD-PARTY-NOTICES.txt` with WebView2 BSD-3-Clause notice shipped with the installer.

@@ -72,3 +72,16 @@
 - **P-42**: скриншот конкретного окна (`win_screenshot window=`), пофрагментный бинарный I/O (`read_file_base64`/`write_file_base64`) и архивы (`make_zip`/`extract_zip` с защитой от Zip-Slip и Zip-Bomb).
 - **P-8 (бэкенд)** (`40c5e2a`): `App.Themes.cs`, `/api/themes/*`, MCP `list_themes`/`manage_theme` (UI-студия в `v0.7.0` после `P-11`).
 - **B25** (работа `claude-opus`): `code_worker.py` пишет `json.dumps(..., ensure_ascii=True)` в обеих записях на stdout-пайп + 2 `CodeWorkerEncodingTests` (защита от `UnicodeEncodeError` на cp1251 независимо от флагов Python).
+
+### v0.6.2 (Группа S — влито в `main` на `9b88dd4`, 671/671 тестов, 0 предупреждений)
+- **B25** (`Desktop/UiKit.cs`, `Desktop/Panels.cs`): тумблеры `SwitchThumb` анимируются и выровнены по правому краю строки как в Web.
+- **B26 & P-48** (`Desktop/MainWindow.cs`, `Panels.cs`, `UiKit.cs`, `Web/ui.html`): паритет Desktop ↔ Web UI (карточка `#main`, сайдбар 248px, топбар 46px, `#ctxPill`, Team, `Project | All`, новый чат, Ctrl+L, подвал композитора), сборка `0.6.2` (`dist/keyless.exe` + `dist/keyless-setup.exe`).
+- **B26-i** (`952082c`, `Desktop/Feed.cs`): плавающая кнопка `Quote` при выделении текста в ленте Desktop (`DesktopLiveFeedQuoteTests`).
+- **B27** (`Desktop/MiddleScroll.cs`, `MainWindow.cs`): браузерный автоскролл по СКМ (`якорь` + отклонение курсора, мёртвая зона 12 px).
+- **B28** (`Web/ui.html`): восстановлены стили полей и рамок в модалке `#hosted`.
+- **B29** (`952082c`, `9b88dd4`, `App.Chats.cs`, `App.Events.cs`, `App.Tools.cs`, `App.Hosted.cs`): изоляция чатов (`SwitchChat` только меняет UI-просмотр, `AgentContext`/память/approvals/`HostedRuntime` привязаны к чату агента; `ChatRoutingTests`, `HostedAgentTests`).
+- **P-pv**: встроенное превью HTML через WebView2 (`PreviewPane` + `WebView2Host`) с фолбеком на Edge.
+- **P-46**: автосмена ведущего (`Lead`) при уходе первого агента в offline и возврат при подключении.
+- **P-49 & P-50**: доработка мульти-модельного роутинга по одному MCP-ключу и поддержка переключения моделей в одном API-агенте.
+- **P-51**: кнопка прокрутки в самый низ чата при прокрутке вверх (Desktop и Web UI).
+- **P-52** (`395b0bc`): контрольные точки сообщений пользователя смещены влево столбиком (`DesktopLiveCheckpointColumnTests`, `CheckpointsTests`).
