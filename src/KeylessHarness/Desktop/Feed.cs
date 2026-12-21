@@ -537,7 +537,7 @@ public static class Feed
         {
             Spacing = 4,
             HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(64, 8, 0, 0), // Web keeps the bubble within 85% of the column
+            Margin = new Thickness(32, 8, 0, 0), // keeps bubbles compact on narrow widths while aligning right
             Children = { bubble, meta },
         };
     }
@@ -742,17 +742,15 @@ public static class Feed
         return (a, d);
     }
 
-    /// <summary>The header of an editor-like box: three window dots, a name, a language and actions.</summary>
+    /// <summary>The header of an editor-like box: a code icon, a name, a language and actions.</summary>
     static Control CodeHead(string title, string label, Control meta, params Control[] actions)
     {
         var d = new DockPanel { Margin = new Thickness(12, 7, 6, 7) };
         var right = Row(actions);
         DockPanel.SetDock(right, Dock.Right);
         d.Children.Add(right);
-        var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
-        foreach (var c in new[] { "#F47272", "#F5B83D", "#3FD68A" }) dots.Children.Add(new Avalonia.Controls.Shapes.Ellipse { Width = 8, Height = 8, Fill = B(c), Opacity = 0.85 });
         var t = T(title, 12, Text2, FontWeight.Medium); t.FontFamily = Mono;
-        var parts = new List<Control> { dots, t };
+        var parts = new List<Control> { Icon(Ic.Code, 13, Text2), t };
         if (!string.IsNullOrEmpty(label)) parts.Add(Pill(label, Accent, AccentBg));
         if (meta != null) parts.Add(meta);
         d.Children.Add(FlexRow(t, parts.ToArray()));
@@ -1015,16 +1013,16 @@ public static class Feed
     {
         var fid = Js.Str(ev["fid"]);
         var name = Js.Str(ev["name"]);
-        var d = new DockPanel();
-        var btns = Row(Btn("Open", () => cb.OpenShared?.Invoke(fid, false), "primary"), Btn("Show in folder", () => cb.OpenShared?.Invoke(fid, true)));
-        btns.Margin = new Thickness(10, 0, 0, 0);
-        DockPanel.SetDock(btns, Dock.Right);
-        d.Children.Add(btns);
+        var openBtn = Btn("Open", () => cb.OpenShared?.Invoke(fid, false), "primary");
+        var folderBtn = Btn("Show in folder", () => cb.OpenShared?.Invoke(fid, true));
+        openBtn.Margin = new Thickness(0, 0, 6, 4);
+        folderBtn.Margin = new Thickness(0, 0, 0, 4);
+        var btns = new WrapPanel { Orientation = Orientation.Horizontal, Children = { openBtn, folderBtn } };
         var info = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
         info.Children.Add(Raw(name, 13.5, Text, FontWeight.SemiBold));
         info.Children.Add(T(KeylessHarness.App.FmtSize(Js.NumOr(ev["size"], 0)), 11.5, Text3));
         var left = FlexRow(info, Icon(Ic.Download, 18, Text2), info);
-        d.Children.Add(left);
+        var d = new StackPanel { Spacing = 8, Children = { left, btns } };
 
         var src = ResolveAttachmentPath(ev, cb);
         if (!IsPreviewableImage(name) || string.IsNullOrWhiteSpace(src))

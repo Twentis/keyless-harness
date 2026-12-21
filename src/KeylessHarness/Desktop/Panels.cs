@@ -64,13 +64,9 @@ public static class Panels
 
     static Control LabeledRow(string label, Control right)
     {
-        var d = new DockPanel { Margin = new Thickness(0, 2) };
-        DockPanel.SetDock(right, Dock.Right);
-        d.Children.Add(right);
-        var lbl = T(label, 13, Text);
+        var lbl = T(label, 13, Text, wrap: true);
         lbl.Margin = new Thickness(0, 0, 12, 0);
-        d.Children.Add(lbl);
-        return d;
+        return FlexRow(lbl, lbl, right);
     }
 
     static Control Footer(params Control[] right)
@@ -277,9 +273,9 @@ public static class Panels
                 DockPanel.SetDock(acts, Dock.Right);
                 d.Children.Add(acts);
                 var tag = idx == 0 ? Pill("lead", Text2) : Pill(" " + (idx + 1) + " ", Text3);
-                tag.Width = 44; tag.Margin = new Thickness(0, 0, 8, 0);
+                tag.Width = 40; tag.Margin = new Thickness(0, 0, 8, 0);
                 DockPanel.SetDock(tag, Dock.Left); d.Children.Add(tag);
-                n.Width = 130; n.Margin = new Thickness(0, 0, 8, 0);
+                n.Width = 116; n.Margin = new Thickness(0, 0, 8, 0);
                 DockPanel.SetDock(n, Dock.Left); d.Children.Add(n);
                 d.Children.Add(r);
                 rows.Children.Add(d);
@@ -348,29 +344,28 @@ public static class Panels
 
                 var cardBody = new StackPanel { Spacing = 8 };
 
-                // Header row: dot + literal agent name (never passed through Loc.T) + badges + status, role on right
+                // Header row: dot + literal agent name (never passed through Loc.T) + status; badges & role wrap cleanly underneath
                 var head = new DockPanel();
-                if (roleStr.Length > 0)
-                {
-                    var roleT = new TextBlock { Text = roleStr, FontSize = 11.5, Foreground = Text3, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 260, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-                    DockPanel.SetDock(roleT, Dock.Right);
-                    head.Children.Add(roleT);
-                }
                 var nameTb = new TextBlock { Text = n, FontSize = 12.5, FontFamily = Mono, Foreground = Text, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
                 var isHosted = Js.Truthy(ag["hosted"]);
                 var hModel = Js.Str(ag["model"]);
                 var hCtx = isHosted ? HostedPanelHelpers.FormatContext(ag) : null;
                 var hCtxFg = hCtx?.Level == "hot" ? Red : hCtx?.Level == "warn" ? Amber : Text2;
+                var stT = T(st, 11, Text3);
                 head.Children.Add(FlexRow(nameTb,
                     new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = st == "offline" ? Text3 : Green },
                     nameTb,
-                    lead ? Pill("lead", Text2) : null,
-                    joined ? Pill("joined", Text3) : null,
-                    isHosted ? RawPill("API", Accent, AccentBg) : null,
-                    isHosted && hModel.Length > 0 ? RawPill(hModel, Text2) : null,
-                    hCtx != null ? RawPill(hCtx.Value.Text, hCtxFg) : null,
-                    T(st, 11, Text3)));
+                    stT));
                 cardBody.Children.Add(head);
+                var badgesWrap = new WrapPanel { Orientation = Orientation.Horizontal };
+                void AddBadge(Control b) { if (b == null) return; b.Margin = new Thickness(0, 0, 6, 4); badgesWrap.Children.Add(b); }
+                if (lead) AddBadge(Pill("lead", Text2));
+                if (joined) AddBadge(Pill("joined", Text3));
+                if (isHosted) AddBadge(RawPill("API", Accent, AccentBg));
+                if (isHosted && hModel.Length > 0) AddBadge(RawPill(hModel, Text2));
+                if (hCtx != null) AddBadge(RawPill(hCtx.Value.Text, hCtxFg));
+                if (badgesWrap.Children.Count > 0) cardBody.Children.Add(badgesWrap);
+                if (roleStr.Length > 0) cardBody.Children.Add(Raw(roleStr, 11.5, Text3, wrap: true));
                 if (taskStr.Length > 0) cardBody.Children.Add(Raw("\u25b8 " + taskStr, 11.5, Text2, wrap: true));
 
                 // Full-width URL box (avoids horizontal squeezing by action buttons)
@@ -473,25 +468,26 @@ public static class Panels
                         var mSt = Js.Str(mObj["state"], "offline");
                         var mUrl = Js.Str(mObj["url"]);
                         var isAct = actModel == mTag;
-                        var mBtns = Row(
-                            mUrl.Length > 0 ? Btn("Copy link", () => SafeAsync(() => Copy(host.Top, mUrl))) : null,
-                            !isAct ? Btn("Set active", () => SafeAsync(async () =>
-                            {
-                                var (ok, err) = await Core.Get(() => app.SelectActiveModel(n, mTag));
-                                if (!ok) host.Toast(err);
-                                teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
-                            })) : null,
-                            Btn("Remove", () => SafeAsync(async () =>
-                            {
-                                var (ok, err) = await Core.Get(() => app.RemoveModelSlot(n, mTag));
-                                if (!ok) host.Toast(err);
-                                teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
-                            }), "danger"));
-                        var mDock = new DockPanel();
-                        DockPanel.SetDock(mBtns, Dock.Right); mDock.Children.Add(mBtns);
+                        var mBtns = new WrapPanel { Orientation = Orientation.Horizontal };
+                        void AddMBtn(Button b) { if (b == null) return; b.Margin = new Thickness(0, 0, 6, 4); mBtns.Children.Add(b); }
+                        if (mUrl.Length > 0) AddMBtn(Btn("Copy link", () => SafeAsync(() => Copy(host.Top, mUrl))));
+                        if (!isAct) AddMBtn(Btn("Set active", () => SafeAsync(async () =>
+                        {
+                            var (ok, err) = await Core.Get(() => app.SelectActiveModel(n, mTag));
+                            if (!ok) host.Toast(err);
+                            teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                        })));
+                        AddMBtn(Btn("Remove", () => SafeAsync(async () =>
+                        {
+                            var (ok, err) = await Core.Get(() => app.RemoveModelSlot(n, mTag));
+                            if (!ok) host.Toast(err);
+                            teamKey = null; snap = await Core.Get(() => app.Snapshot()); RenderLinks(false);
+                        }), "danger"));
                         var mLbl = Raw(mTag, 12, Text, FontWeight.SemiBold); mLbl.FontFamily = Mono;
-                        mDock.Children.Add(FlexRow(mLbl, mLbl, T(mSt, 11, mSt == "offline" ? Text3 : Green), isAct ? Pill("active", Accent, AccentBg) : null));
-                        mgPanel.Children.Add(Card(mDock, Surface, Edge, 8, 5));
+                        var mStack = new StackPanel { Spacing = 6 };
+                        mStack.Children.Add(FlexRow(mLbl, mLbl, T(mSt, 11, mSt == "offline" ? Text3 : Green), isAct ? Pill("active", Accent, AccentBg) : null));
+                        mStack.Children.Add(mBtns);
+                        mgPanel.Children.Add(Card(mStack, Surface, Edge, 8, RadiusPill));
                     }
                     if (multiOn)
                     {
@@ -546,9 +542,9 @@ public static class Panels
         body.Children.Add(Row(addBtn, saveTeam, hostedBtn, eye));
         body.Children.Add(T("Each agent has its own link and its own Bearer key. Paste the link (or the Bearer URL plus that agent's key) into that agent's custom MCP server settings, and the same agent prompt into its instructions. Never give one link to two agents: they would take each other's messages. New key makes the old link stop working.", 11.5, Text3, wrap: true));
         body.Children.Add(links);
-        body.Children.Add(Section("BOARD"));
+        body.Children.Add(Section("Board"));
         body.Children.Add(boardBox);
-        body.Children.Add(Section("CLAIMED FILES"));
+        body.Children.Add(Section("Claimed files"));
         body.Children.Add(claimsBox);
 
         void RenderAll()
@@ -1069,10 +1065,10 @@ public static class Panels
         {
             ItemsSource = new[] { "Off (all tools visible)", "Hybrid (chat + Code Mode)", "Strict (search_tools + execute_code)" }.Select(Loc.T).ToArray(),
             SelectedIndex = Math.Max(0, Array.IndexOf(codeModes, Js.Str(s["codeMode"], "off"))),
-            MinWidth = 260,
+            MinWidth = 170,
             MaxWidth = 360,
         };
-        var full = new CheckBox { Content = "Full access: any folder, no confirmations (dangerous)", IsChecked = On("fullAccess", false) };
+        var full = new CheckBox { Content = "Full access to the PC (any folder, no confirmations)", IsChecked = On("fullAccess", false) };
         var auto = new CheckBox { Content = "Do not ask for confirmations (auto mode)", IsChecked = Js.Str(s["mode"]) == "auto" };
         var cc = new CheckBox { Content = "Confirm terminal commands", IsChecked = On("confirmCommands", true) };
         var cw = new CheckBox { Content = "Confirm file writes and edits", IsChecked = On("confirmWrites", true) };
@@ -1092,9 +1088,9 @@ public static class Panels
             Text = string.Join("\n", ((s["denyPatterns"] as JsonArray) ?? new JsonArray()).Select(x => Js.Str(x))),
         };
         static bool HexParse(string raw, out Color c) { c = default; return !string.IsNullOrWhiteSpace(raw) && raw.Trim().StartsWith('#') && Color.TryParse(raw.Trim(), out c); }
-        var font = new ComboBox { ItemsSource = new[] { "Small", "Normal", "Large" }.Select(Loc.T).ToArray(), SelectedIndex = fontSize <= 13 ? 0 : fontSize >= 16 ? 2 : 1, MinWidth = 150, MaxWidth = 240 };
+        var font = new ComboBox { ItemsSource = new[] { "Small", "Normal", "Large" }.Select(Loc.T).ToArray(), SelectedIndex = fontSize <= 13 ? 0 : fontSize >= 16 ? 2 : 1, MinWidth = 140, MaxWidth = 240 };
         var themeIds = ThemePresetList.Select(t => t.id).ToArray();
-        var theme = new ComboBox { ItemsSource = ThemePresetList.Select(t => Loc.T(t.label)).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeIds, Js.Str(s["themePreset"], "keyless"))), MinWidth = 220, MaxWidth = 300 };
+        var theme = new ComboBox { ItemsSource = ThemePresetList.Select(t => Loc.T(t.label)).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(themeIds, Js.Str(s["themePreset"], "keyless"))), MinWidth = 170, MaxWidth = 300 };
         var sysAccHex = Js.Str(snap["systemAccent"], "");
         var hasSysAcc = HexParse(sysAccHex, out var sysAccColor);
         var sysAccDot = new Border
@@ -1463,6 +1459,24 @@ public static class Panels
             ColumnDefinitions = new ColumnDefinitions("*,8,*,8,*"),
             RowDefinitions = new RowDefinitions("Auto,8,Auto"),
         };
+        var palCards = new List<Border>();
+        bool? palThreeCol = true;
+        void LayoutPalGrid(double w)
+        {
+            if (w <= 0) return;
+            var three = w >= 480;
+            if (palThreeCol == three) return;
+            palThreeCol = three;
+            palGrid.ColumnDefinitions = three ? new ColumnDefinitions("*,8,*,8,*") : new ColumnDefinitions("*,8,*");
+            palGrid.RowDefinitions = three ? new RowDefinitions("Auto,8,Auto") : new RowDefinitions("Auto,8,Auto,8,Auto");
+            var cols = three ? 3 : 2;
+            for (int i = 0; i < palCards.Count; i++)
+            {
+                Grid.SetColumn(palCards[i], (i % cols) * 2);
+                Grid.SetRow(palCards[i], (i / cols) * 2);
+            }
+        }
+        palGrid.SizeChanged += (_, e) => LayoutPalGrid(e.NewSize.Width);
         var palDefs = new[]
         {
             ("Background", swBg, palBg),
@@ -1511,6 +1525,7 @@ public static class Panels
             var cellCard = Card(cellDock, Code, Edge, 7, 8);
             Grid.SetColumn(cellCard, (pi % 3) * 2);
             Grid.SetRow(cellCard, (pi / 3) * 2);
+            palCards.Add(cellCard);
             palGrid.Children.Add(cellCard);
         }
         theme.SelectionChanged += (_, _) =>
@@ -1559,7 +1574,7 @@ public static class Panels
         var lan = new CheckBox { Content = "Phone over the same Wi-Fi", IsChecked = Js.Truthy(snap["lan"]) };
         var remote = new CheckBox { Content = "Phone over the internet (through the tunnel)", IsChecked = Js.Truthy(snap["remoteAccess"]) };
         var tunnelIds = KeylessHarness.App.TunnelProviders;
-        var tunnel = new ComboBox { ItemsSource = new[] { "ngrok", "Cloudflare Tunnel", "Tailscale Funnel", "Automatic (sets itself up)" }.Select(Loc.T).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(tunnelIds, Js.Str(snap["tunnelProvider"], "ngrok"))), MinWidth = 240, MaxWidth = 340 };
+        var tunnel = new ComboBox { ItemsSource = new[] { "ngrok", "Cloudflare Tunnel", "Tailscale Funnel", "Automatic (sets itself up)" }.Select(Loc.T).ToArray(), SelectedIndex = Math.Max(0, Array.IndexOf(tunnelIds, Js.Str(snap["tunnelProvider"], "ngrok"))), MinWidth = 170, MaxWidth = 340 };
         var cfTok = Input("", Js.Truthy(snap["hasCloudflareToken"]) ? "Saved. Paste a new token to replace it, - to remove it" : "Empty: a quick tunnel (*.trycloudflare.com)", true, true);
         var pubUrl = Input(Js.Str(snap["publicUrl"]), "https://… (optional)", false, true);
         var proxyBox = Input(Js.Str(s["proxy"]), "http://127.0.0.1:7890 (empty: system default)", false, true);
@@ -1595,7 +1610,7 @@ public static class Panels
 
         var langIds = new[] { "en", "ru" };
         var prevLang = Js.Str(s["lang"], Loc.Lang);
-        var langBox = new ComboBox { ItemsSource = new[] { "English", "Русский" }, SelectedIndex = prevLang == "ru" ? 1 : 0, MinWidth = 170, MaxWidth = 260 };
+        var langBox = new ComboBox { ItemsSource = new[] { "English", "Русский" }, SelectedIndex = prevLang == "ru" ? 1 : 0, MinWidth = 140, MaxWidth = 260 };
 
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(Section("Confirmations"));
@@ -1993,7 +2008,7 @@ public static class Panels
             var others = await Core.Get(() => t.Trim().Length == 0 ? new List<KeylessHarness.App.SkillMatch>() : app.MatchSkills(t).Where(m => m.Skill.Mode != "auto").ToList());
             tryOut.Children.Clear();
             foreach (var (n, auto, why) in res) tryOut.Children.Add(new Border { Background = AccentBg, BorderBrush = AccentLine, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 6, 4), Child = T(Loc.F("/{0} — applied ({1})", n, why), 11.5, Text) });
-            foreach (var m in others) tryOut.Children.Add(new Border { Background = Surface2, CornerRadius = new CornerRadius(10), Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 6, 4), Child = T(Loc.F("{0} — offered to the agent ({1})", m.Skill.Name, string.Join(", ", m.Why)), 11.5, Text3) });
+            foreach (var m in others) tryOut.Children.Add(new Border { Background = Surface2, CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(8, 2), Margin = new Thickness(0, 0, 6, 4), Child = T(Loc.F("{0} — offered to the agent ({1})", m.Skill.Name, string.Join(", ", m.Why)), 11.5, Text3) });
             if (tryOut.Children.Count == 0 && t.Trim().Length > 0) tryOut.Children.Add(T("No skill fits. The agent still sees the list and may load one itself.", 11.5, Text3, wrap: true));
         }
         var tryTimer = new Avalonia.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -2038,7 +2053,7 @@ public static class Panels
                     foreach (var tr in sk.Triggers.Take(14).Concat(sk.Globs.Take(6)))
                     {
                         var c = tr.StartsWith("re:") ? T("regex", 10.5, Text3) : Raw(tr, 10.5, Text3); c.FontFamily = Mono;
-                        wp.Children.Add(new Border { Background = Surface2, CornerRadius = new CornerRadius(5), Padding = new Thickness(6, 1), Margin = new Thickness(0, 0, 4, 4), Child = c });
+                        wp.Children.Add(new Border { Background = Surface2, CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(6, 2), Margin = new Thickness(0, 0, 4, 4), Child = c });
                     }
                     if (sk.Triggers.Count > 14) wp.Children.Add(T($"+{sk.Triggers.Count - 14}", 10.5, Text3));
                     info.Children.Add(wp);
@@ -2061,7 +2076,7 @@ public static class Panels
             var desc = Input(sk?.Description ?? "", "What it is for — the agent reads this to decide when to use it");
             var trig = new TextBox { Text = string.Join(", ", sk?.Triggers ?? new List<string>()), AcceptsReturn = false, TextWrapping = TextWrapping.Wrap, Watermark = "релиз, release notes, changelog, re:v\\d+\\.\\d+", FontFamily = Mono };
             var globs = Input(string.Join(", ", sk?.Globs ?? new List<string>()), "*.md, CHANGELOG*", false, true);
-            var mode = new ComboBox { ItemsSource = new[] { "Auto: add it when it fits", "Agent decides" }.Select(Loc.T).ToArray(), SelectedIndex = sk == null || sk.Mode == "auto" ? 0 : 1, MinWidth = 260, MaxWidth = 380 };
+            var mode = new ComboBox { ItemsSource = new[] { "Auto: add it when it fits", "Agent decides" }.Select(Loc.T).ToArray(), SelectedIndex = sk == null || sk.Mode == "auto" ? 0 : 1, MinWidth = 170, MaxWidth = 380 };
             var text = new TextBox { Text = sk?.Body ?? Loc.T("# What to do\n\n1. …\n\nAnswer format: …"), AcceptsReturn = true, Height = 300, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = Loc.T("Step by step: what to do, what to check, what the answer should look like.") };
             var sp = new StackPanel { Spacing = 10 };
             if (custom) sp.Children.Add(Card(T(Loc.F("This is your copy of the {0} skill “{1}”. It replaces the original while it exists; delete it to go back to the original.", Loc.T(sk.Source), sk.Name), 12, Amber, wrap: true), AmberBg, AmberLine, 10, 8));
@@ -2254,7 +2269,8 @@ public static class Panels
                     j.Running ? Btn("Stop", () => SafeAsync(async () => { await Core.Do(() => app.KillJob(j.Id)); host.Toast(Loc.F("Job #{0} stopped", j.Id)); jobsHost.Content = await BuildJobs(); }), "danger") : null);
                 DockPanel.SetDock(btns, Dock.Right);
                 d.Children.Add(btns);
-                d.Children.Add(Row(Pill(j.Running ? "running" : Loc.F("exit {0}", j.ExitCode), j.Running ? Green : Text3), Raw($"#{j.Id}  {j.Command}", 12.5, Text)));
+                var cmdT = Raw($"#{j.Id}  {j.Command}", 12.5, Text);
+                d.Children.Add(FlexRow(cmdT, Pill(j.Running ? "running" : Loc.F("exit {0}", j.ExitCode), j.Running ? Green : Text3), cmdT));
                 sp.Children.Add(Card(d, Surface, Edge, 10));
             }
             if (jobs.Count == 0) sp.Children.Add(T("No background jobs.", 13, Text3));
@@ -2283,7 +2299,8 @@ public static class Panels
                 DockPanel.SetDock(undo, Dock.Right);
                 d.Children.Add(undo);
                 var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(Row(Pill(c.Action, Accent, AccentBg), Raw(c.Rel, 12.5, Text, FontWeight.Medium)));
+                var relT = Raw(c.Rel, 12.5, Text, FontWeight.Medium);
+                info.Children.Add(FlexRow(relT, Pill(c.Action, Accent, AccentBg), relT));
                 info.Children.Add(T(KeylessHarness.App.Hhmm(c.Time) + " · " + Loc.T(c.ExistedBefore ? "snapshot saved" : "created file"), 11, Text3));
                 d.Children.Add(info);
                 sp.Children.Add(Card(d, Surface, Edge, 10));
@@ -2474,9 +2491,9 @@ public static class Panels
         DockPanel.SetDock(browse, Dock.Right);
         rootRow.Children.Add(browse); rootRow.Children.Add(rootIn);
         var modes = new[] { "", "ask", "auto" };
-        var modeBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Ask before changes", "Auto (no confirmations)" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 240, MaxWidth = 360 };
+        var modeBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Ask before changes", "Auto (no confirmations)" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 170, MaxWidth = 360 };
         var cmModes = new[] { "", "off", "hybrid", "strict" };
-        var cmBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Off", "Hybrid", "Strict" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 240, MaxWidth = 360 };
+        var cmBox = new ComboBox { ItemsSource = new[] { "Inherit global setting", "Off", "Hybrid", "Strict" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 170, MaxWidth = 360 };
         var instrIn = new TextBox { AcceptsReturn = true, Height = 120, TextWrapping = TextWrapping.Wrap, FontFamily = Mono, Watermark = "Project instructions injected alongside KEYLESS.md / CLAUDE.md…" };
         string editingId = null;
         Button delBtn = null;
@@ -2577,7 +2594,8 @@ public static class Panels
                 DockPanel.SetDock(acts, Dock.Right);
                 d.Children.Add(acts);
                 var info = new StackPanel { Spacing = 2 };
-                info.Children.Add(Row(Icon(Ic.Folder, 14, Accent), Raw(Js.Str(p["name"]), 13, Text, FontWeight.SemiBold), Js.Str(p["codeMode"]).Length > 0 ? Pill(Js.Str(p["codeMode"]), Accent, AccentBg) : null));
+                var pName = Raw(Js.Str(p["name"]), 13, Text, FontWeight.SemiBold);
+                info.Children.Add(FlexRow(pName, Icon(Ic.Folder, 14, Accent), pName, Js.Str(p["codeMode"]).Length > 0 ? Pill(Js.Str(p["codeMode"]), Accent, AccentBg) : null));
                 info.Children.Add(Raw(Js.Str(p["root"]), 11.5, Text3));
                 d.Children.Add(info);
                 listHost.Children.Add(Card(d, Surface, on ? AccentLine : Edge, 10));
@@ -2615,6 +2633,29 @@ public static class Panels
         Grid.SetColumn(projBlock, 2);
         insGrid.Children.Add(globalBlock);
         insGrid.Children.Add(projBlock);
+        bool? insTwoCol = true;
+        insGrid.SizeChanged += (_, e) =>
+        {
+            var w = e.NewSize.Width;
+            if (w <= 0) return;
+            var two = w >= 500;
+            if (insTwoCol == two) return;
+            insTwoCol = two;
+            if (two)
+            {
+                insGrid.ColumnDefinitions = new ColumnDefinitions("*,12,*");
+                insGrid.RowDefinitions = new RowDefinitions("Auto");
+                Grid.SetColumn(globalBlock, 0); Grid.SetRow(globalBlock, 0);
+                Grid.SetColumn(projBlock, 2); Grid.SetRow(projBlock, 0);
+            }
+            else
+            {
+                insGrid.ColumnDefinitions = new ColumnDefinitions("*");
+                insGrid.RowDefinitions = new RowDefinitions("Auto,12,Auto");
+                Grid.SetColumn(globalBlock, 0); Grid.SetRow(globalBlock, 0);
+                Grid.SetColumn(projBlock, 0); Grid.SetRow(projBlock, 2);
+            }
+        };
         body.Children.Add(insGrid);
 
         var loaded = false;
@@ -2707,8 +2748,19 @@ public static class Panels
                 DockPanel.SetDock(revoke, Dock.Right); d.Children.Add(revoke);
                 var info = new StackPanel { Spacing = 2 };
                 var pre = T(Js.Str(Js.Get(k, "prefix")) + "…", 11.5, Text3); pre.FontFamily = Mono;
-                info.Children.Add(Row(Raw(name, 13, Text, FontWeight.SemiBold), Pill(Js.Str(Js.Get(k, "scope")) == "read" ? "read only" : "full access", Js.Str(Js.Get(k, "scope")) == "read" ? Text2 : Amber),
-                    Pill(Js.Truthy(Js.Get(k, "internet")) ? "internet + this PC" : "this PC only", Text3), pre));
+                var keyMeta = new WrapPanel { Orientation = Orientation.Horizontal };
+                foreach (Control part in new Control[]
+                {
+                    Raw(name, 13, Text, FontWeight.SemiBold),
+                    Pill(Js.Str(Js.Get(k, "scope")) == "read" ? "read only" : "full access", Js.Str(Js.Get(k, "scope")) == "read" ? Text2 : Amber),
+                    Pill(Js.Truthy(Js.Get(k, "internet")) ? "internet + this PC" : "this PC only", Text3),
+                    pre,
+                })
+                {
+                    part.Margin = new Thickness(0, 0, 6, 4);
+                    keyMeta.Children.Add(part);
+                }
+                info.Children.Add(keyMeta);
                 info.Children.Add(T(Loc.F("created {0} · last used {1}", Fmt((long)Js.NumOr(Js.Get(k, "created"), 0)), Fmt((long)Js.NumOr(Js.Get(k, "lastUsed"), 0))), 11, Text3));
                 d.Children.Add(info);
                 keysList.Children.Add(Card(d, Surface, Edge, 10));
@@ -2718,7 +2770,7 @@ public static class Panels
         void OpenPanel(PanelSpec p) => host.OpenPanel(p);
 
         var name = Input("", "Name: what uses this key (e.g. “CI”, “my bot”)");
-        var scope = new ComboBox { ItemsSource = new[] { "Full access: messages, tools, commands", "Read only: status, chat, events, files" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 260, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var scope = new ComboBox { ItemsSource = new[] { "Full access: messages, tools, commands", "Read only: status, chat, events, files" }.Select(Loc.T).ToArray(), SelectedIndex = 0, MinWidth = 170, HorizontalAlignment = HorizontalAlignment.Stretch };
         var internet = new CheckBox { Content = "Also over the internet (through the tunnel)", IsChecked = false };
         var create = Btn("Create key", () => SafeAsync(async () =>
         {

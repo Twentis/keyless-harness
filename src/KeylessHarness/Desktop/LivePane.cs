@@ -1087,7 +1087,7 @@ public sealed class LivePane
         _planBar = new Border { Background = Green, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, Width = 0 };
         _planTrack = new Grid { Height = 4, Children = { new Border { Background = Surface2, CornerRadius = new CornerRadius(2) }, _planBar } };
         _planTrack.SizeChanged += (_, _) => RenderPlanBar();
-        var th = T("THOUGHTS", 10.5, Text3, FontWeight.SemiBold); th.FontFamily = Mono; th.Margin = new Thickness(0, 14, 0, 2);
+        var th = T("Thoughts", 11, Text3, FontWeight.SemiBold); th.FontFamily = Mono; th.Margin = new Thickness(0, 14, 0, 2);
         var sp = new StackPanel { Spacing = 8, Margin = new Thickness(14, 12) };
         sp.Children.Add(_planTitle); sp.Children.Add(_planTrack); sp.Children.Add(_planList); sp.Children.Add(th); sp.Children.Add(_thoughts);
         _planScroll = new ScrollViewer { Content = sp };
@@ -1105,7 +1105,7 @@ public sealed class LivePane
     {
         _planList.Children.Clear();
         var total = _plan?.Count ?? 0;
-        _planTitle.Text = total == 0 ? Loc.T("No plan yet") : Loc.F("PLAN · {0} of {1} done", Math.Min(_planDone, total), total);
+        _planTitle.Text = total == 0 ? Loc.T("No plan yet") : Loc.F("Plan · {0} of {1} done", Math.Min(_planDone, total), total);
         _planTrack.IsVisible = total > 0;
         RenderPlanBar();
         for (int i = 0; i < total; i++)
@@ -1128,7 +1128,7 @@ public sealed class LivePane
             var c = new StackPanel { Spacing = 2 };
             var meta = T(Time(ev) + (Js.Str(ev["tool"]).Length > 0 ? " · " + Loc.F("before {0}", Js.Str(ev["tool"])) : ""), 10.5, Text3); meta.FontFamily = Mono;
             c.Children.Add(meta);
-            var t = T(text, 12, Text2, wrap: true); t.FontStyle = FontStyle.Italic;
+            var t = T(text, 12, Text2, wrap: true);
             c.Children.Add(t);
             _thoughts.Children.Add(new Border { BorderBrush = Edge2, BorderThickness = new Thickness(2, 0, 0, 0), Padding = new Thickness(10, 2, 0, 2), Child = c });
             while (_thoughts.Children.Count > 60) _thoughts.Children.RemoveAt(0);
@@ -1152,7 +1152,7 @@ public sealed class LivePane
     ScrollViewer _teamScroll;
     string _teamKey = "";
 
-    static TextBlock Head(string t) { var h = T(t, 10.5, Text3, FontWeight.SemiBold); h.FontFamily = Mono; h.Margin = new Thickness(0, 12, 0, 2); return h; }
+    static TextBlock Head(string t) { var h = T(t, 11, Text3, FontWeight.SemiBold); h.FontFamily = Mono; h.Margin = new Thickness(0, 12, 0, 2); return h; }
 
     Control BuildTeam()
     {
@@ -1161,9 +1161,9 @@ public sealed class LivePane
                      "Your messages go to the lead; @name writes to one agent, @all to everyone.", 11.5, Text3, wrap: true);
         var sp = new StackPanel { Spacing = 6, Margin = new Thickness(14, 12) };
         sp.Children.Add(_teamTitle); sp.Children.Add(hint); sp.Children.Add(_teamAgents);
-        sp.Children.Add(Head("BOARD")); sp.Children.Add(_teamBoard);
-        sp.Children.Add(Head("CLAIMED FILES")); sp.Children.Add(_teamClaims);
-        sp.Children.Add(Head("AGENTS TALKING")); sp.Children.Add(_teamChat);
+        sp.Children.Add(Head("Board")); sp.Children.Add(_teamBoard);
+        sp.Children.Add(Head("Claimed files")); sp.Children.Add(_teamClaims);
+        sp.Children.Add(Head("Agents talking")); sp.Children.Add(_teamChat);
         _teamScroll = new ScrollViewer { Content = sp };
         return _teamScroll;
     }
@@ -1176,7 +1176,7 @@ public sealed class LivePane
         if (key == _teamKey) return;
         _teamKey = key;
         var agents = team["agents"] as JsonArray ?? new JsonArray();
-        _teamTitle.Text = agents.Count > 1 ? Loc.F("TEAM · {0} agents · lead: {1}", agents.Count, Js.Str(team["lead"])) : Loc.T("One agent — no team yet");
+        _teamTitle.Text = agents.Count > 1 ? Loc.F("Team · {0} agents · lead: {1}", agents.Count, Js.Str(team["lead"])) : Loc.T("One agent — no team yet");
 
         _teamAgents.Children.Clear();
         foreach (var a in agents)
