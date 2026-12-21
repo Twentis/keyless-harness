@@ -37,7 +37,7 @@ public partial class App
         if (cc != null && cc.Title == "New chat" && text != STOP)
         {
             var t = !string.IsNullOrEmpty(text) ? text : Js.Str(Js.Path(files, 0, "name"), "New chat");
-            cc.Title = Js.Slice(Regex.Replace(t.Length > 0 ? t : "New chat", @"\s+", " "), 0, 40); ScheduleState();
+            var label = AgentChatTitle(t.Length > 0 ? t : "New chat", 40); cc.Title = label.Length > 0 ? label : "New chat"; ScheduleState();
         }
         var targets = text == STOP ? agents.ToList() : RouteUserMessage(text);
         if (text != STOP)
@@ -130,6 +130,13 @@ public partial class App
     JsonObject MsgJson(InMsg m)
     {
         var o = new JsonObject { ["time"] = m.At, ["from"] = m.From != null ? "agent:" + m.From : "user", ["text"] = m.Text ?? "" };
+        if (m.From == null)
+        {
+            var to = UserMessageTo(m.Text ?? "");
+            o["to"] = to;
+            o["for_you"] = MessageFor(Cur, to);
+        }
+        else o["agent"] = m.From;
         if (m.Quote != null) o["quote"] = m.Quote; // P-4: the fragment of the chat the user is replying to
         if (m.Files is { Count: > 0 })
             o["files"] = Js.Arr(m.Files.Select(f => (JsonNode)new JsonObject { ["path"] = Js.Str(Js.Get(f, "path")), ["size"] = FmtSize(Js.NumOr(Js.Get(f, "size"), 0)) }));

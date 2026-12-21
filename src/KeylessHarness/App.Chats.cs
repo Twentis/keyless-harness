@@ -31,6 +31,35 @@ public partial class App
     Chat MkChat(string title = "New chat", string projectId = null) => new() { Id = Js.ShortId(), Title = title, ProjectId = projectId ?? activeProjectId, Created = Js.Now(), Updated = Js.Now() };
     public Chat ChatCur() => chats.FirstOrDefault(x => x.Id == curChat);
 
+    static readonly Regex ChatLeadingMentionRe = new(@"^\s*(?:@[A-Za-z0-9_-]{1,24}(?::[A-Za-z0-9._-]{1,48})?\b[\s,;:\-\u2013\u2014]*\s*)+", RegexOptions.Compiled);
+
+    static string SliceTitleSafe(string s, int max)
+    {
+        if (string.IsNullOrEmpty(s) || s.Length <= max) return s ?? "";
+        var cut = s[..max];
+        if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1];
+        return cut;
+    }
+
+    /// <summary>B31: a chat title as a label for an agent: no leading @mention, one line, cut at a word boundary with an ellipsis.</summary>
+    public static string AgentChatTitle(string raw, int max = 60)
+    {
+        var s = Regex.Replace(raw ?? "", @"\s+", " ").Trim();
+        if (s.Length == 0) return "";
+        s = ChatLeadingMentionRe.Replace(s, "").Trim();
+        if (s.Length == 0) return "New chat";
+        if (max <= 0) return s;
+        if (s.Length <= max) return s;
+        var room = max - 1;
+        if (room <= 0) return "\u2026";
+        var cut = s[..room];
+        if (char.IsHighSurrogate(cut[^1])) cut = cut[..^1];
+        var sp = cut.LastIndexOf(' ');
+        if (sp > 0) cut = cut[..sp];
+        cut = cut.TrimEnd(' ', ',', ';', ':', '-', '\u2013', '\u2014');
+        return cut.Length > 0 ? cut + "\u2026" : "\u2026";
+    }
+
     void LoadChats()
     {
         var stripped = false;
@@ -147,11 +176,15 @@ public partial class App
             var type = Js.Str(e["type"]);
             var text = Js.Str(e["text"]);
             if ((type != "user" && type != "agent") || text.Length == 0) continue;
+            var rawText = text;
             if (type == "user" && Js.Str(e["quote"]) is { Length: > 0 } quote) text = QuotedContext(quote) + "\n\n" + text; // P-4
             var content = Js.Slice(RedactContext(text), 0, Math.Min(3000, remaining));
             if (content.Length == 0) continue;
             remaining -= content.Length;
-            selected.Insert(0, new JsonObject { ["role"] = type == "user" ? "user" : "assistant", ["content"] = content });
+            var row = new JsonObject { ["role"] = type == "user" ? "user" : "assistant", ["content"] = content };
+            if (type == "user") row["to"] = UserMessageTo(rawText);
+            else if (Js.StrOrNull(e["agent"]) is { Length: > 0 } author) row["agent"] = author;
+            selected.Insert(0, row);
         }
         return selected;
     }
@@ -163,7 +196,7 @@ public partial class App
         var ch = ChatById(cid);
         var o = new JsonObject
         {
-            ["chat"] = Js.Slice(ch?.Title ?? "", 0, 60),
+            ["chat_title"] = AgentChatTitle(ch?.Title, 60),
             ["project"] = ActiveProject?.Name ?? "No Project",
             ["root"] = ROOT,
         };
@@ -173,10 +206,23 @@ public partial class App
             o["memory"] = Js.StrArr(entries.Split('\n').Where(l => l.Trim().Length > 0));
         }
         else o["memory"] = "disabled";
-        o["recent_messages"] = Js.Arr(RecentChatMessagesFor(cid).Select(m => (JsonNode)new JsonObject
+        var me = Cur;
+        o["recent_messages"] = Js.Arr(RecentChatMessagesFor(cid).Select(m =>
         {
-            ["from"] = Js.Str(m["role"]) == "user" ? "user" : "agent",
-            ["text"] = Js.Str(m["content"]),
+            var isUser = Js.Str(m["role"]) == "user";
+            var entry = new JsonObject
+            {
+                ["from"] = isUser ? "user" : "agent",
+                ["text"] = Js.Str(m["content"]),
+            };
+            if (isUser)
+            {
+                var to = Js.StrOrNull(m["to"]) ?? UserMessageTo(Js.Str(m["content"]));
+                entry["to"] = to;
+                entry["for_you"] = MessageFor(me, to);
+            }
+            else entry["agent"] = Js.StrOrNull(m["agent"]) ?? (TeamMode ? "agent" : me.Name);
+            return (JsonNode)entry;
         }));
         return Js.Stringify(o, true);
     }
@@ -184,11 +230,11 @@ public partial class App
     public void NewChat(string title)
     {
         foreach (var ag in agents) ag.Session.Briefed = false;
-        var t = Js.Slice((title ?? "").Trim(), 0, 60);
+        var t = SliceTitleSafe((title ?? "").Trim(), 60);
         var ch = MkChat(t.Length > 0 ? t : "New chat");
         chats.Insert(0, ch); OpenChat(ch);
         Emit("divider", new JsonObject { ["text"] = "New chat: agent context cleared" });
-        QueueNotice(Js.Stringify(new JsonObject { ["event"] = "new_chat", ["chat"] = ch.Title }));
+        QueueNotice(Js.Stringify(new JsonObject { ["event"] = "new_chat", ["chat_title"] = AgentChatTitle(ch.Title, 60) }));
     }
 
     public void SwitchChat(string id)
@@ -220,14 +266,14 @@ public partial class App
     public void ResetContext(bool compact)
     {
         session.Briefed = false;
-        QueueNotice(Js.Stringify(new JsonObject { ["event"] = compact ? "compact_requested" : "context_reset", ["chat"] = ChatCur()?.Title }));
+        QueueNotice(Js.Stringify(new JsonObject { ["event"] = compact ? "compact_requested" : "context_reset", ["chat_title"] = AgentChatTitle(ChatCur()?.Title, 60) }));
         Emit("divider", new JsonObject { ["text"] = compact ? "Compacting context: the agent is saving what matters to memory" : "Agent context cleared" });
     }
 
     public bool RenameChat(string id, string title)
     {
         var ch = chats.FirstOrDefault(x => x.Id == id);
-        var t = Js.Slice(Regex.Replace(title ?? "", @"\s+", " ").Trim(), 0, 60);
+        var t = SliceTitleSafe(Regex.Replace(title ?? "", @"\s+", " ").Trim(), 60);
         if (ch == null || t.Length == 0) return false;
         ch.Title = t;
         ScheduleState(); SaveChatsSoon();

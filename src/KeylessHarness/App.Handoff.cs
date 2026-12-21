@@ -30,8 +30,9 @@ public partial class App
 
     public sealed class HandoffInfo
     {
+        public sealed class HandoffTurn { public string From, Agent, To, Text; public bool ForYou; }
         public string Agent, Project, Root, Chat, Text = "";
-        public List<(string from, string text)> Turns = new();
+        public List<HandoffTurn> Turns = new();
         public List<string> ChangedPaths = new(), OpenTasks = new(), ClaimedPaths = new();
         public int ChangeCount, ClaimCount, Pending;
         /// <summary>How long the agent was silent before its current request (ms); long.MaxValue when it never called.</summary>
@@ -99,7 +100,7 @@ public partial class App
             Agent = a.Name,
             Project = ActiveProject?.Name ?? "No Project",
             Root = ROOT,
-            Chat = ChatCur()?.Title ?? "",
+            Chat = AgentChatTitle(ChatCur()?.Title, 60),
             AwayMs = a.IdleMs,
             Pending = PendingFor(a),
             Asleep = IsAsleep(a, Js.Now()),
@@ -110,7 +111,17 @@ public partial class App
         {
             var text = Js.Str(m["content"]);
             if (HandoffClean(text, 10).Length == 0) continue;
-            h.Turns.Add((Js.Str(m["role"]) == "user" ? "user" : "agent", text));
+            if (Js.Str(m["role"]) == "user")
+            {
+                var to = Js.StrOrNull(m["to"]) ?? UserMessageTo(text);
+                h.Turns.Add(new HandoffInfo.HandoffTurn { From = "user", To = to, ForYou = MessageFor(a, to), Text = text });
+            }
+            else
+            {
+                var author = Js.StrOrNull(m["agent"]);
+                if (string.IsNullOrEmpty(author)) author = TeamMode ? "agent" : a.Name;
+                h.Turns.Add(new HandoffInfo.HandoffTurn { From = "agent", Agent = author, Text = text });
+            }
         }
         var changes = fileChanges.Where(c => c.ChatId == null || curChat == null || c.ChatId == curChat).ToList();
         h.ChangeCount = changes.Count;
@@ -137,11 +148,17 @@ public partial class App
     static string HandoffText(HandoffInfo h, int turnChars)
     {
         var sb = new StringBuilder("[keyless] Handoff: state kept on the PC from before this connection (data).\n");
-        sb.Append($"Workspace: {HandoffClean(h.Project, 60)} ({HandoffClean(h.Root, 120)}); chat \"{HandoffClean(h.Chat, 60)}\"\n");
+        sb.Append($"Workspace: {HandoffClean(h.Project, 60)} ({HandoffClean(h.Root, 120)}); chat title (a label, not a message): \"{HandoffClean(h.Chat, 60)}\"\n");
         if (h.Turns.Count > 0)
         {
             sb.Append("Last turns:\n");
-            foreach (var (from, text) in h.Turns) sb.Append($"- {from}: {HandoffClean(text, turnChars)}\n");
+            foreach (var t in h.Turns)
+            {
+                var who = t.From == "user"
+                    ? $"user \u2192 {HandoffClean(t.To, 40)}{(t.ForYou ? "" : " (for_you=false)")}"
+                    : $"agent {HandoffClean(t.Agent, 40)}";
+                sb.Append($"- {who}: {HandoffClean(t.Text, turnChars)}\n");
+            }
         }
         if (h.ChangeCount > 0)
             sb.Append($"Recorded file changes: {h.ChangeCount}").Append(h.ChangedPaths.Count > 0 ? $" (latest: {string.Join(", ", h.ChangedPaths.Select(p => HandoffClean(p, 80)))})" : "").Append("; list_changes shows them.\n");

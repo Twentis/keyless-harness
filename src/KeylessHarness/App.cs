@@ -253,6 +253,8 @@ public partial class App
         public bool Active, Lost, Briefed; public long EndingUntil, StartedAt; public int Disconnects, Nudges;
         /// <summary>The team changed since the last brief: the next result carries the team section only (not the whole prompt).</summary>
         public bool TeamNews;
+        /// <summary>B32: a one-time role note for the next tool result (the old stand-in learns the lead role moved back).</summary>
+        public string LeadNote;
         public long BriefedAt, RemindedAt;
     }
     public sealed class Unanswered

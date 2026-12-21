@@ -382,6 +382,34 @@ public partial class App
         return hit.Count > 0 ? hit : new List<AgentSlot> { ResolveGroupTarget(Lead) };
     }
 
+    /// <summary>B32: the addressee of a user message as a label: "lead", "all", or the @mentioned agent name(s).</summary>
+    public string UserMessageTo(string text)
+    {
+        if (!TeamMode) return "you";
+        var names = MentionRe.Matches(text ?? "").Select(m => m.Groups[1].Value.ToLowerInvariant()).ToList();
+        if (names.Any(n => n is "all" or "everyone" or "team")) return "all";
+        var hit = new List<string>();
+        foreach (var n in names)
+        {
+            if (agents.Any(a => a.Name == n) || agents.Count(a => a.ModelTag == n) == 1) hit.Add(n);
+        }
+        return hit.Count > 0 ? string.Join(", ", hit.Distinct()) : "lead";
+    }
+
+    /// <summary>B32: whether a user message addressed to "to" is for this agent (the lead role included).</summary>
+    public bool MessageFor(AgentSlot a, string to)
+    {
+        if (a == null) return false;
+        if (!TeamMode) return true;
+        if (to == "all") return true;
+        var owner = a.ParentAgent != null ? agents.FirstOrDefault(x => x.Name == a.ParentAgent) ?? a : a;
+        if (to == "lead") return owner == Lead;
+        return to.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Any(n => string.Equals(n, a.Name, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(n, owner.Name, StringComparison.OrdinalIgnoreCase)
+                || (a.ModelTag != null && string.Equals(n, a.ModelTag, StringComparison.OrdinalIgnoreCase)));
+    }
+
     // ─────────────────────────── Board, file claims, team chat ───────────────────────────
     public sealed class TeamTask { public int Id; public string Title, Assignee, Status = "todo", Note, By; public long Updated; }
     public sealed class Claim { public string Agent; public long Until; public bool Auto; }
@@ -484,7 +512,7 @@ public partial class App
         return $"TEAM MODE. Several agents work in this chat and on this project at the same time. You are agent \"{me.Name}\"{(me.Role != null ? $", role: {me.Role}" : "")}.\n" +
             (lead
                 ? (me != FirstAgent ? $"You STAND IN as the lead while \"{FirstAgent.Name}\" is offline; it takes the role back as soon as it is online again. " : "") + "You are the LEAD. The user's messages without an @mention come to you. Split the work into tasks on the shared board (team_board add, with an assignee), hand them to your teammates with team_message, answer their questions, check their results and send the user the final answer via send_message. Do small things yourself; give independent parts to teammates so you work in parallel.\n"
-                : $"You are a TEAMMATE. Tasks come from the lead (\"{Lead.Name}\") or from the user when they write @{me.Name}. Report progress, questions and results to the lead with team_message. Use send_message only when the user addressed you directly.\n") +
+                : $"You are a TEAMMATE. Tasks come from the lead (\"{Lead.Name}\") or from the user when they write @{me.Name}. Messages with for_you=false are context only: do not answer the user through send_message; talk to the lead (or to a teammate) through team_message. Report progress, questions and results to the lead with team_message. Use send_message only when the user addressed you directly (for_you=true).\n") +
             $"Your teammates:\n{mates}\n" +
             "How you work together:\n" +
             "1. Before you change files, claim them with claim_files (a folder claims everything inside). Files claimed by another agent cannot be changed: ask the owner with team_message. Files you write are claimed for you for 10 minutes. Release them when you are done.\n" +
@@ -541,6 +569,10 @@ public partial class App
         var prev = agents.FirstOrDefault(a => a.Name == _leadSeen);
         _leadSeen = lead.Name;
         var moved = 0;
+        if (prev != null && prev != lead && prev.State != "offline")
+            prev.Session.LeadNote = lead == FirstAgent
+                ? $"You are no longer the acting lead: \"{FirstAgent.Name}\" is back and leads the team again. Follow the lead's tasks; do not act as the lead."
+                : $"You are no longer the acting lead: \"{lead.Name}\" now leads the team. Follow the lead's tasks; do not act as the lead.";
         if (prev != null && prev != lead && prev.State == "offline")
         {
             foreach (var slot in agents.Where(a => a == prev || a.ParentAgent == prev.Name).ToList())
