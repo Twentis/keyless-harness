@@ -109,12 +109,21 @@ public class UpdateTests
         Assert.Equal("available", Js.Str(newer["state"]));
         Assert.True(Js.Truthy(newer["hasUpdate"]));
         Assert.Equal("0.5.0", Js.Str(newer["latest"]));
+        Assert.Equal("https://github.com/Twentis/keyless-harness/releases/tag/v0.5.0", Js.Str(newer["releaseUrl"]));
         Assert.Contains("Auto updater", Js.Str(newer["notes"]));
 
         tag = "v0.4.1";
         var same = await app.CheckForUpdatesAsync(manual: true);
         Assert.Equal("up_to_date", Js.Str(same["state"]));
         Assert.False(Js.Truthy(same["hasUpdate"]));
+        Assert.Equal(App.RELEASES_URL, Js.Str(same["releaseUrl"]));
+
+        // B33: when GitHub's Latest tag is older than current (e.g. v0.5.0 vs 0.6.1), Releases link must stay on /releases
+        tag = "v0.3.0";
+        var older = await app.CheckForUpdatesAsync(manual: true);
+        Assert.Equal("up_to_date", Js.Str(older["state"]));
+        Assert.False(Js.Truthy(older["hasUpdate"]));
+        Assert.Equal(App.RELEASES_URL, Js.Str(older["releaseUrl"]));
     }
 
     [Fact]

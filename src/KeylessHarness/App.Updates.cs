@@ -13,6 +13,7 @@ public partial class App
 {
     // ─────────────────────────── In-app updates (GitHub Releases + SHA-256) ───────────────────────────
     public const string UPDATE_REPO = "Twentis/keyless-harness";
+    public const string RELEASES_URL = "https://github.com/" + UPDATE_REPO + "/releases";
     public string UpdateApiUrl = "https://api.github.com/repos/" + UPDATE_REPO + "/releases/latest";
     internal string UpdateCurrentVersionOverride;
     internal HttpClient UpdateHttpOverride;
@@ -23,7 +24,7 @@ public partial class App
         public string State = "idle"; // idle | checking | available | up_to_date | downloading | installing | downloaded | error
         public string Latest = "";
         public bool HasUpdate;
-        public string ReleaseUrl = "https://github.com/" + UPDATE_REPO + "/releases";
+        public string ReleaseUrl = RELEASES_URL;
         public string Notes = "";
         public string AssetName = "";
         public string AssetUrl = "";
@@ -192,7 +193,7 @@ public partial class App
 
                 updateStatus.Latest = latest;
                 updateStatus.HasUpdate = hasUpdate;
-                updateStatus.ReleaseUrl = Js.Str(json["html_url"], "https://github.com/" + UPDATE_REPO + "/releases");
+                updateStatus.ReleaseUrl = hasUpdate ? Js.Str(json["html_url"], RELEASES_URL) : RELEASES_URL;
                 updateStatus.Notes = Js.Slice(Js.Str(json["body"]).Trim(), 0, 4000);
                 updateStatus.AssetName = pick.name;
                 updateStatus.AssetUrl = pick.url;
