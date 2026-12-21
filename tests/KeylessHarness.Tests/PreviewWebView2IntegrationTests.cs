@@ -1,3 +1,4 @@
+#if KEYLESS_WEBVIEW2
 using System;
 using System.IO;
 using System.Net;
@@ -160,3 +161,4 @@ public class PreviewWebView2IntegrationTests
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern IntPtr DispatchMessageW(ref MSG msg);
 }
+#endif
