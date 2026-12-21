@@ -2593,12 +2593,43 @@ select option{background:var(--panel);color:var(--text)}
       const sl = token.lastIndexOf('/');
       const dir = sl >= 0 ? token.slice(0, sl) || '.' : '.';
       const q = (sl >= 0 ? token.slice(sl + 1) : token).toLowerCase();
+      const prefix = sl >= 0 ? token.slice(0, sl + 1) : '';
+      // P-54: agents (team/MCP and API/hosted) first; repository files below them.
+      const agentItems = [];
+      if (sl < 0) {
+        const seen = new Set();
+        const addAgent = (a, hosted) => {
+          const name = String(a && a.name || '').trim();
+          if (!name || seen.has(name.toLowerCase())) return;
+          const role = a.role ? String(a.role) : '';
+          const model = a.model ? String(a.model) : '';
+          const hay = (name + ' ' + role + ' ' + model).toLowerCase();
+          if (q && !hay.includes(q)) return;
+          seen.add(name.toLowerCase());
+          const isHosted = hosted || !!a.hosted;
+          const kind = a.lead ? 'lead' : a.joined ? 'MCP' : isHosted ? 'API' : a.parent ? 'model' : 'team';
+          const desc = role || (model || a.state || (isHosted ? 'API agent' : 'agent'));
+          agentItems.push({
+            icon: isHosted ? 'cpu' : 'layers',
+            label: '@' + name,
+            desc,
+            kind,
+            insert: '@' + name,
+          });
+        };
+        for (const a of ((state.team && state.team.agents) || [])) addAgent(a, false);
+        for (const h of (state.hostedAgents || [])) addAgent(h, true);
+        if ((state.team && state.team.on) && ['all', 'team', 'everyone'].some((w) => !q || w.includes(q))) {
+          agentItems.unshift({ icon: 'layers', label: '@all', desc: 'Message the whole team', kind: 'team', insert: '@all' });
+        }
+        agentItems.splice(10);
+      }
       clearTimeout(acTimer);
+      if (agentItems.length) { acItems = agentItems.slice(); acIdx = 0; renderAc(); }
       acTimer = setTimeout(async () => {
         const ents = await listCachedFiles(dir);
-        if (!acSpan || input.selectionStart !== caret) return;
-        const prefix = sl >= 0 ? token.slice(0, sl + 1) : '';
-        acItems = ents.filter((e) => !q || e.name.toLowerCase().includes(q)).slice(0, 12).map((e) => ({
+        if (!acSpan || input.selectionStart !== caret || acSpan.start !== start) return;
+        const fileItems = ents.filter((e) => !q || e.name.toLowerCase().includes(q)).slice(0, Math.max(0, 12 - agentItems.length)).map((e) => ({
           icon: e.dir ? 'folder' : 'filecode',
           label: prefix + e.name + (e.dir ? '/' : ''),
           desc: e.dir ? 'folder' : fmtSize(e.size),
@@ -2606,7 +2637,10 @@ select option{background:var(--panel);color:var(--text)}
           insert: '@' + prefix + e.name + (e.dir ? '/' : ''),
           keepOpen: !!e.dir,
         }));
-        acIdx = 0; renderAc();
+        if (!agentItems.length) acIdx = 0;
+        acItems = agentItems.concat(fileItems).slice(0, 12);
+        if (acIdx >= acItems.length) acIdx = Math.max(0, acItems.length - 1);
+        renderAc();
       }, 60);
       return;
     }
