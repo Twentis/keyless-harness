@@ -2,7 +2,7 @@
 
 All notable changes to Keyless Harness are documented in this file.
 
-## [Unreleased]
+## [0.6.3] - 2026-12-22
 
 ### Added
 - **Agents first in `@` autocomplete (P-54, Web UI):** typing `@` lists team, MCP, model-slot and API/hosted agents (plus `@all` in team mode) above repository files; keyboard navigation unchanged.
