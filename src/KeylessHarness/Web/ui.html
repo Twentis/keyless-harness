@@ -355,7 +355,7 @@ details.step>summary{cursor:pointer}details.step>summary::-webkit-details-marker
 .approval{border:1px solid var(--line2);background:var(--panel2);border-radius:12px;padding:12px 14px;margin:0 0 10px}
 .approval h4{margin:0 0 6px;font-weight:500;color:var(--accent)}
 .approval pre{margin:0 0 10px;background:var(--term);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:12.5px var(--mono);white-space:pre-wrap;max-height:200px;overflow:auto}
-.banner{max-width:780px;width:calc(100% - 48px);margin:8px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px}
+.banner{max-width:732px;width:calc(100% - 48px);margin:8px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px}
 .banner.warn{background:var(--panel2);border:1px solid var(--warn);color:var(--text)}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .btn{border:1px solid var(--line2);background:var(--panel2);border-radius:8px;padding:6px 12px;font-size:13px;color:var(--text);display:inline-flex;align-items:center;gap:6px}
@@ -579,6 +579,14 @@ select option{background:var(--panel);color:var(--text)}
   #pv{position:fixed;inset:0;width:auto!important;max-width:none;min-width:0;z-index:40}
   #pvDrag{display:none}
 }
+  .qcard { background: var(--accent-bg); border: 1px solid var(--accent-line); border-radius: 12px; padding: 12px 14px; margin: 0 auto 8px; max-width: 732px; width: calc(100% - 48px); display: flex; flex-direction: column; gap: 8px; }
+  .qcard .qopts { display: flex; flex-wrap: wrap; gap: 6px; }
+  .qcard .qopt { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+  .qcard .qopt.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .qcard .qother { width: 100%; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
+  .qcard .qact { display: flex; gap: 8px; }
+  .job-pre { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
+  .job-pre .err { color: var(--red, #e5534b); }
 @media (max-width:600px){
   .att{flex-wrap:wrap}.wrow{grid-template-columns:1fr auto}.wrow span{grid-column:1/-1}.pal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   #skillMenu{left:12px;right:12px;max-width:none}
@@ -592,14 +600,6 @@ select option{background:var(--panel);color:var(--text)}
   .chatsearch{flex-basis:120px}
   .banner,.qcard{width:calc(100% - 24px)}
 }
-  .qcard { background: var(--accent-bg); border: 1px solid var(--accent-line); border-radius: 12px; padding: 12px 14px; margin: 0 auto 8px; max-width: 780px; width: calc(100% - 48px); display: flex; flex-direction: column; gap: 8px; }
-  .qcard .qopts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .qcard .qopt { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
-  .qcard .qopt.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
-  .qcard .qother { width: 100%; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
-  .qcard .qact { display: flex; gap: 8px; }
-  .job-pre { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
-  .job-pre .err { color: var(--red, #e5534b); }
 </style>
 <style id="customThemeCss"></style>
 </head>
@@ -1776,7 +1776,7 @@ select option{background:var(--panel);color:var(--text)}
       const sel = feedSelection();
       if (!sel) { quoteBtn.hidden = true; return; }
       quoteBtn.hidden = false;
-      const sc = curScale || 1; const top = (sel.rect.top > 44 ? sel.rect.top - 36 : sel.rect.bottom + 8) / sc;
+      const sc = curScale || 1; const top = sel.rect.top > 44 * sc ? sel.rect.top / sc - 36 : (sel.rect.bottom + 8) / sc;
       quoteBtn.style.top = Math.round(top) + 'px';
       quoteBtn.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 90, sel.rect.left + sel.rect.width / 2 - 36)) / sc) + 'px';
     }, 150);
@@ -2629,7 +2629,7 @@ select option{background:var(--panel);color:var(--text)}
           seen.add(name.toLowerCase());
           const isHosted = hosted || !!a.hosted;
           const kind = a.lead ? 'lead' : a.joined ? 'MCP' : isHosted ? 'API' : a.parent ? 'model' : 'team';
-          const desc = role || (model || a.state || (isHosted ? 'API agent' : 'agent'));
+          const desc = role || (model || (a.state ? tr(a.state) : '') || (isHosted ? tr('API agent') : tr('agent')));
           agentItems.push({
             icon: isHosted ? 'cpu' : 'layers',
             label: '@' + name,

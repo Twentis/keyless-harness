@@ -40,6 +40,7 @@
   "A new fact for the agent to remember…": "Новый факт, который агент должен запомнить…",
   "A phone or laptop on the same Wi-Fi opens this web UI with a one-time code from this PC": "Телефон или ноутбук в той же сети Wi-Fi открывает этот веб-интерфейс по одноразовому коду с этого ПК",
   "API": "API",
+  "API agent": "API-агент",
   "Access": "Доступ",
   "Access over the local network (Wi-Fi)": "Доступ по локальной сети (Wi-Fi)",
   "Access to the whole disk": "Доступ ко всему диску",
