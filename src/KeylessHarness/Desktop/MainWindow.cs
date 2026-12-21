@@ -112,6 +112,8 @@ public sealed class MainWindow : Window, IPanelHost
 
     // P-16: the user's own messages as checkpoints of the chat: a pill in the top bar (position, Prev / Next, a list) and Alt+Up / Alt+Down
     readonly CheckpointList<Control> _checkpoints = new();
+    const double CheckpointColumnWidth = 44; // 40px checkpoint rail plus its 4px left margin
+    const double TopBarLeftReservation = 240; // title and show-sidebar area before the right cluster
     readonly Border _cpNav;
     readonly Canvas _cpRail; // P-52: one mark per user message, at its place in the chat
     readonly TextBlock _cpLabel;
@@ -319,6 +321,7 @@ public sealed class MainWindow : Window, IPanelHost
 
         _search = Input("", "Search in this chat");
         _search.Width = 220;
+        _search.MaxWidth = 220;
         _search.TextChanged += (_, _) => Safe(ApplySearch);
         _searchCount = T("", 11.5, Text3);
         _searchBox = new Border { IsVisible = false, Child = Row(_search, _searchCount, IconBtn(Ic.X, "Close search", () => SetSearch(false), 14)) };
@@ -349,7 +352,7 @@ public sealed class MainWindow : Window, IPanelHost
         _cpNav = new Border
         {
             Name = "CheckpointColumn",
-            IsVisible = false, Background = Brushes.Transparent, Width = 40,
+            IsVisible = false, Background = Brushes.Transparent, Width = CheckpointColumnWidth,
             Padding = new Thickness(0, 8), Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Stretch,
             Child = railDock,
         };
@@ -377,8 +380,11 @@ public sealed class MainWindow : Window, IPanelHost
         };
         _topCtxPill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(_topCtxPill).Properties.IsLeftButtonPressed) Safe(ShowAgentContext); };
 
-        var topRight = Row(_searchBox, IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible)), liveBtn, more, _hostedPills, _topCtxPill, _hudPill, statusPill);
+        var searchBtn = IconBtn(Ic.Search, "Search (Ctrl+F)", () => SetSearch(!_searchBox.IsVisible));
+        var topRight = FlexRow(_searchBox, searchBtn, liveBtn, more, _hostedPills, _topCtxPill, _hudPill, statusPill);
+        topRight.HorizontalAlignment = HorizontalAlignment.Right;
         var top = new DockPanel { Name = "TopBarInner", Height = 46, Margin = new Thickness(14, 0, 14, 0) };
+        top.SizeChanged += (_, e) => topRight.MaxWidth = Math.Max(0, e.NewSize.Width - TopBarLeftReservation);
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
         var titleTab = new Border
@@ -528,9 +534,22 @@ public sealed class MainWindow : Window, IPanelHost
         composer.Children.Add(box);
 
         var bottom = new StackPanel { Children = { _live, _questions, _approvals, composer } };
+        // P-52: align the outer banner and bottom blocks with the feed column after the checkpoint rail.
+        var alignedBottom = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var composerRail = new Border { Width = CheckpointColumnWidth, Background = Brushes.Transparent };
+        Grid.SetColumn(composerRail, 0);
+        Grid.SetColumn(bottom, 1);
+        alignedBottom.Children.Add(composerRail);
+        alignedBottom.Children.Add(bottom);
+        var alignedBanner = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
+        var bannerRail = new Border { Width = CheckpointColumnWidth, Background = Brushes.Transparent };
+        Grid.SetColumn(bannerRail, 0);
+        Grid.SetColumn(_banner, 1);
+        alignedBanner.Children.Add(bannerRail);
+        alignedBanner.Children.Add(_banner);
         var main = new DockPanel { Background = Brushes.Transparent };
-        DockPanel.SetDock(topBar, Dock.Top); DockPanel.SetDock(_banner, Dock.Top); DockPanel.SetDock(bottom, Dock.Bottom);
-        main.Children.Add(topBar); main.Children.Add(_banner); main.Children.Add(bottom); main.Children.Add(feedArea);
+        DockPanel.SetDock(topBar, Dock.Top); DockPanel.SetDock(alignedBanner, Dock.Top); DockPanel.SetDock(alignedBottom, Dock.Bottom);
+        main.Children.Add(topBar); main.Children.Add(alignedBanner); main.Children.Add(alignedBottom); main.Children.Add(feedArea);
         var mainCard = new Border
         {
             Name = "MainCard",
