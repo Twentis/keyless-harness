@@ -4,6 +4,12 @@ All notable changes to Keyless Harness are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Agents first in `@` autocomplete (P-54, Web UI):** typing `@` lists team, MCP, model-slot and API/hosted agents (plus `@all` in team mode) above repository files; keyboard navigation unchanged.
+
+### Changed
+- **Local .NET SDK on PATH (P-53):** when `%LOCALAPPDATA%\Microsoft\dotnet-keyless` exists, Keyless prepends it to its own `PATH` at startup and to every child process (`run_command`, `execute_code`), without duplicates, so agents can call plain `dotnet` (`ChildProcPathTests`).
+
 ## [0.6.2] - 2026-12-16
 
 ### Added
