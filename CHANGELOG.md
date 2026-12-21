@@ -9,6 +9,10 @@ All notable changes to Keyless Harness are documented in this file.
 
 ### Changed
 - **Local .NET SDK on PATH (P-53):** when `%LOCALAPPDATA%\Microsoft\dotnet-keyless` exists, Keyless prepends it to its own `PATH` at startup and to every child process (`run_command`, `execute_code`), without duplicates, so agents can call plain `dotnet` (`ChildProcPathTests`).
+- **Desktop & Web UI audit and polish (P-55a, P-55b):** raised muted `--faint`/`Text3` contrast to WCAG AA (>=4.5:1) across presets, fixed broken `.qcard`/`#asleepBanner` CSS tokens and `#jumpBottom` badge contrast, aligned `.qcard`/`#asleepBanner` to 780 px, scaled fixed overlay offsets under `zoom`, wrapped narrow Desktop and Web rows/grids (`PaletteGrid`, `InstructionsGrid`, `LabeledRow`, `Team`/`Jobs`/`Changes`/`Projects`/`Api`, mobile topbar/menus), removed decorative code-header dots (`CodeHead`), and normalized uppercase headings to sentence case (`DesktopUiAuditTests`).
+
+### Fixed
+- **Desktop topbar responsiveness & feed alignment (B30):** prevented the right topbar cluster (`_searchBox`, hosted, context, telemetry, and status pills) from overlapping left controls at `_uiScale > 1` or narrow widths (`FlexRow` + `MaxWidth`), and aligned `_banner` and `composer` with the feed past the 44 px checkpoint rail (`DesktopResponsiveLayoutTests`).
 
 ## [0.6.2] - 2026-12-16
 
