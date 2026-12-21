@@ -114,7 +114,7 @@ public sealed class MainWindow : Window, IPanelHost
     readonly CheckpointList<Control> _checkpoints = new();
     const double CheckpointColumnWidth = 44; // 40px checkpoint rail plus its 4px left margin
     const double TopBarLeftReservation = 240; // title and show-sidebar area before the right cluster
-    readonly Border _cpNav;
+    readonly Border _cpNav, _composerRail, _bannerRail;
     readonly Canvas _cpRail; // P-52: one mark per user message, at its place in the chat
     readonly TextBlock _cpLabel;
     readonly Button _cpPrev, _cpNext;
@@ -315,7 +315,7 @@ public sealed class MainWindow : Window, IPanelHost
         _title.FontFamily = Mono;
         _dot = new Ellipse { Width = 7, Height = 7, Fill = Text3 };
         _status = T("not connected", 12, Text2);
-        var statusPill = new Border { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 4), Child = Row(_dot, _status) };
+        var statusPill = new Border { Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(10, 4), Child = Row(_dot, _status) };
         statusPill.PointerPressed += (_, _) => Safe(ShowAgent);
         statusPill.Cursor = new Cursor(StandardCursorType.Hand);
 
@@ -359,7 +359,7 @@ public sealed class MainWindow : Window, IPanelHost
         _hostedPills = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
         _hudLabel = Raw("", 11, Text2, FontWeight.Medium);
         _hudLabel.FontFamily = Mono;
-        _hudPill = new Border { IsVisible = false, Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(8, 3), Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = _hudLabel };
+        _hudPill = new Border { IsVisible = false, Background = Surface, BorderBrush = Edge, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(8, 3), Cursor = new Cursor(StandardCursorType.Hand), VerticalAlignment = VerticalAlignment.Center, Child = _hudLabel };
         ToolTip.SetTip(_hudPill, Loc.T("Telemetry & Turn Inspector"));
         _hudPill.PointerPressed += (_, e) => { if (e.GetCurrentPoint(_hudPill).Properties.IsLeftButtonPressed) Safe(ShowTelemetry); };
         _topCtxDot = new Ellipse { Width = 7, Height = 7, Fill = Accent };
@@ -384,7 +384,7 @@ public sealed class MainWindow : Window, IPanelHost
         var topRight = FlexRow(_searchBox, searchBtn, liveBtn, more, _hostedPills, _topCtxPill, _hudPill, statusPill);
         topRight.HorizontalAlignment = HorizontalAlignment.Right;
         var top = new DockPanel { Name = "TopBarInner", Height = 46, Margin = new Thickness(14, 0, 14, 0) };
-        top.SizeChanged += (_, e) => topRight.MaxWidth = Math.Max(0, e.NewSize.Width - TopBarLeftReservation);
+        top.SizeChanged += (_, e) => topRight.MaxWidth = Math.Max(0, e.NewSize.Width - Math.Min(TopBarLeftReservation, e.NewSize.Width * 0.35));
         DockPanel.SetDock(topRight, Dock.Right);
         top.Children.Add(topRight);
         var titleTab = new Border
@@ -408,8 +408,8 @@ public sealed class MainWindow : Window, IPanelHost
         _feedScroll = new ScrollViewer { Content = _feed, IsVisible = false };
         _feedScroll.ScrollChanged += (_, _) => { QueueCheckpointSync(); SyncJumpBottom(); }; // P-16 + P-51
         _welcome = BuildWelcome();
-        _jumpBottomCount = new TextBlock { Name = "JumpBottomCount", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
-        _jumpBottomBadge = new Border { Name = "JumpBottomBadge", Background = Accent, CornerRadius = new CornerRadius(9), Padding = new Thickness(6, 1), IsVisible = false, Child = _jumpBottomCount };
+        _jumpBottomCount = new TextBlock { Name = "JumpBottomCount", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = AccentInk, VerticalAlignment = VerticalAlignment.Center };
+        _jumpBottomBadge = new Border { Name = "JumpBottomBadge", Background = Accent, CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(6, 1), IsVisible = false, Child = _jumpBottomCount };
         _jumpBottomBtn = new Button
         {
             Name = "JumpBottomBtn",
@@ -521,7 +521,7 @@ public sealed class MainWindow : Window, IPanelHost
         _acBox = new Border
         {
             IsVisible = false, Background = Surface, BorderBrush = Edge2, BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(12), Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4),
+            CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(4), Margin = new Thickness(0, 0, 0, 4),
             Child = new ScrollViewer { MaxHeight = 220, Content = _acList },
         };
         var box = new Border
@@ -536,16 +536,16 @@ public sealed class MainWindow : Window, IPanelHost
         var bottom = new StackPanel { Children = { _live, _questions, _approvals, composer } };
         // P-52: align the outer banner and bottom blocks with the feed column after the checkpoint rail.
         var alignedBottom = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        var composerRail = new Border { Width = CheckpointColumnWidth, Background = Brushes.Transparent };
-        Grid.SetColumn(composerRail, 0);
+        _composerRail = new Border { Width = CheckpointColumnWidth, Background = Brushes.Transparent, IsVisible = false };
+        Grid.SetColumn(_composerRail, 0);
         Grid.SetColumn(bottom, 1);
-        alignedBottom.Children.Add(composerRail);
+        alignedBottom.Children.Add(_composerRail);
         alignedBottom.Children.Add(bottom);
         var alignedBanner = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*") };
-        var bannerRail = new Border { Width = CheckpointColumnWidth, Background = Brushes.Transparent };
-        Grid.SetColumn(bannerRail, 0);
+        _bannerRail = new Border { Width = CheckpointColumnWidth, Background = Brushes.Transparent, IsVisible = false };
+        Grid.SetColumn(_bannerRail, 0);
         Grid.SetColumn(_banner, 1);
-        alignedBanner.Children.Add(bannerRail);
+        alignedBanner.Children.Add(_bannerRail);
         alignedBanner.Children.Add(_banner);
         var main = new DockPanel { Background = Brushes.Transparent };
         DockPanel.SetDock(topBar, Dock.Top); DockPanel.SetDock(alignedBanner, Dock.Top); DockPanel.SetDock(alignedBottom, Dock.Bottom);
@@ -580,7 +580,7 @@ public sealed class MainWindow : Window, IPanelHost
                 CoreDo(() => _app.WriteConfig(new JsonObject { ["desktopPreviewWidth"] = (int)Math.Round(_previewWidth) }));
             }
         });
-        _previewPane.Closed += () => { _previewCol.Width = new GridLength(0); _previewSplitter.IsVisible = false; };
+        _previewPane.Closed += () => { _previewCol.Width = new GridLength(0); _previewCol.MaxWidth = double.PositiveInfinity; _previewSplitter.IsVisible = false; };
 
         var work = new Grid
         {
@@ -644,7 +644,7 @@ public sealed class MainWindow : Window, IPanelHost
         {
             IsVisible = false, IsHitTestVisible = false, Background = Surface2, BorderBrush = Edge2, BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10), Padding = new Thickness(14, 9), HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 110), Child = _toastText,
+            VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 0, 112), MaxWidth = 480, Child = _toastText,
         };
 
         var root = new Grid();
@@ -662,7 +662,7 @@ public sealed class MainWindow : Window, IPanelHost
         AddHandler(KeyDownEvent, (_, e) => Safe(() => OnCheckpointKey(e)), RoutingStrategies.Tunnel); // P-16: Alt+Up / Alt+Down, also while the message box has the keyboard
         KeyDown += OnWindowKey;
         _middleScroll = MiddleScroll.Attach(this); // listens while events tunnel down the window, so it reaches every scroller in it
-        SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); });
+        SizeChanged += (_, _) => Safe(() => { FitSheet(); FitLivePane(); FitPreviewPane(); });
 
         _tick = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(90) };
         _tick.Tick += (_, _) => Safe(() =>
@@ -929,6 +929,8 @@ public sealed class MainWindow : Window, IPanelHost
         var n = _checkpoints.Count;
         var cur = _checkpoints.Current;
         _cpNav.IsVisible = n > 0;
+        _composerRail.IsVisible = n > 0;
+        _bannerRail.IsVisible = n > 0;
         _cpLabel.Text = CheckpointMath.Label(cur, n);
         _cpPrev.IsEnabled = CheckpointMath.CanPrev(cur, n);
         _cpNext.IsEnabled = CheckpointMath.CanNext(cur, n);
@@ -1037,7 +1039,7 @@ public sealed class MainWindow : Window, IPanelHost
             if (at == _checkpoints.Current) here = row;
             list.Children.Add(row);
         }
-        fly = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = list }, Placement = PlacementMode.RightEdgeAlignedTop }; // P-52: the list opens next to the column
+        fly = new Flyout { Content = new ScrollViewer { MaxHeight = Math.Max(120, Bounds.Height / _uiScale - 180), Content = list }, Placement = PlacementMode.RightEdgeAlignedTop }; // P-52: the list opens next to the column
         fly.Opened += (_, _) => here?.BringIntoView();
         fly.ShowAt(_cpNav);
     }
@@ -1251,7 +1253,7 @@ public sealed class MainWindow : Window, IPanelHost
                 Background = Surface,
                 BorderBrush = ctx?.Level == "hot" ? RedLine : ctx?.Level == "warn" ? AmberLine : activePhase ? AccentLine : Edge,
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12),
+                CornerRadius = new CornerRadius(RadiusPill),
                 Padding = new Thickness(8, 3),
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Child = Row(new Ellipse { Width = 6, Height = 6, Fill = dotFill }, lbl),
@@ -1981,7 +1983,7 @@ public sealed class MainWindow : Window, IPanelHost
             var chip = new Border
             {
                 Background = auto ? Surface2 : AccentBg, BorderBrush = auto ? Edge2 : AccentLine, BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(12), Padding = new Thickness(10, 2, 3, 2), Margin = new Thickness(0, 0, 6, 4), Child = row,
+                CornerRadius = new CornerRadius(RadiusPill), Padding = new Thickness(10, 2, 3, 2), Margin = new Thickness(0, 0, 6, 4), Child = row,
             };
             ToolTip.SetTip(chip, auto ? Loc.F("Added by itself because of: {0}", why) : Loc.T("You added this skill"));
             _skillChips.Children.Add(chip);
@@ -2104,7 +2106,7 @@ public sealed class MainWindow : Window, IPanelHost
         var manage = Btn("Manage skills", () => { fly?.Hide(); OpenPanel(Panels.Skills(_app, this)); }, "nav", Ic.Gear);
         manage.Margin = new Thickness(0, 4, 0, 0);
         sp.Children.Add(manage);
-        fly = new Flyout { Content = new ScrollViewer { MaxHeight = 420, Content = sp }, Placement = PlacementMode.TopEdgeAlignedLeft };
+        fly = new Flyout { Content = new ScrollViewer { MaxHeight = Math.Max(120, Bounds.Height / _uiScale - 180), Content = sp }, Placement = PlacementMode.TopEdgeAlignedLeft };
         fly.ShowAt(anchor);
     }
 
@@ -2170,7 +2172,7 @@ public sealed class MainWindow : Window, IPanelHost
         _searchCount.Text = q.Length > 0 ? Loc.F("{0} found", hits) : "";
     }
 
-    void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; FitLivePane(); }
+    void SetSidebar(bool on) { _sidebar.IsVisible = on; _showSide.IsVisible = !on; FitLivePane(); FitPreviewPane(); }
 
     void OnWindowKey(object sender, KeyEventArgs e)
     {
@@ -2339,6 +2341,23 @@ public sealed class MainWindow : Window, IPanelHost
         _sheet.Width = w;
     }
 
+    void FitPreviewPane()
+    {
+        if (!_previewPane.IsOpen)
+        {
+            _previewCol.MaxWidth = double.PositiveInfinity;
+            _previewCol.Width = new GridLength(0);
+            _previewSplitter.IsVisible = false;
+            return;
+        }
+        var available = Bounds.Width > 0 ? Bounds.Width / _uiScale : 1200;
+        var reserved = DesktopLayout.MainMinWidth + DesktopLayout.SplitterWidth * 2 + (_sidebar.IsVisible ? _sidebar.Width : 0) + 12;
+        var max = Math.Max(300, available - reserved);
+        _previewCol.MaxWidth = max;
+        _previewCol.Width = new GridLength(Math.Clamp(_previewWidth, 300, Math.Min(1200, max)));
+        _previewSplitter.IsVisible = true;
+    }
+
     void FitLivePane()
     {
         var docked = _liveOn && _liveWin == null;
@@ -2401,14 +2420,15 @@ public sealed class MainWindow : Window, IPanelHost
         var port = _app.args.Port;
         var fullUrl = $"http://127.0.0.1:{port}{rel}";
         _previewPane.Open(fullUrl, name, port, tok);
-        _previewCol.Width = new GridLength(Math.Clamp(_previewWidth, 300, Math.Max(300, Bounds.Width > 0 ? Bounds.Width - DesktopLayout.MainMinWidth - 260 : 1200)));
         _previewSplitter.IsVisible = true;
+        FitPreviewPane();
+                _previewSplitter.IsVisible = true;
     }
 
     internal void PersistPreviewWidth(double width)
     {
         _previewWidth = Math.Clamp(width, 300, 1200);
-        if (_previewPane.IsOpen) _previewCol.Width = new GridLength(_previewWidth);
+        if (_previewPane.IsOpen) FitPreviewPane();
         _app.WriteConfig(new JsonObject { ["desktopPreviewWidth"] = (int)Math.Round(_previewWidth) });
     }
 

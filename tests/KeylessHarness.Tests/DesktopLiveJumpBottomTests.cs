@@ -67,6 +67,8 @@ public class DesktopLiveJumpBottomTests
                 var badge = ((StackPanel)btn.Content).Children.OfType<Border>().First(b => b.Name == "JumpBottomBadge");
                 var cnt = (TextBlock)badge.Child;
                 Assert.Equal("JumpBottomCount", cnt.Name);
+                  Assert.Same(UiKit.AccentInk, cnt.Foreground);
+                  Assert.Equal(new CornerRadius(UiKit.RadiusPill), badge.CornerRadius);
 
                 var maxY = Math.Max(0, sv.Extent.Height - sv.Viewport.Height);
                 Assert.True(maxY > sv.Viewport.Height * 1.5, $"Expected tall feed, maxY={maxY}, vp={sv.Viewport.Height}");

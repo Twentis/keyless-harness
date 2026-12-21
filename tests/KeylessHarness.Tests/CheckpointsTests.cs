@@ -383,13 +383,15 @@ public class CheckpointsTests
     {
         var mw = Src("MainWindow.cs");
         Assert.Contains("var topRight = FlexRow(_searchBox, searchBtn, liveBtn, more, _hostedPills", mw);
-        Assert.Contains("topRight.MaxWidth = Math.Max(0, e.NewSize.Width - TopBarLeftReservation)", mw);
+        Assert.Contains("Math.Min(TopBarLeftReservation, e.NewSize.Width * 0.35)", mw);
         Assert.DoesNotContain("Row(_cpNav", mw);
         Assert.Contains("feedArea.Children.Add(_cpNav);", mw);
         Assert.Contains("var alignedBottom = new Grid { ColumnDefinitions = new ColumnDefinitions(\"Auto,*\") }", mw);
         Assert.Contains("var alignedBanner = new Grid { ColumnDefinitions = new ColumnDefinitions(\"Auto,*\") }", mw);
         Assert.Contains("IsVisible = false, Background = Brushes.Transparent, Width = CheckpointColumnWidth,", mw);
         Assert.Contains("_cpNav.IsVisible = n > 0;", mw);
+        Assert.Contains("_composerRail.IsVisible = n > 0;", mw);
+        Assert.Contains("_bannerRail.IsVisible = n > 0;", mw);
         Assert.Contains("_cpLabel.Text = CheckpointMath.Label(cur, n);", mw);
         Assert.Contains("_cpPrev.IsEnabled = CheckpointMath.CanPrev(cur, n);", mw);
         Assert.Contains("_cpNext.IsEnabled = CheckpointMath.CanNext(cur, n);", mw);

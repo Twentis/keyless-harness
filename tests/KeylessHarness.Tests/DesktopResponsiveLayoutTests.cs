@@ -33,7 +33,7 @@ public class DesktopResponsiveLayoutTests
             var top = w.GetVisualDescendants().OfType<DockPanel>().Single(x => x.Name == "TopBarInner");
             var flex = w.GetVisualDescendants().OfType<Grid>().First(g => g.Children.OfType<Border>().Any(b => b.Name == "TopCtxPill"));
             var title = w.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "TitleTab");
-            Assert.True(flex.MaxWidth <= top.Bounds.Width - 239 + 1);
+            Assert.True(flex.MaxWidth <= top.Bounds.Width - Math.Min(240, top.Bounds.Width * 0.35) + 1);
             Assert.True(flex.Bounds.Right <= top.Bounds.Right + 1);
 
             var banner = w.GetVisualDescendants().OfType<ContentControl>().First(c => c.Margin == new Thickness(24, 12, 24, 0));
