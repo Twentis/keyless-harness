@@ -12,7 +12,7 @@
   color-scheme:dark;
   --bg:#060608;--side:#09090c;--panel:#111115;--panel2:#18181e;--term:#070709;
   --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);
-  --text:#f5f5f7;--muted:#a1a1ad;--faint:#686873;
+  --text:#f5f5f7;--muted:#a1a1ad;--faint:#838390;
   --accent:#c3c6d7;--accent-hi:#dce0f0;--accent-ink:#07080d;--accent-bg:#14151d;--accent-line:#2e3142;
   --ok:#3fd68a;--warn:#f5b83d;--bad:#f47272;
   --add-bg:rgba(63,214,138,.12);--del-bg:rgba(244,114,114,.12);
@@ -23,7 +23,7 @@
   color-scheme:dark;
   --bg:#000000;--side:#050506;--panel:#0c0c0e;--panel2:#161618;--term:#060607;
   --line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);
-  --text:#f5f5f7;--muted:#a3a3ad;--faint:#6b6b75;
+  --text:#f5f5f7;--muted:#a3a3ad;--faint:#82828d;
   --accent:#f5f5f7;--accent-hi:#ffffff;--accent-ink:#050506;--accent-bg:#141416;--accent-line:#34343a;
   --ok:#3fd68a;--warn:#f5b83d;--bad:#f47272;
 }
@@ -31,7 +31,7 @@
   color-scheme:dark;
   --bg:#0b0f17;--side:#0e141f;--panel:#141b29;--panel2:#1c2538;--term:#090d14;
   --line:rgba(148,163,184,.12);--line2:rgba(148,163,184,.24);
-  --text:#e6edf7;--muted:#94a3b8;--faint:#64748b;
+  --text:#e6edf7;--muted:#94a3b8;--faint:#8093ac;
   --accent:#7dd3fc;--accent-hi:#bae6fd;--accent-ink:#08101a;--accent-bg:#102133;--accent-line:#264666;
   --ok:#34d399;--warn:#fbbf24;--bad:#f87171;
 }
@@ -39,7 +39,7 @@
   color-scheme:light;
   --bg:#f6f6f8;--side:#ededf0;--panel:#ffffff;--panel2:#e6e7ec;--term:#f2f3f6;
   --line:rgba(17,18,22,.10);--line2:rgba(17,18,22,.18);
-  --text:#111216;--muted:#525560;--faint:#767a88;
+  --text:#111216;--muted:#525560;--faint:#626673;
   --accent:#4b5268;--accent-hi:#343949;--accent-ink:#ffffff;--accent-bg:#e8eaf0;--accent-line:#b7bccb;
   --ok:#15803d;--warn:#b45309;--bad:#dc2626;
   --add-bg:rgba(21,128,61,.12);--del-bg:rgba(220,38,38,.11);
@@ -56,7 +56,7 @@
   color-scheme:dark;
   --bg:#242933;--side:#2e3440;--panel:#3b4252;--panel2:#434c5e;--term:#20242d;
   --line:rgba(216,222,233,.12);--line2:rgba(216,222,233,.24);
-  --text:#eceff4;--muted:#d8dee9;--faint:#81a1c1;
+  --text:#eceff4;--muted:#d8dee9;--faint:#a8c2dc;
   --accent:#88c0d0;--accent-hi:#8fbcbb;--accent-ink:#1d222b;--accent-bg:#2c3a47;--accent-line:#4c6a7b;
   --ok:#a3be8c;--warn:#ebcb8b;--bad:#bf616a;
 }
@@ -64,7 +64,7 @@
   color-scheme:dark;
   --bg:#11111b;--side:#181825;--panel:#1e1e2e;--panel2:#313244;--term:#11111b;
   --line:rgba(205,214,244,.11);--line2:rgba(205,214,244,.22);
-  --text:#cdd6f4;--muted:#a6adc8;--faint:#6c7086;
+  --text:#cdd6f4;--muted:#a6adc8;--faint:#9a9eb8;
   --accent:#b4befe;--accent-hi:#cba6f7;--accent-ink:#11111b;--accent-bg:#23253a;--accent-line:#4b507a;
   --ok:#a6e3a1;--warn:#f9e2af;--bad:#f38ba8;
 }
@@ -153,7 +153,7 @@ body.side-off #side{margin-left:-248px}
 body.side-off #showSide{display:grid}
 .top{height:46px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--line)}
 body.side-off .top{padding-left:44px}
-.top .title{font-weight:500;font-size:13.5px;color:var(--text);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.top .title{font-weight:500;font-size:13.5px;color:var(--text);min-width:60px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .top .sp{flex:1}
 .pill{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line2);background:var(--panel2);border-radius:6px;padding:3px 10px;font-size:12px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
 .pill i{width:7px;height:7px;border-radius:50%;background:var(--faint)}
@@ -171,11 +171,11 @@ body.side-off .top{padding-left:44px}
 .ctx-bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .3s}
 .ctx-bar.warn i{background:var(--warn)}.ctx-bar.hot i{background:var(--bad)}
 /* P-14: per-agent hosted context pills in top bar and team rows */
-.hpills{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}
-.hpill{cursor:pointer;font-variant-numeric:tabular-nums;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hpills{display:inline-flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow:hidden;min-width:0;max-width:30vw}
+.hpill{cursor:pointer;font-variant-numeric:tabular-nums;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hpill:hover{border-color:var(--accent-line);color:var(--text)}
 .hpill.warn{color:var(--warn);border-color:var(--warn)}.hpill.hot{color:var(--bad);border-color:var(--bad)}
-.tctx{display:inline-flex;align-items:center;gap:4px;font:500 11px var(--mono);padding:2px 7px;border-radius:99px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
+.tctx{display:inline-flex;align-items:center;gap:4px;font:500 11px var(--mono);padding:2px 7px;border-radius:6px;background:var(--panel2);border:1px solid var(--line);color:var(--muted);font-variant-numeric:tabular-nums}
 .tctx.warn{color:var(--warn);border-color:var(--warn)}.tctx.hot{color:var(--bad);border-color:var(--bad)}
 /* P-16: user-message checkpoints navigator */
 .feedrow{flex:1;min-height:0;display:flex}
@@ -355,6 +355,8 @@ details.step>summary{cursor:pointer}details.step>summary::-webkit-details-marker
 .approval{border:1px solid var(--line2);background:var(--panel2);border-radius:12px;padding:12px 14px;margin:0 0 10px}
 .approval h4{margin:0 0 6px;font-weight:500;color:var(--accent)}
 .approval pre{margin:0 0 10px;background:var(--term);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:12.5px var(--mono);white-space:pre-wrap;max-height:200px;overflow:auto}
+.banner{max-width:780px;width:calc(100% - 48px);margin:8px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px}
+.banner.warn{background:var(--panel2);border:1px solid var(--warn);color:var(--text)}
 .btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .btn{border:1px solid var(--line2);background:var(--panel2);border-radius:8px;padding:6px 12px;font-size:13px;color:var(--text);display:inline-flex;align-items:center;gap:6px}
 .btn:hover{border-color:var(--accent-line);background:var(--panel)}.btn:disabled{opacity:.5;cursor:default}
@@ -385,7 +387,7 @@ body.fresh .composer{max-width:600px;padding:0 20px;margin:0 auto auto}
 #jumpBottom{pointer-events:auto;position:absolute;right:20px;bottom:14px;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:34px;height:34px;padding:0 10px;border-radius:999px;border:1px solid var(--line2);background:var(--panel2);color:var(--text);cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.32);transition:opacity .15s,background .15s,border-color .15s}
 #jumpBottom[hidden]{display:none}
 #jumpBottom:hover{background:var(--panel);border-color:var(--accent)}
-#jumpBottom .jcnt{background:var(--accent);color:#fff;font-size:11px;font-weight:600;line-height:1;padding:2px 6px;border-radius:999px}
+#jumpBottom .jcnt{background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;line-height:1;padding:2px 6px;border-radius:999px}
 #jumpBottom .jcnt[hidden]{display:none}
 body.fresh #jumpBottom{display:none}
 .fchips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.fchip{cursor:pointer}.fchip:hover{background:var(--panel2)}
@@ -423,7 +425,10 @@ body.fresh #acMenu{left:20px;right:20px}
 .ac-tag{flex:none;border:1px solid var(--line2);border-radius:6px;padding:0 5px;font-size:10.5px;color:var(--faint)}
 
 /* ── Search & HTML Preview ── */
-.chatsearch{display:flex;align-items:center;gap:6px;flex:0 1 280px;min-width:0;border:1px solid var(--line2);border-radius:8px;padding:0 4px 0 10px;height:30px;background:var(--term)}
+.chatsearch{display:flex;align-items:center;gap:6px;flex:0 1 280px;min-width:0;max-width:280px;border:1px solid var(--line2);border-radius:8px;padding:0 4px 0 10px;height:30px;background:var(--term)}
+  body.pv-on #hudPill{display:none}
+  body.pv-on .chatsearch{flex-basis:160px}
+  body.pv-on .hpills{max-width:22vw}
 .chatsearch input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--text);font:12.5px var(--sans)}
 .chatsearch #searchN{flex:none;font-size:11.5px;color:var(--faint);white-space:nowrap;font-variant-numeric:tabular-nums}
 .nohit{display:none!important}
@@ -556,7 +561,8 @@ select option{background:var(--panel);color:var(--text)}
 .ins-grid{display:grid;gap:12px}
 .ins-grid textarea{min-height:150px}
 
-.toast{z-index:40;max-width:min(560px,92vw);position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);background:var(--text);color:var(--bg);border:1px solid var(--line2);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:.18s}
+#updBadge{margin:0 8px 8px;padding:6px 10px;font-size:12px;border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent);text-align:left}
+.toast{z-index:40;max-width:min(560px,92vw);position:fixed;left:50%;bottom:24px;transform:translate(-50%,16px);background:var(--text);color:var(--bg);border:1px solid var(--line2);padding:8px 14px;border-radius:8px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 
 @media (max-width:900px){
@@ -567,15 +573,30 @@ select option{background:var(--panel);color:var(--text)}
   body:not(.side-on) #showSide{display:grid}
   body:not(.side-on) .top{padding-left:44px}
   #main{border-radius:0;border:0}
+  #hudPill{display:none}
+  .chatsearch{flex-basis:160px}
+  .hpills{max-width:22vw}
   #pv{position:fixed;inset:0;width:auto!important;max-width:none;min-width:0;z-index:40}
   #pvDrag{display:none}
 }
-@media (max-width:600px){.att{flex-wrap:wrap}.wrow{grid-template-columns:1fr auto}.wrow span{grid-column:1/-1}.pal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-  .qcard { background: var(--accent-bg); border: 1px solid var(--accent-line); border-radius: 12px; padding: 12px 14px; margin: 0 auto 8px; max-width: 860px; display: flex; flex-direction: column; gap: 8px; }
+@media (max-width:600px){
+  .att{flex-wrap:wrap}.wrow{grid-template-columns:1fr auto}.wrow span{grid-column:1/-1}.pal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #skillMenu{left:12px;right:12px;max-width:none}
+  .inner{padding:16px 12px 24px}
+  .composer{padding:0 12px 16px}
+  .cpnav{width:32px}
+  .cfoot{flex-wrap:wrap}
+  .cl{min-width:0}
+  .tmg-add,.sh-body .row{flex-wrap:wrap}
+  #hostedPills,#hudPill{display:none}
+  .chatsearch{flex-basis:120px}
+  .banner,.qcard{width:calc(100% - 24px)}
+}
+  .qcard { background: var(--accent-bg); border: 1px solid var(--accent-line); border-radius: 12px; padding: 12px 14px; margin: 0 auto 8px; max-width: 780px; width: calc(100% - 48px); display: flex; flex-direction: column; gap: 8px; }
   .qcard .qopts { display: flex; flex-wrap: wrap; gap: 6px; }
-  .qcard .qopt { border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
-  .qcard .qopt.on { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  .qcard .qother { width: 100%; background: var(--surface); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
+  .qcard .qopt { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 5px 10px; font-size: 12.5px; cursor: pointer; }
+  .qcard .qopt.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .qcard .qother { width: 100%; background: var(--panel); border: 1px solid var(--line); color: var(--text); border-radius: 8px; padding: 6px 9px; font-size: 12.5px; }
   .qcard .qact { display: flex; gap: 8px; }
   .job-pre { max-height: 220px; overflow: auto; margin: 6px 0 0; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font: 12px/1.45 var(--mono); white-space: pre-wrap; }
   .job-pre .err { color: var(--red, #e5534b); }
@@ -614,7 +635,7 @@ select option{background:var(--panel);color:var(--text)}
     <div class="seg" id="chatFilter"><button class="on" data-cf="current" title="Show chats of current workspace">Project</button><button data-cf="all" title="Show all chats">All</button></div>
   </div>
   <div id="chatList"></div>
-  <button class="btn" id="updBadge" hidden style="margin:0 8px 6px;padding:5px 9px;font-size:12px;border-color:var(--accent-line);background:var(--accent-bg);color:var(--accent);text-align:left"></button>
+  <button class="btn" id="updBadge" hidden></button>
   <div class="me" id="openInfo" title="Thoughts, jobs, connection">
     <span class="av agent-av" id="meIc"></span>
     <div class="who"><b>Agent</b><small id="ver"></small></div>
@@ -667,7 +688,7 @@ select option{background:var(--panel);color:var(--text)}
     </div>
   </div>
   <div id="live" hidden><span class="gs"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span><span id="lt">Thinking…</span><span class="atm" id="lm">0.000 s</span></div>
-  <div id="asleepBanner" class="banner warn" hidden style="max-width:860px;margin:8px auto 0;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;border-radius:10px"><span>The connected agent looks asleep — Handoff summary is ready on reconnect.</span><button class="btn primary" id="copyWakeBtn" type="button">Copy wake prompt</button></div>
+  <div id="asleepBanner" class="banner warn" hidden><span>The connected agent looks asleep — Handoff summary is ready on reconnect.</span><button class="btn pri" id="copyWakeBtn" type="button">Copy wake prompt</button></div>
   <div id="questions"></div>
   <div id="approvals"></div>
   <div class="jump-anchor"><button id="jumpBottom" type="button" hidden title="Jump to bottom" aria-label="Jump to bottom"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg><span class="jcnt" id="jumpBottomCount" hidden></span></button></div>
@@ -1243,7 +1264,7 @@ select option{background:var(--panel);color:var(--text)}
         card.appendChild(sec);
       }
       const act = document.createElement('div'); act.className = 'qact';
-      const sendB = document.createElement('button'); sendB.type = 'button'; sendB.className = 'btn primary'; sendB.textContent = tr('Send answer'); sendB.onclick = submitCard;
+      const sendB = document.createElement('button'); sendB.type = 'button'; sendB.className = 'btn pri'; sendB.textContent = tr('Send answer'); sendB.onclick = submitCard;
       const disB = document.createElement('button'); disB.type = 'button'; disB.className = 'btn'; disB.textContent = tr('Dismiss');
       disB.onclick = () => api('POST', '/api/question/dismiss', { qid: q.qid, reason: 'dismissed' });
       act.append(sendB, disB);
@@ -1478,7 +1499,7 @@ select option{background:var(--panel);color:var(--text)}
       ['Started', ss.startedAt ? hhmm(ss.startedAt) : '—'],
       ['Disconnects', ss.disconnects ?? 0],
       ['Attempts to leave', ss.nudges ?? 0],
-      ['Folder', s.root + (s.fullAccess ? ' (' + tr('FULL ACCESS') + ')' : s.allowAnywhere ? ' (' + tr('anywhere') + ')' : '')],
+      ['Folder', s.root + (s.fullAccess ? ' (' + tr('full access') + ')' : s.allowAnywhere ? ' (' + tr('anywhere') + ')' : '')],
       ['Tunnel', tr(s.tunnel ? 'active' : 'none')],
     ];
     $('#sess').innerHTML = kv.map(([k, v]) => `<span>${esc(tr(k))}</span><span title="${esc(v)}">${esc(v)}</span>`).join('');
@@ -1755,9 +1776,9 @@ select option{background:var(--panel);color:var(--text)}
       const sel = feedSelection();
       if (!sel) { quoteBtn.hidden = true; return; }
       quoteBtn.hidden = false;
-      const top = sel.rect.top > 44 ? sel.rect.top - 36 : sel.rect.bottom + 8;
+      const sc = curScale || 1; const top = (sel.rect.top > 44 ? sel.rect.top - 36 : sel.rect.bottom + 8) / sc;
       quoteBtn.style.top = Math.round(top) + 'px';
-      quoteBtn.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 90, sel.rect.left + sel.rect.width / 2 - 36))) + 'px';
+      quoteBtn.style.left = Math.round(Math.max(8, Math.min(window.innerWidth - 90, sel.rect.left + sel.rect.width / 2 - 36)) / sc) + 'px';
     }, 150);
   });
   quoteBtn.addEventListener('mousedown', (e) => e.preventDefault()); // keep the selection
@@ -2231,7 +2252,7 @@ select option{background:var(--panel);color:var(--text)}
       if (!r.ok || !j.url) { toast(j.error || 'Could not open the page'); return; }
       pvSrc = BASE + j.url; pvF.src = pvSrc;
       $('#pvT').textContent = j.name || p; $('#pvT').title = j.path || p;
-      pv.hidden = false; body.classList.add('pv-on');
+      if (window.innerWidth < 1200) { body.classList.remove('side-on'); body.classList.add('side-off'); } pv.hidden = false; body.classList.add('pv-on');
     } catch { toast('Server unavailable'); }
   }
   function closePreview() { pv.hidden = true; body.classList.remove('pv-on'); pvF.src = 'about:blank'; }
@@ -2620,7 +2641,7 @@ select option{background:var(--panel);color:var(--text)}
         for (const a of ((state.team && state.team.agents) || [])) addAgent(a, false);
         for (const h of (state.hostedAgents || [])) addAgent(h, true);
         if ((state.team && state.team.on) && ['all', 'team', 'everyone'].some((w) => !q || w.includes(q))) {
-          agentItems.unshift({ icon: 'layers', label: '@all', desc: 'Message the whole team', kind: 'team', insert: '@all' });
+          agentItems.unshift({ icon: 'layers', label: '@all', desc: tr('Message the whole team'), kind: 'team', insert: '@all' });
         }
         agentItems.splice(10);
       }
@@ -2831,7 +2852,7 @@ select option{background:var(--panel);color:var(--text)}
           + (v ? '<path d="M5 6.5 9 2l4 4.5z"/><path d="M5 11.5 9 16l4-4.5z"/>' : '')
           + (x ? '<path d="M6.5 5 2 9l4.5 4z"/><path d="M11.5 5 16 9l-4.5 4z"/>' : '')
           + '<circle cx="9" cy="9" r="1.5"/></svg>';
-        anchor.style.left = ax + 'px'; anchor.style.top = ay + 'px'; anchor.hidden = false;
+        const sc = curScale || 1; anchor.style.left = (ax / sc) + 'px'; anchor.style.top = (ay / sc) + 'px'; anchor.hidden = false;
       }
       lastT = performance.now();
       if (!raf) raf = requestAnimationFrame(tick);
